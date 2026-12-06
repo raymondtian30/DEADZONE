@@ -159,9 +159,30 @@ void Game::updateDoorInteraction(double dt) {
     }
     Door& d = doors[door];
     if (d.sealed) {
-        if (!interactLatch) {
+        // The section's own gate, from inside: its lock can be overridden while the alarm is down (#99). Slow, quiet.
+        const int stage = curLevel == 0 ? gateStage(door) : -1;
+        if (stage < 0 || raid_) {
+            if (!interactLatch) {
+                interactLatch = true;
+                shootMsg(stage >= 0 ? "LOCKED DOWN BY THE ALARM  -  CLEAR THIS AREA" : "SEALED  -  CLEAR THIS AREA FIRST");
+            }
+            pickDoor = -1;
+            pickProgress = 0;
+            return;
+        }
+        pickDoor = door;
+        const double before = pickProgress;
+        pickProgress = std::min(1.0, pickProgress + dt / bal::GATE_OVERRIDE_TIME);
+        if (static_cast<int>(before * 12) != static_cast<int>(pickProgress * 12)) {
+            lockSound(false);
+            playerNoise(bal::NOISE_LOCKPICK, sound::Category::Door, "GATE OVERRIDE");
+        }
+        if (pickProgress >= 1.0) {
             interactLatch = true;
-            shootMsg("SEALED  -  CLEAR THIS AREA FIRST");
+            pickDoor = -1;
+            pickProgress = 0;
+            lockSound(true);
+            completeStage(stage, true);   // unsealed and unlocked; its soldiers stay where they are
         }
         return;
     }

@@ -753,7 +753,8 @@ private:
     void spawnStageEnemies();
     void updateStages(double dt);
     void placeExtractionLz();
-    void completeStage(int stage);
+    void completeStage(int stage, bool overridden = false);   // overridden: its gate's lock was beaten, not the garrison (#99)
+    int gateStage(int door) const;   // the section whose sealed gate this is, if it is the current one (else -1)
     // Drawn in GameStagesRender.cpp:
     void drawObjective(Canvas& g) const;
     void drawExtractionMarker(Canvas& g) const;   // beam, distance and an edge arrow toward the extraction point
@@ -859,6 +860,8 @@ private:
     double alertQuietT_ = 0;        // seconds since anything last raised it
     bool raid_ = false;             // the bar has filled: a raid until the next stage (or round)
     int alertStage_ = -1;           // the stage the bar belongs to (a new stage starts it over)
+    int stageDetect0_ = 0;          // mission_.detections when this stage began (#99: how it was passed)
+    int stageBodies_ = 0;           // bodies the soldiers have found in this stage
     void resetAlert();
     void updateAlert(double dt);
     void spotBodies();              // soldiers who see a body nobody has found yet raise the alarm

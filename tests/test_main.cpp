@@ -7745,17 +7745,18 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     GameTest t(7, 2, true);
     CHECK(t.stageCount() == 3);
     const int money0 = t.money();
+    const int G = bal::STAGE_GHOST_BONUS;   // (nobody saw you: each section pays the GHOST bonus on top, #99)
     t.killStage(0);
     t.run(0.2);
     CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));      // the gate is open
     CHECK(!t.stageDone(1) && t.gateSealed(1));                          // the next one is not
-    CHECK(t.money() + t.pot() == money0 + 150);
+    CHECK(t.money() + t.pot() == money0 + 150 + G);
     t.run(3.0);
     CHECK(t.stageDone(0) && t.stageLeft(1) > 0);
     t.killStage(1);
     t.run(0.2);
     CHECK(t.stageDone(1) && !t.gateSealed(1));
-    CHECK(t.money() + t.pot() == money0 + 150 + 300);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G);
     CHECK(!t.missionDone());
     // Soldiers upstairs and downstairs count: the last section is not clear while any are left.
     t.run(0.2);
@@ -7770,9 +7771,52 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 500 + gradeBonus);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);
     t.run(1.0);
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 500 + gradeBonus);                 // paid once
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);                 // paid once
+}
+
+// How a section was passed pays (#99): GHOST unseen, SILENT without the alarm, LOUD nothing. And the gate can be
+// opened without a full clear: hold X at it from inside while the alarm is down, and its soldiers stay behind, alive.
+TEST(a_section_passed_unseen_pays_a_ghost_bonus_and_its_gate_can_be_overridden) {
+    CHECK(prog::stageStealth(false, 0, 0) == prog::STAGE_GHOST);
+    CHECK(prog::stageStealth(false, 1, 0) == prog::STAGE_SILENT);
+    CHECK(prog::stageStealth(false, 0, 1) == prog::STAGE_SILENT);
+    CHECK(prog::stageStealth(true, 0, 0) == prog::STAGE_LOUD);
+    CHECK(prog::stageStealthBonus(prog::STAGE_GHOST) > prog::stageStealthBonus(prog::STAGE_SILENT));
+    CHECK(prog::stageStealthBonus(prog::STAGE_LOUD) == 0);
+    auto atGate = [](GameTest& t) {
+        // In front of the first gate, on its own section's side, facing it; its garrison blind for the test.
+        for (Enemy& e : t.enemies()) e.blindT = 1e9;
+        const IRect g = t.gateRect(0);
+        const double cx = g.x + g.width / 2.0, cy = g.y + g.height / 2.0;
+        const bool thinX = g.width < g.height;
+        for (int side : {-1, 1}) {
+            const double px = thinX ? cx + side * 60 : cx, py = thinX ? cy : cy + side * 60;
+            if (t.stageOf(px, py) == 0 && t.freeAt(px, py, 10)) {
+                t.placePlayer(px, py, std::atan2(cy - py, cx - px));
+                return true;
+            }
+        }
+        return false;
+    };
+    InputState hold;
+    hold.interact = true;
+    GameTest t(7, 2, true);
+    CHECK(atGate(t));
+    const int money0 = t.money() + t.pot();
+    t.run(bal::GATE_OVERRIDE_TIME * 0.5, hold);
+    CHECK(!t.stageDone(0) && t.gateSealed(0));   // not yet
+    t.run(bal::GATE_OVERRIDE_TIME * 0.5 + 0.5, hold);
+    CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));
+    CHECK(t.stageLeft(0) > 0);                   // its soldiers are still there
+    CHECK_MSG(t.money() + t.pot() == money0 + 150 + bal::STAGE_GHOST_BONUS, "+%d", t.money() + t.pot() - money0);
+    // With the alarm up the gate is locked down: only the full clear opens it.
+    GameTest r(7, 2, true);
+    CHECK(atGate(r));
+    r.setRaid(true);
+    r.run(bal::GATE_OVERRIDE_TIME + 1.0, hold);
+    CHECK(!r.stageDone(0) && r.gateSealed(0));
 }
 
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
@@ -17199,7 +17243,9 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     CHECK(t.missionDone());
     const prog::MissionStats& m = t.game.missionStats();
     CHECK_MSG(m.moneyTotal() == t.money() - money0, "counted %d, profile gained %d", m.moneyTotal(), t.money() - money0);
-    CHECK(m.money[prog::MONEY_STAGES] == 150 + 300 + 450 && m.money[prog::MONEY_EXTRACT] == 500 && m.money[prog::MONEY_KILLS] > 0);
+    // (each section's pay, plus its stealth bonus: GHOST, SILENT or none, #99)
+    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + 3 * bal::STAGE_GHOST_BONUS
+          && m.money[prog::MONEY_EXTRACT] == 500 && m.money[prog::MONEY_KILLS] > 0);
     CHECK_MSG(m.xp == t.profile().xp - xp0, "counted %d, profile gained %d", m.xp, t.profile().xp - xp0);
     CHECK(m.xp >= bal::XP_KILL + bal::XP_STAGE * 6 + bal::XP_EXTRACT);
     CHECK(m.ghost == !m.raid);

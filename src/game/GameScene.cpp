@@ -1175,8 +1175,10 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
     g.setFont(15, true);
     const std::string kick = keyName(settings_.keys[settings::ACT_KICK]) + "  KICK  (LOUD)";
     std::string hint;
-    if (door.sealed) {
-        hint = "SEALED  -  CLEAR THE AREA";
+    if (door.sealed && curLevel == 0 && gateStage(idx) >= 0 && !raid_) {
+        hint = keyName(settings_.keys[settings::ACT_INTERACT]) + "  OVERRIDE THE GATE LOCK  (QUIET)   OR CLEAR THE AREA";
+    } else if (door.sealed) {
+        hint = gateStage(idx) >= 0 && raid_ ? "LOCKED DOWN BY THE ALARM  -  CLEAR THE AREA" : "SEALED  -  CLEAR THE AREA";
     } else if (door.barricaded) {
         hint = "BARRICADED     " + kick;
     } else {

@@ -407,6 +407,13 @@ inline constexpr double BREACH_ALERT_RADIUS = 2600;    // how far the bang pulls
 inline constexpr int REWARD_KILL = 30;
 inline constexpr int REWARD_HEADSHOT = 10;
 inline constexpr int REWARD_UNDETECTED = 5;   // the enemy never saw the player
+// How a section was passed (#99, prog::stageStealth): GHOST (nobody went to combat against you, no body found, no raid)
+// pays STAGE_GHOST_BONUS on top of the stage's pay, SILENT (no raid) STAGE_SILENT_BONUS, LOUD nothing.
+inline constexpr int STAGE_GHOST_BONUS = 300;
+inline constexpr int STAGE_SILENT_BONUS = 120;
+// A section's sealed gate can be overridden from inside without clearing it (#99): hold X at it this long, only while
+// that section's alarm has not been raised. Its soldiers stay behind you, alive.
+inline constexpr double GATE_OVERRIDE_TIME = 8.0;
 inline constexpr double HIT_HEAD_PITCH = 1.5;     // the hit tick's pitch on a head hit (a body hit is about 0.95-1.1)
 inline constexpr double HIT_HEAD_VOLUME = 0.75;   // ...and its volume (a body hit is 0.55)
 inline constexpr double HEADSHOT_MULT = 2.0;  // damage multiplier for a hit to the head
