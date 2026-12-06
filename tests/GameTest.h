@@ -986,7 +986,7 @@ struct GameTest {
         return bounces.size();
     }
     void flash(double x, double y) { game.flashbangAt(x, y); }
-    void hitSoundFor(bool head) { game.hitSound(head); }
+    void hitSoundFor(bool head, bool kill = false) { game.hitSound(head, kill); }
     bool hitMarkerHead() const { return game.hitMarkerHead; }
     double lastHitPitch() const { return game.lastHitPitch; }
     static double hitPitch(bool head, double j) { return Game::hitSoundPitch(head, j); }

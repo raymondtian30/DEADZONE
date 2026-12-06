@@ -773,7 +773,7 @@ private:
     void playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
-    void hitSound(bool head = false);   // also sets hitMarkerHead
+    void hitSound(bool head = false, bool kill = false);   // also sets hitMarkerHead
     static double hitSoundPitch(bool head, double jitter01);
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
