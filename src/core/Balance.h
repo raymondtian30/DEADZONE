@@ -245,6 +245,12 @@ inline constexpr int ENEMY_MAG = 24;
 inline constexpr double ENEMY_RELOAD_TIME = 2.3;
 inline constexpr double ENEMY_DAMAGE_MIN = 10.5;   // twice the old 5.25 to 9.75: running straight at a rifle is no longer a plan
 inline constexpr double ENEMY_DAMAGE_MAX = 19.5;
+// Tracers (#167): one round in this many from each kind of soldier glows in flight (0: none). Machine gunners load
+// a tracer every few rounds; riflemen and snipers fire none, so most rounds are not seen.
+inline constexpr int TRACER_EVERY_RIFLEMAN = 0;
+inline constexpr int TRACER_EVERY_MACHINE_GUNNER = 4;
+inline constexpr int TRACER_EVERY_SNIPER = 0;
+inline constexpr double TRACER_MAX_LEN = 90;   // world units of streak behind a tracer's head at most
 inline constexpr double ENEMY_RANGE = 1500;
 inline constexpr double SUPPRESS_WINDOW = 1.4;     // s after losing sight
 inline constexpr double FACING_TOLERANCE = 0.22;   // must face the target this closely to fire

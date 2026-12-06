@@ -1224,6 +1224,7 @@ struct GameTest {
     Enemy& spawnType(EnemyType type, double x, double y) { return game.spawnEnemy(type, {x, y}, -1); }
     void fireAt(size_t i, double x, double y, double spread) { game.fireEnemyShot(game.enemies[i], {x, y}, spread); }
     std::vector<Bullet>& enemyRounds() { return game.enemyBullets; }
+    static Game::TracerLook tracerLook(double depth) { return Game::tracerLook(depth); }
     bool losAt(double x1, double y1, double x2, double y2, double minH) { return game.los(x1, y1, x2, y2, minH); }
     std::vector<float>& wallHeights() { return game.wallHeight; }
     std::vector<WallMat>& wallMats() { return game.wallMat; }

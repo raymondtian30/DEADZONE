@@ -17341,6 +17341,32 @@ TEST(ogre_world_sprites_follow_live_and_stored_floor_state) {
     CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
 }
 
+// #167: only tracers are seen in flight: a machine gunner loads one every TRACER_EVERY_MACHINE_GUNNER rounds,
+// riflemen and snipers none; a tracer is a thin streak that thins and fades with distance.
+TEST(enemy_tracers_are_every_few_rounds_from_machine_gunners_only) {
+    GameTest t(0, 1);
+    t.enemies().clear();
+    t.spawnType(EnemyType::MachineGunner, 2400, 1200);
+    t.spawnType(EnemyType::Rifleman, 2400, 1300);
+    t.spawnType(EnemyType::Sniper, 2400, 1400);
+    auto tracers = [&](size_t who, int rounds) {
+        t.enemyRounds().clear();
+        for (int i = 0; i < rounds; ++i) t.fireAt(who, 2000, 1200, 0.01);
+        int n = 0;
+        for (const Bullet& b : t.enemyRounds()) n += b.tracer ? 1 : 0;
+        return n;
+    };
+    const int rounds = bal::TRACER_EVERY_MACHINE_GUNNER * 10;
+    CHECK(bal::TRACER_EVERY_MACHINE_GUNNER >= 3 && bal::TRACER_EVERY_MACHINE_GUNNER <= 5);
+    CHECK(tracers(0, rounds) == 10);
+    CHECK(tracers(1, rounds) == rounds / std::max(1, bal::TRACER_EVERY_RIFLEMAN) * (bal::TRACER_EVERY_RIFLEMAN > 0));
+    CHECK(tracers(2, 10) == 0);
+    // Thin: under 2 px at its nearest, thinner and fainter far off.
+    const auto nearL = GameTest::tracerLook(150), farL = GameTest::tracerLook(2600);
+    CHECK(nearL.core <= 2.0 && nearL.glow < 6);
+    CHECK(farL.core < nearL.core && farL.coreAlpha < nearL.coreAlpha);
+}
+
 // #143: a blast is many soft puffs that spread out and roll upward (not concentric discs on one point), a dust ring
 // that runs out along the ground, and a flash that lights its surroundings for a moment.
 TEST(blast_is_scattered_rising_puffs_with_a_dust_ring) {
@@ -17452,6 +17478,8 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     t.bullets().clear();
     t.enemyBullets().push_back(Bullet::enemyShot(200, 30, 0));
     t.enemyBullets().back().x += 20;
+    CHECK(effects().empty());   // an ordinary enemy round is not seen in flight (#167)
+    t.enemyBullets().back().tracer = true;
     CHECK(!effects().empty());
     t.enemyBullets().clear();
     SpentStreak tail;
