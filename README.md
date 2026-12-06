@@ -367,6 +367,8 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 **Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low. Looking up or down, a round also closes on the crosshair line where that line is at the muzzle (the gun is a little ahead of your eye), so a shot up at an upper window from the street lands where you aimed instead of a hand's width low, on the sill.
 ## Being hurt
 
+Each hit plays a short impact scaled to damage. Pain grunts are spaced at least 1.5 seconds apart, and a fatal hit plays a death voice.
+
 There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
 
 - **Camera jolts.** Explosions, hard falls, being hit by a car and the helicopter coming down jolt the camera: it shakes in smooth, irregular motions and rolls a little, harder the closer it was, less through a wall, not at all for a blast on another floor, and it settles within about a second. (The Camera shake comfort setting scales it.)
@@ -684,7 +686,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.3
+version 12.37.4
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

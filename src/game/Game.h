@@ -299,6 +299,7 @@ public:
     double jumpCooldownT_ = 0;  // seconds after a landing before you can jump again
     landdip::Dip landDip_;    // the eye dropped by a landing, easing back up (core/LandDip.h)
     flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
+    double painVoiceCooldown = 0;
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
     // ---- spawning soldiers ----
@@ -1954,7 +1955,7 @@ private:
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
-        std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
+        std::vector<SampleId> steps, playerImpacts, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.
         struct GunSet {
             std::vector<SampleId> in, out, far;   // reverb of a room, of open ground, and heard from a distance
