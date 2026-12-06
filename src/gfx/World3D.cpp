@@ -524,6 +524,7 @@ uniform float uClouds;
 uniform float uTime;
 uniform float uRainSheet;
 uniform vec3 uEye;
+uniform float uSkyFogDensity;
 uniform float uCloudTime;   // seconds, not wrapped (the cloud drift must not jump)
 out vec4 frag;
 bool indoorAt(vec3 q) { return false; }   // (the sky has no zones; seen from indoors there are no sheets at all)
@@ -605,6 +606,9 @@ void main() {
         vec3 lit = mix(uSkyH * 1.05, vec3(1.0), 0.55) * (0.55 + 0.45 * length(uSunCol));
         col = mix(col, lit * (0.85 + 0.25 * fbm(p * 3.0 + 7.0)), c * smoothstep(0.01, 0.18, d.z) * 0.9);
     }
+    float haze = smoothstep(0.00026, 0.00055, uSkyFogDensity);
+    vec3 fogColour = uFog + uSunCol * (0.45 * pow(s, 6.0));
+    col = mix(col, fogColour, haze * (0.94 - 0.27 * clamp(d.z, 0.0, 1.0)));
     if (uRainSheet > 0.0) {
         // Against the sky the streaks show grey, a shade darker or lighter than what is behind them.
         float rs = rainSheets(uEye, d, 1e5, uTime) * uRainSheet;
@@ -1392,6 +1396,7 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uClouds"), v.clouds);
         glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
         glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
+        glUniform1f(I.loc(p, "uSkyFogDensity"), v.fogPerUnit);
         glUniform1f(I.loc(p, "uCloudTime"), std::fmod(v.time, 20000.0f));
         const float eyeP[3] = {static_cast<float>(v.ex), static_cast<float>(v.ey), static_cast<float>(v.ez)};
         glUniform3fv(I.loc(p, "uEye"), 1, eyeP);

@@ -383,7 +383,7 @@ void MapGenerator::buildBorder() {
             const int w = std::min(vx1 - 60 - x, range(560, 900));
             const int h = range(820, 1000);
             const IRect b{x, row == 0 ? 260 : mapH_ - 260 - h, w, h};
-            building(b, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, range(250, 300),
+            shapedBuilding(b, WallMat::Brick, WallMat::Plaster, range(250, 300),
                      row == 0 ? (kBottom | kLeft | kRight) : (kTop | kLeft | kRight), 3);
             x += w + range(110, 200);
         }
