@@ -441,6 +441,16 @@ inline constexpr double BLAST_SMOKE_DURATION = 8.0;   // seconds it hangs around
 inline constexpr double BLAST_SMOKE_FADE = 5.0;       // thins out over the last this-many seconds
 inline constexpr double BLAST_SMOKE_GROW = 1.2;       // seconds to swell to full size
 inline constexpr double BLAST_SMOKE_RADIUS = SMOKE_RADIUS * 0.45;   // at size 1.0 (SmokeCloud::size scales it)
+// The fireball itself (effects/Blast.h, #143): soft puffs of fire, smoke and ground dust, and the flash's light.
+inline constexpr int BLAST_FIRE_PUFFS = 12;
+inline constexpr int BLAST_SMOKE_PUFFS = 7;
+inline constexpr int BLAST_DUST_PUFFS = 10;
+inline constexpr double BLAST_FIRE_TIME = 0.9;      // seconds a fire puff burns (each varies a little)
+inline constexpr double BLAST_FLASH_TIME = 0.1;     // the white flash at the start
+inline constexpr double BLAST_DUST_TIME = 0.7;      // the dust ring runs out along the ground for this long
+inline constexpr double BLAST_LIGHT_TIME = 0.3;     // the flash lights walls, floor and soldiers for this long
+inline constexpr double BLAST_LIGHT_RADIUS = 480;   // world units it reaches at size 1 (grows with the square root)
+inline constexpr double BLAST_LIGHT_STRENGTH = 2.6; // at the first instant (a street lamp is about 1)
 inline constexpr double NOISE_SMOKE_POP = 70;
 inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
 inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;

@@ -6,6 +6,7 @@
 #include "game/RayMath.h"
 #include "core/Pack.h"
 #include "core/Mirror.h"
+#include "effects/Blast.h"
 #include "world/Materials.h"
 
 namespace {
@@ -2525,7 +2526,9 @@ void Game::particlesFlash(double x, double y) {
 // A visible fireball and smoke column where something blew up, and the screen shakes in proportion to how
 // close it was.
 void Game::addBlastEffect(double x, double y, double size) {
-    fireballs.push_back({x, y, 0.0, size});
+    // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
+    blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
+    fireballs.push_back({x, y, 0.0, size, blastSeed_});
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
@@ -3835,7 +3838,7 @@ void Game::updateEffects(double dt) {
     for (Fireball& f : fireballs) {
         f.t += dt;
     }
-    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > 1.6; }),
+    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > blastfx::LIFE; }),
                     fireballs.end());
     trauma = std::max(0.0, trauma - dt * bal::TRAUMA_DECAY);
     if (trauma < 1e-3) {

@@ -1051,6 +1051,11 @@ struct GameTest {
     std::vector<Particle>& particles() { return game.particles; }
     void stepEffects(double dt) { game.updateEffects(dt); }
     void addFireball(double x, double y) { game.fireballs.push_back({x, y, 0, 1}); }
+    w3d::View worldView() const {
+        w3d::View v;
+        game.fillWorldView(v);
+        return v;
+    }
     void setPreview(bool active) {
         game.traj.clear();
         game.trajBounces.clear();

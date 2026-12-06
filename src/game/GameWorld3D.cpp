@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "core/PerfStats.h"
+#include "effects/Blast.h"
 #include "game/Game.h"
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
@@ -2337,7 +2338,7 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
     }
     for (const auto& f : fireballs) {
         mark(f.x, f.y, 0.22 * kH);
-        fx.blast(f.x, f.y, f.t, f.size);
+        fx.blast(f.x, f.y, f.t, f.size, f.seed);
     }
     for (const auto& p : particles) {
         mark(p.x, p.y, p.height01 * kH);
@@ -2885,6 +2886,23 @@ void Game::fillWorldView(w3d::View& v) const {
             p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
         }
         near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
+    }
+    // A blast's flash lights everything around it for a moment (#143), ahead of every lamp. It lights the inside
+    // of a building when it goes off indoors and the street otherwise (the shader's sign rule for its lights).
+    for (const Fireball& f : fireballs) {
+        const blastfx::Light bl = blastfx::light(f.size, f.t);
+        if (bl.radius <= 0) {
+            continue;
+        }
+        w3d::PointLight p;
+        p.x = static_cast<float>(f.x);
+        p.y = static_cast<float>(f.y);
+        p.z = static_cast<float>(bl.z);
+        p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
+        p.r = static_cast<float>(bl.r);
+        p.g = static_cast<float>(bl.g);
+        p.b = static_cast<float>(bl.b);
+        near.push_back({-1e9 + std::hypot(f.x - v.ex, f.y - v.ey), p});
     }
     std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
     v.lights.clear();
