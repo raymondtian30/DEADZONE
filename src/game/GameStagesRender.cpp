@@ -6,6 +6,7 @@
 #include "game/Game.h"
 #include "gfx/Canvas.h"
 #include "game/TiltScope.h"
+#include "ui/Menus.h"
 
 // The stage objective, the cleared / mission-complete banner, the marks on the last soldiers and the extraction
 // marker, drawn. The stages themselves are run in GameStages.cpp.
@@ -59,7 +60,7 @@ void Game::drawObjectiveProps(Canvas& g) const {
         g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
         if (static_cast<int>(i) == near) {
             g.setFont(15, true);
-            const std::string hint = objectiveHint(o);
+            const std::string hint = objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT]));
             const int hw = g.stringWidth(hint);
             const int y = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
             g.setColor(RGBA(0, 0, 0, 150));
@@ -71,6 +72,24 @@ void Game::drawObjectiveProps(Canvas& g) const {
 }
 
 void Game::drawBanner(Canvas& g) const {
+    if (levelPlayed_ && aliveTime < 4.0 && player.health > 0 && !missionDone) {
+        const double alpha = std::clamp((4.0 - aliveTime) / 0.6, 0.0, 1.0);
+        const std::string location = mapName + "  /  " + env::timeName(envResolved.time) + "  /  " + env::weatherName(envResolved.weather);
+        const std::string objective = insertionObjective();
+        g.setFont(18, true);
+        const int titleWidth = g.stringWidth(location);
+        g.setFont(14, true);
+        const int objectiveWidth = g.stringWidth(objective);
+        const int width = std::max(titleWidth, objectiveWidth) + 40;
+        g.setColor(RGBA(8, 12, 15, int(205 * alpha)));
+        g.fillRoundRect((WIDTH - width) / 2, 120, width, 56, 8, 8);
+        g.setColor(RGBA(245, 211, 133, int(255 * alpha)));
+        g.setFont(18, true);
+        g.drawString(location, (WIDTH - titleWidth) / 2, 143);
+        g.setFont(14, true);
+        g.setColor(RGBA(240, 240, 235, int(255 * alpha)));
+        g.drawString(objective, (WIDTH - objectiveWidth) / 2, 164);
+    }
     if (bannerT <= 0) {
         return;
     }

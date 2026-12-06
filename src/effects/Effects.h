@@ -60,6 +60,7 @@ struct Grenade {
     double active = 0; // decoys: seconds of noise left
     double beepT = 0;
     bool warned = false;  // an enemy has shouted about it
+    bool enemy = false;   // thrown by a soldier (#95): it kills you as an enemy grenade, and the men it kills are nobody's
     double stepAcc = 0;   // time not yet simulated (the flight runs in fixed bal::GRENADE_STEP steps)
     int door = -1;        // breach charge: the door it is stuck on (it does not fly)
     int toLevel = -1;     // in through an upper window from the street: the floor it goes on in (updateGrenades)

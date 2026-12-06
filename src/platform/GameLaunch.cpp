@@ -208,6 +208,7 @@ Screen GameLaunch::initialScreen() const {
 
 void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     mainMenu.openTab(tabShot);
+    if (screenshotPath && menuShot) mainMenu.previewMap(options.layout, options.env);
     if (railMenuShot >= 0) {
         mainMenu.previewRailMenu(attachWeapon >= 0 ? attachWeapon : 0, railMenuShot);
     }

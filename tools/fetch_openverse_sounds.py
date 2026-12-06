@@ -87,6 +87,46 @@ pick("nvg_toggle", 636090, len=1.7, fade=0.2)                         # "Night V
 pick("medkit", 483608, len=0.6, fade=0.1)                             # "Improvement/Healing Chime"
 pick("stage_clear", 677858, len=3.4, fade=0.4)                        # "Game Success Fanfare Short"
 
+# --- ambient masking events (#102): seamless loops, faded in and out by the game with the event
+pick("ambient_gust", 29532, t0=1.5, len=20.0, loop=2.0, peak=-6)       # "wind3.wav" (eliasheuninck, CC0): gusts and whistling
+pick("ambient_aircraft", 235957, t0=2.5, len=8.0, loop=1.5, peak=-6)   # "Airplane Overhead.wav" (mffm, CC0): its loudest stretch
+pick("ambient_traffic", 646670, t0=1.0, len=30.0, loop=2.0, peak=-6)   # "Cars Driving On The Road Ambience [Far Distance]" (SoundDesignForYou, CC0)
+# --- staged magazine reloads (#93): mag out, mag in and (from empty) the bolt or slide release, per family
+pick("real/reload_rifle_magout_1", 678870, len=0.5, fade=0.08, peak=-3)    # "AR15 Ejecting a Loaded Magazine 1" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magout_2", 678871, len=0.4, fade=0.08, peak=-3)    # "AR15 Ejecting a Loaded Magazine 2" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magout_3", 655763, len=0.7, fade=0.1, peak=-3)     # "Sniper Mag Released" (VIPERSTRONG, CC0)
+pick("real/reload_rifle_magin_1", 678875, on=0, gap=0.3, pre=0.12, len=0.8, fade=0.1, peak=-3)      # "AR15 Inserting a Loaded Magazine 2" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magin_2", 678873, on=0, gap=0.3, pre=0.12, len=0.7, fade=0.1, peak=-3)      # "AR15 Inserting an Empty Magazine 2" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magin_3", 678872, on=0, gap=0.3, pre=0.12, len=0.7, fade=0.1, peak=-3)      # "AR15 Inserting an Empty Magazine 1" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_boltrelease_1", 698334, len=0.6, fade=0.1, peak=-3)   # "PSA 10.5in AR Bolt Release Press" (smill.and.welson, CC-BY)
+pick("real/reload_rifle_boltrelease_2", 256912, t0=2.9, len=0.5, fade=0.1, peak=-3)   # "Assault Rifle Reload" (Kodack, CC0): its charging handle
+pick("real/reload_rifle_boltrelease_3", 363168, t0=1.5, len=0.6, fade=0.1, peak=-3)   # "Machine gun reload" (SamsterBirdies, CC0): its bolt
+pick("real/reload_pistol_magout_1", 589845, on=0, gap=0.5, len=0.4, fade=0.08, peak=-3)   # "Taurus G2c Magazine Release" (NoonerBear, CC0)
+pick("real/reload_pistol_magout_2", 589845, on=2, gap=0.5, len=0.4, fade=0.08, peak=-3)
+pick("real/reload_pistol_magout_3", 399122, len=0.6, fade=0.08, peak=-3)   # "MagazineRelease_01" (fastson, CC-BY)
+pick("real/reload_pistol_magin_1", 171209, on=0, gap=0.3, pre=0.12, len=0.6, fade=0.1, peak=-3)     # "Magazine Insert" (brianhanson2nd, CC0)
+pick("real/reload_pistol_magin_2", 555754, on=0, gap=0.3, pre=0.12, len=0.6, fade=0.1, peak=-3)     # "Gun-Mag Insert" (MGA95, CC-BY)
+pick("real/reload_pistol_magin_3", 508242, on=0, gap=0.5, pre=0.12, len=0.6, fade=0.1, peak=-3)   # "1911 .45 Inserting Magazine Chambering Round" (shelbyshark, CC0)
+pick("real/reload_pistol_boltrelease_1", 151067, len=0.3, fade=0.06, peak=-3)   # "Beretta M9 slide release" (vabadus, CC0)
+pick("real/reload_pistol_boltrelease_2", 151074, len=0.25, fade=0.06, peak=-3)  # "FN Five-seveN slide release" (vabadus, CC0)
+pick("real/reload_pistol_boltrelease_3", 711555, len=0.3, fade=0.06, peak=-3)   # "SIG Sauer P226 slide release" (areniporgen, CC0)
+# --- bullet impacts (#81): three takes per material, and ricochet whines for hard surfaces
+pick("real/impact_concrete_1", 423106, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 21" (OGsoundFX, CC-BY)
+pick("real/impact_concrete_2", 423107, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 14" (OGsoundFX, CC-BY)
+pick("real/impact_concrete_3", 150837, len=0.6, fade=0.15, peak=-3)    # "Bullet_Impact_1" (toxicwafflezz, CC-BY)
+pick("real/impact_metal_1", 267893, len=0.7, fade=0.2, peak=-3)        # "Bullet Hit Metal" (coolguy244e, CC0)
+pick("real/impact_metal_2", 351371, len=0.4, fade=0.1, peak=-3)        # "HeavyBulletPing" (wilhellboy, CC0)
+pick("real/impact_metal_3", 351369, len=0.3, fade=0.08, peak=-3)       # "LightBulletPing" (wilhellboy, CC0)
+pick("real/impact_wood_1", 369711, len=0.4, fade=0.1, peak=-3)         # "Hit Impact" (Mrguff, CC0): a wooden knock
+pick("real/impact_wood_2", 319226, len=0.4, fade=0.1, peak=-3)         # "Single rock hitting wood" (worthahep88, CC0)
+pick("real/impact_wood_3", 319228, len=0.3, fade=0.08, peak=-3)        # "Single Rock hitting wood 2" (worthahep88, CC0)
+pick("real/impact_dirt_1", 319222, len=0.5, fade=0.15, peak=-3)        # "Single Rock hit Dirt" (worthahep88, CC0)
+pick("real/impact_dirt_2", 319229, len=0.5, fade=0.15, peak=-3)        # "Single Rock hit dirt 2" (worthahep88, CC0)
+pick("real/impact_dirt_3", 319216, on=1, gap=0.4, len=0.5, fade=0.15, peak=-3)   # "Stick into soft dirt" (worthahep88, CC0)
+pick("real/ricochet_1", 345413, len=0.7, fade=0.2, peak=-4)            # "Bullet_Ricochet_01" (Artmasterrich, CC0)
+pick("real/ricochet_2", 345412, len=0.7, fade=0.2, peak=-4)            # "Bullet_Ricochet_02" (Artmasterrich, CC0)
+pick("real/ricochet_3", 394182, len=0.5, fade=0.15, peak=-4)           # "Ricochet 1" (saturdaysoundguy, CC0)
+
 # footsteps: surface -> source recordings; the five loudest well-separated steps are cut
 STEPS = {
     "concrete": [682773],         # walking footsteps on pavement

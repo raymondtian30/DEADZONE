@@ -91,3 +91,107 @@ inline GunClass gunClassFor(loadout::Report report, loadout::GunStyle style, boo
     }
     return GunClass::Rifle;
 }
+
+// Staged magazine reloads (#93): which handling set a gun uses (assets/sounds/real/reload_<family>_<event>_<n>.wav)
+// and the events of one reload, timed to the reload animation (gunmodel::magReload, reloadRack).
+enum class ReloadFamily : uint8_t { Rifle, Lmg, Sniper, Pistol, Smg, Count };
+inline constexpr int kReloadFamilyCount = static_cast<int>(ReloadFamily::Count);
+enum class ReloadEvent : uint8_t { MagOut, MagIn, BoltRelease, Count };
+inline constexpr int kReloadEventCount = static_cast<int>(ReloadEvent::Count);
+
+inline const char* reloadFamilyName(ReloadFamily f) {
+    static const char* const names[kReloadFamilyCount] = {"rifle", "lmg", "sniper", "pistol", "smg"};
+    return names[static_cast<int>(f)];
+}
+
+inline const char* reloadEventName(ReloadEvent e) {
+    static const char* const names[kReloadEventCount] = {"magout", "magin", "boltrelease"};
+    return names[static_cast<int>(e)];
+}
+
+inline ReloadFamily reloadFamilyFor(loadout::GunStyle style) {
+    using loadout::GunStyle;
+    switch (style) {
+        case GunStyle::Lmg: return ReloadFamily::Lmg;
+        case GunStyle::Sniper: return ReloadFamily::Sniper;
+        case GunStyle::Pistol:
+        case GunStyle::MachinePistol:
+        case GunStyle::Revolver:
+            return ReloadFamily::Pistol;
+        case GunStyle::Smg: return ReloadFamily::Smg;
+        case GunStyle::Carbine:
+        case GunStyle::Ak:
+        case GunStyle::Shotgun:
+            break;
+    }
+    return ReloadFamily::Rifle;
+}
+
+// The recorded set a family borrows when it has none of its own, and the pitch it is played at then
+// (a light machine gun's box is heavier, a sniper's magazine a little heavier, an SMG's a little longer).
+inline ReloadFamily reloadFamilyBase(ReloadFamily f) {
+    return f == ReloadFamily::Pistol || f == ReloadFamily::Smg ? ReloadFamily::Pistol : ReloadFamily::Rifle;
+}
+inline double reloadFamilyPitch(ReloadFamily f) {
+    static const double k[kReloadFamilyCount] = {1.0, 0.86, 0.93, 1.0, 0.95};
+    return k[static_cast<int>(f)];
+}
+// What a bullet impact sounds like (assets/sounds/real/impact_<name>_<n>.wav, #81).
+enum class ImpactMat : uint8_t { Concrete, Metal, Wood, Dirt, Count };
+inline constexpr int kImpactMatCount = static_cast<int>(ImpactMat::Count);
+
+inline const char* impactMatName(ImpactMat m) {
+    static const char* const names[kImpactMatCount] = {"concrete", "metal", "wood", "dirt"};
+    return names[static_cast<int>(m)];
+}
+
+// A round striking a wall or a prop of this material.
+inline ImpactMat impactMatForWall(WallMat m) {
+    switch (m) {
+        case WallMat::Rack:
+        case WallMat::Container:
+        case WallMat::Car:
+        case WallMat::Lamp:
+        case WallMat::Barrel:
+        case WallMat::Dumpster:
+        case WallMat::Cooler:
+            return ImpactMat::Metal;
+        case WallMat::Crate:
+        case WallMat::Desk:
+        case WallMat::Tree:
+            return ImpactMat::Wood;
+        case WallMat::Sandbag:
+        case WallMat::Hedge:
+        case WallMat::Cardboard:
+        case WallMat::Water:
+            return ImpactMat::Dirt;
+        case WallMat::Concrete:
+        case WallMat::Brick:
+        case WallMat::Plaster:
+        case WallMat::Planter:
+        case WallMat::Barrier:
+        case WallMat::Rock:
+            break;
+    }
+    return ImpactMat::Concrete;
+}
+
+// A round striking the floor (the same classification as the footsteps).
+inline ImpactMat impactMatForSurface(Surface s) {
+    switch (s) {
+        case Surface::Metal: return ImpactMat::Metal;
+        case Surface::Wood: return ImpactMat::Wood;
+        case Surface::Gravel:
+        case Surface::Grass:
+        case Surface::Carpet:
+        case Surface::Puddle:
+            return ImpactMat::Dirt;
+        case Surface::Concrete:
+        case Surface::Tile:
+        default:
+            return ImpactMat::Concrete;
+    }
+}
+
+// Hard surfaces can send the round off whining.
+inline bool impactCanRicochet(ImpactMat m) { return m == ImpactMat::Concrete || m == ImpactMat::Metal; }

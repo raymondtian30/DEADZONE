@@ -8,18 +8,33 @@
 #include "core/Environment.h"
 #include "core/Profile.h"
 #include "core/Settings.h"
+#include "core/UiEase.h"
 #include "core/Weapons.h"
 #include "world/MapLayout.h"
 
 class Canvas;
 
+// The eased hover state of the menus' buttons, tabs and cards (#115). The frame loop calls frame() with the menu
+// clock before drawing; afterwards takeRose() / anyHot() drive the hover and click sounds.
+uiease::HoverSet& menuHover();
+
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
+// A loadout stat bar compared with the equipped gun (#88): base is the bar drawn in the stat's colour (the equipped
+// value when comparing), gain / loss the green / red part on top, points the shown value 0..100, delta its difference.
+// ref < 0: no comparison.
+struct StatCompare {
+    double base, gain, loss;
+    int points, delta;
+};
+StatCompare compareStat(double v, double ref);
+// keyName, with mouse buttons as LMB / RMB / MMB: for tight hint tables (#63).
+std::string keyShort(int code);
 class Game;
 
 enum class MenuAction {
     None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
-    Settings, SettingsChanged, Back, NextMap
+    Settings, SettingsChanged, Back, NextMap, NewMap, RetryCheckpoint
 };
 
 // One frame of menu input, read from the keyboard and mouse by the menus and filled in by hand in tests.
@@ -64,12 +79,15 @@ public:
     // -1 = random, otherwise a MapGenerator layout index.
     int difficultyLevel() const { return difficultySel_; }
     int layout() const { return selected_ - 1; }
+    void previewMap(int layout, const env::Setting& sky);
+    std::vector<std::string> briefingLines() const;
     const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
     // -1 fields mean random.
     env::Setting environment() const {
         return {timeSel_ >= env::TIME_COUNT ? -1 : timeSel_, weatherSel_ >= env::WEATHER_COUNT ? -1 : weatherSel_};
     }
+    int tab() const { return tab_; }
     void openTab(int tab) {
         if (tab != tab_) {
             cancelHeld();   // an open gunsmith menu or question does not follow you to another tab
@@ -130,8 +148,8 @@ private:
     };
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;
-    void drawCard(Canvas& g, int i, double x, double y, double time) const;
-    void drawMapTab(Canvas& g, double time) const;
+    void drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const;
+    void drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const;
     void drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
@@ -154,6 +172,8 @@ private:
     int hover_ = -1;
     int hoverButton_ = -1;
     int tab_ = 0;
+    mutable int drawnTab_ = -1;      // the tab the last frame showed, and when it came up (its content fades in)
+    mutable double tabSince_ = -1e9;
     int hoverTab_ = -1;
 
     loadout::Loadout kit_;
@@ -235,12 +255,15 @@ void drawLoadingOverlay(Canvas& g, const std::string& mapName);
 
 // After-action report: opens when a mission is won or the player dies (Game::debriefReady). Shows the result, the
 // mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). CONTINUE goes
-// to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap).
+// to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap). Killed with a
+// checkpoint to go back to (#77), it offers CHECKPOINT (RetryCheckpoint, picked by default) and RESTART as well.
 class DebriefMenu {
 public:
     // `instant`: the experience bar starts full and input is taken at once (a capture opening on the debrief).
-    void open(bool instant = false) {
-        hover_ = 0;
+    // `checkpoint`: there is a checkpoint to retry from.
+    void open(bool instant = false, bool checkpoint = false) {
+        checkpoint_ = checkpoint;
+        hover_ = checkpoint ? 1 : 0;
         t_ = instant ? kBarTime : 0;
     }
     MenuAction update(double dt);
@@ -249,9 +272,12 @@ public:
     static constexpr double kInputGrace = 0.4; // a key still held from the fight does not skip the report
     void draw(Canvas& g, const Game& game) const;
     static constexpr int kItems = 3;
+    int items() const { return checkpoint_ ? kItems + 1 : kItems; }
+    MenuAction actionAt(int i) const;         // what button i does; public for tests
     int itemAt(double mx, double my) const;   // button under the mouse (-1 none); public for tests
 
 private:
+    bool checkpoint_ = false;
     int hover_ = 0;
     double t_ = 0;   // seconds open: the experience bar fills over the first moments
 };
@@ -264,7 +290,8 @@ class SettingsMenu {
 public:
     MenuAction update(settings::Settings& s);
     void draw(Canvas& g, const settings::Settings& s) const;
-    static bool keyLayoutFits();   // every action's row sits inside the keybinds panel (tests)
+    static bool keyLayoutFits();
+    static bool rowsFit();         // every settings row and the note under them sit above the buttons (tests)   // every action's row sits inside the keybinds panel (tests)
 
 private:
     int rowAt(double mx, double my) const;
