@@ -213,6 +213,10 @@ inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
 inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
 inline constexpr double AIM_SPREAD_SUPPRESS = 0.14;
+// Leaning out past a corner shows your head (#73): soldiers see it (made out more slowly than a whole body) and can hit it.
+inline constexpr double LEAN_EXPOSED = 0.15;       // lean beyond this share shows the head out to the side
+inline constexpr double VIS_LEAN_ONLY = 0.6;       // detection rate when only the leaning head is in view
+inline constexpr double LEAN_HEAD_RADIUS = 12;     // hit circle round the leaning head (the body's is 24)
 // Leading a moving target (#67): soldiers aim where you will be when the round arrives (your velocity times its
 // flight time), judged roughly: a share between these of the full lead, drawn per shot.
 inline constexpr double AIM_LEAD_MIN = 0.6;

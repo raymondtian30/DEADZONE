@@ -1276,6 +1276,34 @@ TEST(unaware_enemy_reacts_slower_than_alert_one) {
     CHECK(alert < calm * 0.5);
 }
 
+// A head leaning out past a corner can be seen and hit (#73); without the lean the corner hides the player.
+TEST(soldiers_see_and_hit_a_player_leaning_out_past_a_corner) {
+    auto play = [](bool lean, bool& saw, bool& headOnly, double& hurt) {
+        GameTest t;
+        t.setMap({{2000, 1000, 40, 900}});   // a wall ending at y 1900
+        Enemy& e = t.addEnemy(2600, 1920, cfg::kPi, bal::Personality::Aggressive);
+        e.aw.alarm();
+        t.placePlayer(1955, 1885, 0);         // facing east, behind the wall's end; leaning right puts the head 18 past it
+        InputState in;
+        in.leanRight = lean;
+        saw = headOnly = false;
+        hurt = 0;
+        t.run(4.0, in, [&]() {
+            saw = saw || t.enemy(0).canSee;
+            headOnly = headOnly || t.enemy(0).seesHeadOnly;
+            hurt += 100 - t.player().health;
+            t.player().health = 100;
+        });
+    };
+    bool saw, headOnly;
+    double hurt;
+    play(false, saw, headOnly, hurt);
+    CHECK(!saw && hurt == 0);
+    play(true, saw, headOnly, hurt);
+    CHECK(saw && headOnly);
+    CHECK_MSG(hurt > 0, "the leaning head was never hit");
+}
+
 // Soldiers lead a moving target (#67): walking straight across a rifleman's view no longer makes you unhittable.
 TEST(enemies_lead_a_player_walking_across_their_view) {
   auto hitRate = [](bool moving, int& hits, int& rounds) {

@@ -1025,6 +1025,9 @@ private:
     }
     double leanReach() const;   // player.lean, cut short where a wall stops the head
     double leanEyeX() const;
+    // The head leaning out (#73): where soldiers see and can hit a player peeking past a corner.
+    bool headLeansOut() const { return std::fabs(leanReach()) > bal::LEAN_EXPOSED; }
+    Vec2 leanHead() const { return {player.x + leanEyeX(), player.y + leanEyeY()}; }
     double leanEyeY() const;
     Vec2 eye() const;
     double thirdPersonShoulder() const;
