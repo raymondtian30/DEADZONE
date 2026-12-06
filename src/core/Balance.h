@@ -404,6 +404,16 @@ inline constexpr double MIST_MAX = 0.7;          // most a run of mist banks can
 inline constexpr double MIST_TOP = 0.3;          // the mist lies below this (in walls): from higher up you look down over it
 inline constexpr double MIST_FADE = 0.85;        // how far a soldier seen through that mist fades into it
 inline constexpr double SHADOW_DETECT = 0.15;    // ... and the share of detection speed lost
+// Dust motes in a ceiling lamp's light (core/DustMotes.h, Game::addAtmosphere). Units are world units (43 per metre).
+inline constexpr int DUST_MOTES_PER_LAMP = 18;
+inline constexpr double DUST_CONE_TOP = 18;      // the beam's radius at the fixture
+inline constexpr double DUST_CONE_SPREAD = 0.62; // how much wider it gets per unit below the fixture
+inline constexpr double DUST_NEAR_FADE = 45;     // closer to the eye than this a mote is gone (it would be a blob)
+inline constexpr double DUST_NEAR_FULL = 110;    // and from here it shows fully
+inline constexpr double DUST_FAR_FULL = 170;     // it starts to fade beyond this
+inline constexpr double DUST_FAR_FADE = 260;     // and is gone at about 6 m
+inline constexpr double DUST_ALPHA = 120;        // cover of a mote at the heart of the beam
+inline constexpr double DUST_SIZE = 0.6;         // radius of the soft dot
 
 // ---- night-vision battery (core/NvgBattery.h) ----
 inline constexpr double NVG_DRAIN_SECONDS = 240.0;     // full to empty with the goggles down

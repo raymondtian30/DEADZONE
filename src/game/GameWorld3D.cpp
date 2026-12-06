@@ -9,6 +9,7 @@
 #include "game/Game.h"
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
+#include "core/DustMotes.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/SoldierGpu.h"
 #include "gfx/WorldProjection.h"
@@ -2055,7 +2056,8 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
             }
         }
     }
-    // Dust in the light of the nearest working ceiling lamps: specks drifting slowly, catching the light.
+    // Dust in the beams of the nearest working ceiling lamps (#187): soft dots hanging inside each lamp's cone, showing
+    // only where the light catches them and a few metres from the eye, tinted and dimmed like the lamp's light.
     struct Lit {
         double d;
         const LightFixture* l;
@@ -2063,32 +2065,43 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
     std::vector<Lit> near;
     for (const LightFixture& l : lights) {
         const double d = std::hypot(l.x - e.x, l.y - e.y);
-        if (!l.street && !l.broken && d < 700 && los(l.x, l.y, e.x, e.y)) {
+        if (!l.street && !l.broken && d < bal::DUST_FAR_FADE + 120 && los(l.x, l.y, e.x, e.y)) {
             near.push_back({d, &l});
         }
     }
     std::sort(near.begin(), near.end(), [](const Lit& a, const Lit& b) { return a.d < b.d; });
-    const float n[3] = {0, 0, 1};
+    // The room lamps' colour and strength (Game::fillView's room light), on warm dust.
+    const double k = lightAt(ZoneType::Interior) * 0.6;
+    const auto ch = [&](double lamp, double dustTint) {
+        return static_cast<uint32_t>(std::clamp(255.0 * lamp * dustTint * k / 0.6 * 0.85, 0.0, 255.0));
+    };
+    const uint32_t rgb = (ch(0.95, 1.0) << 16) | (ch(0.97, 0.95) << 8) | ch(1.0, 0.86);
+    const float lampZ = kH - 14;
+    const float up[3] = {0, 0, 1};
     for (size_t li = 0; li < near.size() && li < 4; li++) {
         const LightFixture& l = *near[li].l;
-        for (int k = 0; k < 22; k++) {
-            const uint32_t h = hash2(static_cast<int>(l.x) * 31 + k, static_cast<int>(l.y) * 17 + k * 7);
+        for (int m2 = 0; m2 < bal::DUST_MOTES_PER_LAMP; m2++) {
+            const uint32_t h = hash2(static_cast<int>(l.x) * 31 + m2, static_cast<int>(l.y) * 17 + m2 * 7);
             const float ph = static_cast<float>(h & 1023) / 163.0f;
-            const float ox = (static_cast<float>((h >> 10) & 255) / 255.0f - 0.5f) * 220.0f;
-            const float oy = (static_cast<float>((h >> 18) & 255) / 255.0f - 0.5f) * 220.0f;
-            const float x = static_cast<float>(l.x) + ox + std::sin(t * 0.21f + ph) * 14.0f;
-            const float y = static_cast<float>(l.y) + oy + std::cos(t * 0.17f + ph * 1.3f) * 14.0f;
-            if (!los(l.x, l.y, x, y)) {
-                continue;   // would sit in the next room
+            const float z = kH * (0.25f + 0.6f * static_cast<float>((h >> 26) & 63) / 63.0f) + std::sin(t * 0.13f + ph * 2.1f) * 6.0f;
+            // Somewhere across the beam at that height (uniform over the disc), drifting slowly.
+            const float ang = static_cast<float>((h >> 10) & 255) / 255.0f * 6.2831853f + t * 0.05f;
+            const float rad = static_cast<float>(dust::coneRadius(lampZ - z)) * 0.95f *
+                              std::sqrt(static_cast<float>((h >> 18) & 255) / 255.0f);
+            const float x = static_cast<float>(l.x) + std::cos(ang) * rad + std::sin(t * 0.21f + ph) * 3.0f;
+            const float y = static_cast<float>(l.y) + std::sin(ang) * rad + std::cos(t * 0.17f + ph * 1.3f) * 3.0f;
+            const double eyeDist = std::hypot(x - e.x, y - e.y, z - eyeFrac() * WALL_WORLD_HEIGHT);
+            const double cover = dust::cover(lampZ - z, std::hypot(x - l.x, y - l.y), l.radius, eyeDist);
+            // Flickers as it turns in the light.
+            const double alpha = bal::DUST_ALPHA * cover * (0.6 + 0.4 * std::sin(t * 1.3f + ph * 4.0f));
+            if (alpha < 3 || !los(l.x, l.y, x, y)) {
+                continue;   // out of the light, or it would sit in the next room
             }
-            const float z = kH * (0.25f + 0.6f * static_cast<float>((h >> 26) & 63) / 63.0f) + std::sin(t * 0.13f + ph * 2.1f) * 12.0f;
-            // Faces the eye; flickers as it turns in the light.
+            // Faces the eye.
             const float a = std::atan2(y - static_cast<float>(e.y), x - static_cast<float>(e.x));
-            const float rx = -std::sin(a) * 0.45f, ry = std::cos(a) * 0.45f;
-            const float p0[3] = {x - rx, y - ry, z - 0.45f}, p1[3] = {x + rx, y + ry, z - 0.45f};
-            const float p2[3] = {x + rx, y + ry, z + 0.45f}, p3[3] = {x - rx, y - ry, z + 0.45f};
-            const uint8_t alpha = static_cast<uint8_t>(90 + 80 * (0.5f + 0.5f * std::sin(t * 1.3f + ph * 4.0f)));
-            m.quad(p0, p1, p2, p3, n, 0xfff0d2, w3d::kPlastic, 0.6f, alpha);
+            const float right[3] = {-std::sin(a), std::cos(a), 0};
+            const float c[3] = {x, y, z};
+            m.veilSpeck(c, right, up, static_cast<float>(bal::DUST_SIZE), rgb, static_cast<uint8_t>(std::min(255.0, alpha)));
         }
     }
 }
