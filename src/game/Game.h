@@ -14,6 +14,7 @@
 #include "ai/NavGrid.h"
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
+#include "core/ShotSpace.h"
 #include "core/AmbientBeds.h"
 #include "core/Balance.h"
 #include "core/Config.h"
@@ -1816,6 +1817,14 @@ private:
         return (ambientSeed >> 8) / 16777216.0;
     }
     void updateAmbient(double dt);
+    // Gunshot environment tails (#78): the space round the player and the tails waiting to play.
+    shotspace::Space shotSpace() const;
+    struct PendingSound {
+        SampleId id;
+        double t, volume, pitch;
+    };
+    std::vector<PendingSound> pendingSounds_;
+    void updatePendingSounds(double dt);
     std::array<float, ambient::BED_COUNT> ambientBedLevels() const;   // the ambient beds for here and now (#169)
     const char* ambientEventName() const;
     // Total rise of the noise floor outdoors right now, dB: weather, ambient events and rolling thunder.

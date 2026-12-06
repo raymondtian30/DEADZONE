@@ -837,6 +837,14 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    // Fake audio: give every gun class a distant recording, so a shot's environment tail can be queued (#78).
+    void fakeGunTails() {
+        for (auto& set : game.sfx.guns) set.far = {audio.loadSample("sounds/real/fake_far", 1)};
+    }
+    size_t pendingSounds() const { return game.pendingSounds_.size(); }
+    double pendingTailDelay() const { return game.pendingSounds_.empty() ? -1 : game.pendingSounds_.front().t; }
+    shotspace::Space shotSpace() const { return game.shotSpace(); }
+    void gunSoundForTest() { game.gunSound(); }
     int reloadStage() const { return game.reloadStage; }      // staged reload sounds (#93): next event due
     int reloadEvents() const { return game.reloadEvents; }    // ... bits of the events played this reload
     void stepReload(double dt) { game.updateReload(dt); }

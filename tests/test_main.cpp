@@ -1644,6 +1644,40 @@ TEST(enemy_aim_settles_in_over_the_first_second_of_tracking) {
     CHECK(GameTest::aimWarmup(probe) == 1.0);
 }
 
+// A shot answers from the space round you (#78): the eight-ray classifier, and the tail the player's own shot queues.
+TEST(a_shot_gets_the_environment_tail_of_the_space_round_you) {
+    using namespace shotspace;
+    CHECK(classify({150, 160, 170, 180, 190, 200, 210, 220}, false) == Space::Tight);
+    CHECK(classify({300, 350, 400, 450, 500, 520, 560, 590}, false) == Space::Room);
+    CHECK(classify({700, 900, 1100, 1300, 1500, 1600, 1600, 1600}, false) == Space::Hall);
+    CHECK(classify({1600, 1600, 1600, 1600, 1600, 1600, 1600, 1600}, true) == Space::Open);
+    CHECK(classify({120, 130, 1600, 1600, 140, 150, 1600, 900}, true) == Space::Canyon);
+    CHECK(tail(Space::Tight).volume == 0);
+    CHECK(tail(Space::Hall).volume > tail(Space::Room).volume && tail(Space::Hall).delay > tail(Space::Room).delay);
+    // In the game: a closet gets no tail, a hall one that plays a moment after the report.
+    auto shoot = [](const std::vector<IRect>& walls, ZoneType z, size_t& queued, double& delay, Space& space) {
+        GameTest t(-1, 1, false, true);
+        t.setMap(walls, {}, z);
+        t.placePlayer(2000, 2000, 0);
+        t.fakeGunTails();
+        space = t.shotSpace();
+        t.gunSoundForTest();
+        queued = t.pendingSounds();
+        delay = t.pendingTailDelay();
+        t.run(0.2);
+        CHECK(t.pendingSounds() == 0);   // played and gone
+    };
+    size_t q;
+    double d;
+    Space sp;
+    // A 300 x 300 closet round the player.
+    shoot({{1840, 1840, 320, 10}, {1840, 2150, 320, 10}, {1840, 1840, 10, 320}, {2150, 1840, 10, 320}}, ZoneType::Interior, q, d, sp);
+    CHECK(sp == Space::Tight && q == 0);
+    // A 2000 x 1600 hall.
+    shoot({{1000, 1200, 2000, 10}, {1000, 2800, 2000, 10}, {1000, 1200, 10, 1600}, {3000, 1200, 10, 1600}}, ZoneType::Warehouse, q, d, sp);
+    CHECK(sp == Space::Hall && q == 1 && std::fabs(d - tail(Space::Hall).delay) < 1e-9);
+}
+
 TEST(no_shooting_through_walls) {
     GameTest t;
     t.setMap({{2600, 1500, 40, 600}});
