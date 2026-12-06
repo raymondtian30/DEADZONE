@@ -50,7 +50,7 @@ build/fpsgame-ogre --lensview build/lens.png --outside --health 40
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of nine layouts (five standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random. The map behind the menu is the one you play: it is built about a quarter of a second after you stop browsing, a new time or weather relights that same map, and DEPLOY starts the mission on it straight away (a Random map or sky is rolled once, when it is built). A short LOADING panel shows while a map is being built.
-- **Loadout:** choose a primary, a secondary, how many of each utility to bring (as many as you like: the first three ride on your belt, every one after that takes a backpack slot), plus a backpack with spare magazines, ammo boxes and medkits. Every weapon row and the centre panel show the same shaded 3D gun model as the Gunsmith, with the parts you fitted. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
+- **Loadout:** the stat bars (damage, fire rate, accuracy, control, stealth) show each value from 0 to 100; hovering another gun compares it with the one equipped in its slot, with the difference in green (better) or red (worse) and as +N / -N. Choose a primary, a secondary, how many of each utility to bring (as many as you like: the first three ride on your belt, every one after that takes a backpack slot), plus a backpack with spare magazines, ammo boxes and medkits. Every weapon row and the centre panel show the same shaded 3D gun model as the Gunsmith, with the parts you fitted. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below). The gun lists in the Loadout and the Gunsmith scroll with the mouse wheel when there are more guns than fit (a slim gold bar beside each list shows where you are; the YOUR KIT summary sits under the middle panel, clear of the lists) (Up / Down in the Gunsmith keeps the picked gun in view).
 
@@ -703,7 +703,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.49.0
+version 12.50.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

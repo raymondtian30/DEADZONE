@@ -55,6 +55,17 @@ TEST(the_map_briefing_follows_selection_and_conditions) {
     CHECK(roam.back() == "Rain masks movement noise.");
 }
 
+// Loadout bars compare the hovered gun with the equipped one (#88).
+TEST(loadout_stat_bars_compare_with_the_equipped_gun) {
+    const StatCompare plain = compareStat(0.62, -1);
+    CHECK(plain.base == 0.62 && plain.gain == 0 && plain.loss == 0 && plain.points == 62 && plain.delta == 0);
+    const StatCompare better = compareStat(0.8, 0.5);
+    CHECK(better.base == 0.5 && std::fabs(better.gain - 0.3) < 1e-9 && better.loss == 0 && better.points == 80 && better.delta == 30);
+    const StatCompare worse = compareStat(0.3, 0.75);
+    CHECK(worse.base == 0.75 && worse.gain == 0 && std::fabs(worse.loss - 0.45) < 1e-9 && worse.delta == -45);
+    CHECK(compareStat(1.4, 0.2).points == 100);   // clamped
+}
+
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
 }

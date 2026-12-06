@@ -15,6 +15,14 @@ class Canvas;
 
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
+// A loadout stat bar compared with the equipped gun (#88): base is the bar drawn in the stat's colour (the equipped
+// value when comparing), gain / loss the green / red part on top, points the shown value 0..100, delta its difference.
+// ref < 0: no comparison.
+struct StatCompare {
+    double base, gain, loss;
+    int points, delta;
+};
+StatCompare compareStat(double v, double ref);
 // keyName, with mouse buttons as LMB / RMB / MMB: for tight hint tables (#63).
 std::string keyShort(int code);
 class Game;
