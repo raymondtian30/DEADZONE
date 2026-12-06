@@ -1276,6 +1276,41 @@ TEST(unaware_enemy_reacts_slower_than_alert_one) {
     CHECK(alert < calm * 0.5);
 }
 
+// Soldiers lead a moving target (#67): walking straight across a rifleman's view no longer makes you unhittable.
+TEST(enemies_lead_a_player_walking_across_their_view) {
+  auto hitRate = [](bool moving, int& hits, int& rounds) {
+    hits = rounds = 0;
+    for (uint64_t seed = 1; seed <= 6; seed++) {
+        GameTest t(-1, seed, false);
+        t.setMap({});
+        Enemy& e = t.addEnemy(2400, 1000, cfg::kPi / 2, bal::Personality::Cautious);
+        e.aw.alarm();
+        e.aw.alarm();
+        const int id = e.id;
+        t.placePlayer(2000, 1700, 0);   // 800 units off, walking along x: straight across his line
+        InputState walk;
+        walk.forward = moving;
+        t.run(4.0, walk, [&]() {
+            if (t.player().health < 100) {
+                ++hits;
+                t.player().health = 100;
+            }
+            for (const Bullet& b : t.enemyRounds()) {
+                if (b.shooter == id && b.age <= 1.0 / 60 + 1e-9) ++rounds;
+            }
+        });
+    }
+  };
+    int hits, rounds, stillHits, stillRounds;
+    hitRate(true, hits, rounds);
+    hitRate(false, stillHits, stillRounds);
+    std::printf("    at ~800 units: walking across %d hits from %d rounds, standing %d from %d\n", hits, rounds, stillHits,
+                stillRounds);
+    CHECK(rounds >= 20 && stillRounds >= 20);
+    CHECK(hits >= 3);   // (without a lead: none)
+    CHECK(double(hits) / rounds < double(stillHits) / stillRounds);   // moving still makes you harder to hit
+}
+
 // Reaction time follows how hard the player is to make out (#85): far and at the edge of his view takes longer
 // than close and dead ahead, and nobody reacts under the floor.
 TEST(reaction_time_grows_with_distance_and_angle_and_has_a_floor) {

@@ -323,7 +323,7 @@ struct Bullet {
     static Bullet enemyShot(double x, double y, double angle) {
         Bullet b(x, y, angle);
         b.enemy = true;
-        b.speed = 950;
+        b.speed = bal::ENEMY_ROUND_SPEED;
         b.life = 1.8;
         b.damage = 0;
         b.power = 60;
