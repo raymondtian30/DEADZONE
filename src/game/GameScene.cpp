@@ -1214,9 +1214,9 @@ void objectiveHintBox(Canvas& g, const std::string& hint, int x, int y) {
     g.drawString(hint, x - hw / 2, y + 19);
 }
 
-void pickupHint(Canvas& g, const std::string& name, int x, int y) {
+void pickupHint(Canvas& g, const std::string& key, const std::string& name, int x, int y) {
     g.setFont(15, true);
-    const std::string hint = "F  PICK UP  " + name;
+    const std::string hint = key + "  PICK UP  " + name;
     const int hw = g.stringWidth(hint);
     y = std::clamp(y, 70, cfg::HEIGHT - 190);
     g.setColor(RGBA(0, 0, 0, 150));
@@ -1235,7 +1235,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             fillWorldCamera(v);
             double sx, sy;
             if (los(v.ex, v.ey, o.x, o.y, 0.02) && w3d::project(v, o.x, o.y, 9, sx, sy) && sx >= 0 && sx < WIDTH && sy >= 0 && sy < HEIGHT) {
-                objectiveHintBox(g, objectiveHint(o), int(sx), int(sy) - 34);
+                objectiveHintBox(g, objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT])), int(sx), int(sy) - 34);
             }
         }
     }
@@ -1252,7 +1252,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
         const Enemy& e = enemies[static_cast<size_t>(arrest)];
         if (w3d::project(view, e.x, e.y, 9, x, y) && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) {
             g.setFont(15, true);
-            const std::string hint = "HOLD F  RESTRAIN";
+            const std::string hint = "HOLD " + keyName(settings_.keys[settings::ACT_INTERACT]) + "  RESTRAIN";
             const int hw = g.stringWidth(hint);
             const int hx = int(x), hy = int(y) - 34;
             g.setColor(RGBA(0, 0, 0, 150));
@@ -1273,7 +1273,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
         const ItemDrop& it = itemDrops[drop];
         if (los(view.ex, view.ey, it.x, it.y, 0.02) && w3d::project(view, it.x, it.y, 9, x, y)
             && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT)
-            pickupHint(g, itemDropName(it), int(x), int(y) - 34);
+            pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), int(x), int(y) - 34);
     }
 }
 
@@ -1329,7 +1329,7 @@ void Game::drawItemDrops(Canvas& g) const {
                 break;
         }
         if (static_cast<int>(i) == near) {
-            pickupHint(g, itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
+            pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
         }
     }
 }

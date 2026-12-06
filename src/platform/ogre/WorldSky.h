@@ -3,7 +3,7 @@
 // F02a/b, F07e: the game's sky and clouds in the OGRE world, from w3d::View. OGRE draws a sphere round the eye just
 // inside the far plane (material kSky) in queue kQueue, after the opaque level and depth tested, so only pixels the
 // level left empty shade it; the world piece (DeadzoneWorld_piece_ps.metal) colours them with legacy's sky
-// (World3D.cpp kSkyFs) along the pixel's ray, unfogged. Plain C++ for the headless suite; `colour` is the piece's
+// (World3D.cpp kSkyFs) along the pixel's ray, with dense-weather haze. Plain C++ for the headless suite; `colour` is the piece's
 // formula, to hold it to legacy's.
 
 #include "OgreSpace.h"
@@ -24,6 +24,7 @@ constexpr int kSegments = 64, kRings = 32;   // the sphere: its flat faces sag 0
 
 struct Params {
     float top[3], horizon[3], fog[3];   // display colours
+    float fogDensity;
     float stars;                         // 0 or 1
     float sunDisc;                       // 0 or 1
     float clouds;                        // 0 clear .. 1 overcast
@@ -39,6 +40,7 @@ inline Params fromView(const w3d::View& v) {
     std::copy_n(v.skyTop, 3, p.top);
     std::copy_n(v.skyHorizon, 3, p.horizon);
     std::copy_n(v.fog, 3, p.fog);
+    p.fogDensity = v.fogPerUnit;
     p.stars = v.stars ? 1.0f : 0.0f;
     p.sunDisc = v.sunDisc ? 1.0f : 0.0f;
     p.clouds = v.clouds;
@@ -103,7 +105,9 @@ inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
             col[c] += (lit * bright - col[c]) * k;
         }
     }
-    std::copy_n(col, 3, out);
+    const float haze = smoothstep(0.00026f, 0.00055f, p.fogDensity) * (0.94f - 0.27f * std::clamp(dz, 0.0f, 1.0f));
+    const float glow = 0.45f * std::pow(s, 6.0f);
+    for (int c = 0; c < 3; ++c) out[c] = col[c] + (p.fog[c] + p.sunCol[c] * glow - col[c]) * haze;
 }
 
 } // namespace worldsky

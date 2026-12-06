@@ -14,6 +14,8 @@ radio each other, flank and set ambushes.
 
 ## Build, run, test
 
+The sight-check script first captures one frame to verify the display and renderer. It reports a failing capture and exits with an error if a requested image cannot be saved.
+
 ```bash
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
@@ -52,7 +54,7 @@ The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below). The gun lists in the Loadout and the Gunsmith scroll with the mouse wheel when there are more guns than fit (a slim gold bar beside each list shows where you are; the YOUR KIT summary sits under the middle panel, clear of the lists) (Up / Down in the Gunsmith keeps the picked gun in view).
 
-Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / settings / main menu / quit). Restart, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
+Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / main menu / quit), and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME. **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 
 Screenshot and testing flags skip the menu:
 
@@ -95,7 +97,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | 4 | Take out the next utility on your belt, cycling through the (up to three) you carry on it; past the last one it puts the utility away. Hold click to aim the throw, release to throw. The back-cycle key is unbound by default (Settings > Keybinds) |
 | 5 | Take out a medkit (needs one and less than full health); click to use it, press 5 again to put it away |
 | V | Fire mode (the modes your gun allows) |
-| R | Reload. A magazine reload commits 84% of the way through (when the new magazine is seated, `bal::RELOAD_COMMIT`): cancelling before that, by swapping, a melee swing, a throw, a medkit or holstering, leaves the old magazine; cancelling after keeps the full one and skips only the rack |
+| R | Reload. A magazine reload commits 84% of the way through (when the new magazine is seated, `bal::RELOAD_COMMIT`): cancelling before that, by swapping, a melee swing, a throw, a medkit or holstering, leaves the old magazine; cancelling after keeps the full one and skips only the rack. A cancelled reload (or dying mid-reload) also stops its sound, so no magazine seats or bolt slams after it |
 | F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it picks up something you dropped from the backpack at your feet |
 | (damage a door) | A door has **150 hit points**. Every round takes its damage off them (6 M4 rounds, 2 shotgun shells), and so do melee swings and explosions; at zero it bursts off its hinges. Sealed gates cannot be broken |
 | J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
@@ -108,7 +110,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | L | Radio: once the last section is clear, call the extraction helicopter (see Stages). It lands on the extraction point after a delay and waits there for a while; you must be at the landing zone when it is down |
 | K | Wrist compass: raise or lower your left wrist. The card turns under a fixed lubber line, swinging past a fast turn and settling in about a second. North is red, and the marks glow faintly in the dark or through night vision. North is up the map, as on the GPS. Firing, aiming or reloading lowers it |
 | Z (hold) | Under-door mirror: crouch facing a closed door within reach and hold Z. A mirror slides under it (about a second, a bar shows the progress), then each soldier in a 45 degree cone up to about 9 m past the door, in view of the floor-level mirror, is marked with an amber diamond and his distance for four seconds after the mirror last saw him (the marks show in both HUD modes). It is silent, leaves the door shut, and the soldiers never notice it. Low cover blocks the view. Standing up, letting go or turning from the door pulls it back |
-| Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
+| Esc | Pause menu (resume, **restart map** (the same map again), **new map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
 
 Door prompts display your current open and kick bindings.
 
@@ -116,7 +118,7 @@ Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever 
 
 **Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary (with its rounds), **2** secondary, **3** your melee weapon, **4** your utility belt (three little pips show the slots; the one in hand is bright) and **5** medkits. The one in your hands is lit.
 
-**Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
+**Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from an older version keeps its sensitivity, volume and comfort options and your own keybinds: a key still on the old default moves to the new default, and a key you chose stays. If a new default is already one of your keys, that action is left unbound and the main menu says "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS" until you open the keybinds page. The file is saved again in the new format. Files from before settings version 3 used a different action list and start from the default keys.
 
 Holding aim during a reload raises the sights once the reload finishes.
 
@@ -263,6 +265,8 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ## The maps
 
+The Map tab labels each mission as free roam or an operation. Its briefing lists section objectives in order, gives a garrison estimate, and explains the selected conditions.
+
 | Map | Size | What it is |
 |---|---|---|
 | Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
@@ -288,6 +292,8 @@ The sizes above are the compound itself. **Every map now sits in open country**,
 The garrison size still goes by the compound's area, not the whole map, and machine-gun nests stay inside. The outside is built in [src/world/MapGeneratorOutside.cpp](src/world/MapGeneratorOutside.cpp).
 
 ### Stages
+
+Deployment opens with a four-second card naming the map, time, weather and first objective. Standard maps identify themselves as free roam.
 
 (With the default REALISTIC HUD the objective line, the through-wall markers and the cyan extraction beam below are not drawn. The objective, the gates and the extraction waypoint are on the GPS (M), and the stage news comes as a radio subtitle. The rest of this section describes the CLASSIC HUD.)
 
@@ -365,6 +371,8 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 **Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low. Looking up or down, a round also closes on the crosshair line where that line is at the muzzle (the gun is a little ahead of your eye), so a shot up at an upper window from the street lands where you aimed instead of a hand's width low, on the sill.
 ## Being hurt
 
+Each hit plays a short impact scaled to damage. Pain grunts are spaced at least 1.5 seconds apart, and a fatal hit plays a death voice.
+
 There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
 
 - **Camera jolts.** Explosions, hard falls, being hit by a car and the helicopter coming down jolt the camera: it shakes in smooth, irregular motions and rolls a little, harder the closer it was, less through a wall, not at all for a blast on another floor, and it settles within about a second. (The Camera shake comfort setting scales it.)
@@ -417,7 +425,7 @@ About two seconds after **MISSION COMPLETE**, or a moment after you are killed, 
 
 The Map tab offers Recruit, Regular, Veteran and Realism. Difficulty scales garrison size, enemy damage, reaction, accuracy and hearing. Mission earnings pay 0.75×, 1×, 1.5× and 2× respectively. The debrief shows your difficulty and fastest extraction for that map and level.
 
-**CONTINUE** goes to the main menu, **RETRY** builds a fresh map of the same layout and **NEXT MAP** moves on to the next layout. Esc continues.
+**CONTINUE** goes to the main menu, **RETRY** plays the same map again from the start (same buildings, sky and soldiers) and **NEXT MAP** moves on to the next layout. Esc continues.
 
 The classic HUD reserves room for reload progress so the noise meter stays in place.
 
@@ -432,11 +440,15 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Setting | What it does |
 |---|---|
 | Mouse sensitivity | 0.2x to 3x the default look speed |
+| Crouch, sprint, lean, aim down sights | HOLD (default) or TOGGLE each. TOGGLE: press once to switch on, again to switch off. A toggled sprint stops when you stop going forward or fire; sprinting stands up a toggled crouch, crouching ends a toggled sprint, and the jump key stands you up. Aim toggles only with a gun in hand (the aim button's underhand throw and orbit camera stay held). The separate aim toggle key (B) still works in either mode |
+| Mouse sensitivity | 0.2x to 3x the default look speed, in steps of 0.01 (Left / Right on the focused slider; hold Shift for steps of 0.1). Looking up and down is as fast as turning for new players; a settings file from an older version keeps its old feel (vertical sensitivity 0.69, the old fixed ratio) |
+| Vertical sensitivity | 0.5x to 2x: the up-and-down look relative to the turn, for players who want it slower or faster than 1:1 |
 | Aim sensitivity | Extra multiplier while aiming down sights, on top of the automatic zoom slowdown. That slowdown follows the zoom you actually see, as in Call of Duty and Battlefield (the ratio of `tan(fov / 2)`), so a scope on a lower power step or the LPVO turned down turns faster than at full power |
 | Invert Y axis | Flips vertical look |
 | Hit flinch | How hard a hit knocks your view (comfort option, 100% by default, 0% turns it off): each round or blast that hurts you kicks the aim up and away from the side it came from, scaled by the damage (a rifle round is about 0.7 degrees, never more than 2), and the view springs back in under half a second. A scoped aim is pushed off target the same way |
 | Camera shake | How far explosions, falls, the helicopter and passing cars shake the picture (comfort option, 100% by default, 0% turns it off). Only the picture: aim punch and recoil are unchanged |
 | Head and gun bob | How much the held gun bobs as you walk and the view dips on each stair tread (comfort option, 100% by default, 0% turns it off) |
+| Field of view | The horizontal field of view from the hip, 65 to 110 degrees in whole degrees (75 by default). Aiming still narrows to each sight's own view, so scopes keep their magnification, and the turn per mouse movement is the same at any setting, from the hip and aimed |
 | Master volume | Everything (the flashbang deafness stacks on top) |
 | Rain and thunder | Volume of the weather alone |
 | Flashbang color | What the screen turns into when you are flashed: white, gray, amber, blue or black |
@@ -455,6 +467,8 @@ The defaults are the original behaviour; **Reset defaults** restores them.
 - **Night vision** (bought): green or white phosphor. Press **N** in a mission. The goggles show on your helmet in third person. Through them you see the world as a real image intensifier tube shows it. It is one colour, with highlights burning toward white, and amplified with automatic brightness control, so a big light in view dims the rest. Lights get halos, and the picture has sparkling noise that is thickest in the dark plus the faint honeycomb of the tube's fibre plate. A few small blemishes sit in the tube. The view is round and goes soft and dim toward its edge, and bright things that move leave a short fading trace. Soldiers, effects and the gun are seen through it too. Blood on your visor shows inside the round view, on the side the hit came from. **Battery:** the goggles drain a full charge in 4 minutes and recharge over 10 minutes while they are up. Below 15% the picture dims and flickers and a short "NVG LOW" shows (CLASSIC HUD adds the percentage). At 0 they click off and will not turn on again until they have a little charge. The charge is full at the start of each mission.
 
 ## Time of day and weather
+
+Dense fog softens the clouds and sun and brings the sky near the horizon toward the same haze colour as distant scenery.
 
 The sky, lighting and fog change with the setting (all numbers in [src/core/Environment.h](src/core/Environment.h)), and so does what enemies can do.
 
@@ -527,6 +541,8 @@ Enemies move through four awareness states. Each step down takes time: they stay
 **Grenades have to be noticed.** A soldier runs from a frag only if he sees it land (in his view, or right beside him) or hears it bounce close by, and each takes his own moment (0.2 to 0.6 s) to react; a soldier with his back to a grenade that lands quietly, or one still blinded by a flashbang, does not run. He runs straight to a spot farther from it, out of its sight if he can, never past it; cornered with it between him and the way out, he holds where he is.
 
 **They lead a moving target.** Soldiers aim where you will be when the round arrives (your speed times its flight time), judged roughly: 60 to 110% of the full lead. Walking across a rifleman's view no longer makes you unhittable, but moving still makes you harder to hit than standing still.
+**They need a moment to react.** After a soldier makes you out, his first shot waits for his reaction time. It is longer the harder you were to see: far off (up to 2.5 times), at the edge of his view (up to 2.2 times), standing where the lights are out (unless your torch is on), and at dusk, at night or in fog. It is never under 0.12 s (scaled by difficulty).
+**Their aim settles in.** A rifleman or machine gunner who has just got you in view fires wide at first (his rounds crack past you: a warning), then tightens over about 1.2 seconds of tracking you, to about 40% of the first spread. Breaking his line of sight unsettles his aim again, though it fades at half the rate it built. Snipers keep their own aim build-up.
 
 **They duck.** A soldier in cover behind something waist-high (sandbags, a car, a crate, a nest wall) ducks below it while he reloads, between bursts and with your rounds cracking past him, and rises to fire. Ducked, he is a smaller, lower target, his muzzle is lower, and he cannot see over the cover either.
 
@@ -614,6 +630,8 @@ Nearby crates, barrels, desks, planters, small boulders, trees, barriers, street
 The guns in your hands are drawn with real depth and per-pixel lighting: machined parts have bevelled edges that catch the light, blued steel and polymer show highlights (wood a softer sheen), round parts are smooth, and edges are anti-aliased. Silhouettes are cut from real outlines instead of stacked blocks: a collapsible M4 stock with cheek rest and sloped toe, a lower receiver with a flared magazine well, a trigger guard and curved trigger in front of a contoured pistol grip (finger groove, backstrap hump), wooden stocks that drop to a heel (the AK-74 laminated stock with its real comb drop, hollow belly, side grooves and butt plate), a precision stock with a cheek piece, a skeleton machine-gun stock, an AK receiver of its own (rounded ribbed dust cover, bolt handle and long safety lever on the right), a tube red dot with turrets that you look through, and pistol grips with finger grooves, a beavertail and stippled panels. Rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can and gloved hands and fingers as before. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight). Reloading is animated so you can see the ammunition go in: the gun swings round about the grip, raised and turned to show its left side, so the magazine well is on screen; the off hand pulls the magazine out and drops it, brings a fresh one up (its top rounds, brass cases and copper bullets, showing at the feed lips) and seats it, then racks the charging handle / AK bolt handle / pistol slide, and the gun swings back (shotgun: one shell per round being loaded, each pushed into the loading port, and the pump racked afterwards only if the gun was empty; revolver: the cylinder swings out on its crane, the ejector pushes the spent cases out and they fall, and a round goes into each empty chamber in turn; M24: the bolt handle turns up, comes back and goes home after every shot). `make gunview` takes `--reload 0..1` to render a frame of it (the game takes `--screenshot out.png --reload 0..1 --frames 2`). The soldier model, used for enemies, third person and the Character tab preview, is a **real 3D figure** seen from any angle, not a flat sprite. It has jointed legs and arms (knees and elbows bend, the hands stay on the rifle, and the legs swing with the walk), a camouflage pattern on the uniform (soft blotches in the uniform's three colours), a plate carrier with three magazine pouches, radio and hydration tube, knee pads, boots, a helmet with headset and boom microphone (or a boonie, beanie, FAST, ballistic or visored helmet), face gear, night-vision tubes and a pack. It is lit by the sun or the room light and shaded smoothly on round parts. Close-up soldiers carry the same detailed M4 model as your own, and their head, body and helmet are built with twice the sides, so they read round. **Walking and running are animated:** the legs step with the ground they cover (so feet do not slide), the hips ride over the foot that is down and the shoulders turn against the stride. Running is a different gait, not a faster walk: longer, higher strides with the heel kicking up behind, the body leaning in, a soldier's rifle carried higher across the chest and bouncing (or held on target while the legs run). **The rifle has weight:** at low ready it sags and rides each step, the body leans back a touch against it, and shouldered the muzzle never holds dead still. Standing still, nobody is a statue: they breathe, sway, and shift their weight from one leg to the other, the other knee relaxed. `make soldierview` renders a sheet of these poses without a window. **Level of detail:** a soldier close up (taller than 160 pixels on screen) is built with six times the sides on every round part, bevelled edges on the gear, fingers on the gloves, laces on the boots and a chin strap (about 28,000 polygons, eight times the old close-up figure; only the two nearest soldiers get it); at middle distance he has twice the sides, and far away a cheap plain figure, so a crowd in the distance costs little. Crouching bends the knees and tips the body forward, leaning tilts it, and the shouldered rifle follows your aim up and down; from behind it is aimed at the crosshair. A dead soldier is drawn from his ragdoll skeleton (legs, torso, head and arms where its joints lie, the rifle dropped beside him). The Character tab shows your soldier slowly turning so you can see the gear from every side. Grenades are drawn from their 3D models (frag, flashbang, decoy) and tumble in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
 
 ## Audio
+
+A lethal hit adds a short low thump just after the contact tick. Head hits keep their higher tick in both HUD modes.
 
 Enemy riflemen, machine gunners and snipers each use their own recorded gunshot set.
 

@@ -370,7 +370,10 @@ void Game::perceive(Enemy& e, double dt) {
                 : alert ? bal::REACTION_ALERT
                 : bal::REACTION_UNAWARE;
         e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3) * suppression::enemyReactionScale(e.underFire)
-                * diff().reaction;   // (#106)
+                * diff().reaction   // (#106)
+                * reactionNotice(d / range, d < bal::NEAR_SENSE ? 0.0 : rel / (fov / 2), flashlightOn() ? 0.0 : shadow,
+                                 envLook.detect);
+        e.reaction = std::max(e.reaction, bal::REACTION_FLOOR * diff().reaction);
     }
     e.visibleFor += dt;
     e.reaction -= dt;
@@ -1271,6 +1274,8 @@ bool Game::holdFireForAlly(Enemy& e, Vec2 target, double dt) {
 void Game::enemyWeapon(Enemy& e, double dt) {
     const bal::TypeStats& st = e.stats();
     e.shotT -= dt;
+    e.aimSettle = e.canSee ? std::min(bal::AIM_WARMUP_TIME, e.aimSettle + dt)
+                           : std::max(0.0, e.aimSettle - dt * bal::AIM_WARMUP_DECAY);
     if (e.reloadT > 0) {
         e.aimT = 0;
         e.reloadT -= dt;
@@ -1341,7 +1346,8 @@ void Game::enemyWeapon(Enemy& e, double dt) {
                     * (d > 900 ? 1.3 : 1.0)
                     * (1.0 + std::min(d, 2400.0) / 4800.0)                             // accuracy fades smoothly with range
                     * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0)    // flinching from a hit
-                    * suppression::enemySpreadScale(e.underFire);   // head down under your fire
+                    * suppression::enemySpreadScale(e.underFire)   // head down under your fire
+                    * aimWarmup(e);   // just got you in view: the first rounds go wide (#80)
             fireEnemyShot(e, leadPoint(e, p, bal::ENEMY_ROUND_SPEED, leadShare()), spread);
             e.burstLeft--;
             e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * st.shotInterval * (0.9 + rand.nextDouble() * 0.3)
