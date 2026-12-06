@@ -88,6 +88,7 @@
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "rlgl.h"
+#include "core/GameVersion.h"
 #include "ui/InventoryScreen.h"
 #include "world/MapGenerator.h"
 #include "ui/Menus.h"
@@ -158,7 +159,7 @@ int main(int argc, char** argv) {
     perf::enabled() = launch.perf;
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
-    InitWindow(cfg::WIDTH, cfg::HEIGHT, "FPS Game");
+    InitWindow(cfg::WIDTH, cfg::HEIGHT, (std::string(gameinfo::kName) + "  v" + gameinfo::kVersion).c_str());
     if (!IsWindowReady()) {
         std::fprintf(stderr, "Could not open a window (no display available?)\n");
         return 1;
@@ -272,6 +273,14 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case Screen::Playing:
+                    if (!scripted && platform::pausesForFocus(screen, IsWindowFocused(), IsWindowMinimized())) {
+                        // Alt-tab or minimise: let go of everything held (a cooked grenade is thrown, as on release)
+                        // and pause (#83). enterPlay drops the first mouse delta on RESUME.
+                        game.releaseTrigger();
+                        game.setInput(InputState());
+                        enterMenu(Screen::Paused);
+                        break;
+                    }
                     if (!scripted && IsKeyPressed(KEY_ESCAPE)) {
                         enterMenu(Screen::Paused);
                         break;
@@ -310,7 +319,7 @@ int main(int argc, char** argv) {
                     }
                     if (!scripted && game.debriefReady()) {
                         game.saveProfile();
-                        debriefMenu.open();
+                        debriefMenu.open(false, game.canRetryCheckpoint());
                         enterMenu(Screen::Debrief);
                     }
                     break;
@@ -321,10 +330,17 @@ int main(int argc, char** argv) {
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
+                    } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
+                        game.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+                        enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.saveProfile();
                         const int n = MapGenerator::kLayoutCount;
-                        game.replayLayout(a == MenuAction::Restart ? game.playedLayout() : (game.playedLayout() + 1) % n);
+                        if (a == MenuAction::Restart) {
+                            game.restartMap();   // RETRY: the same map again (#76)
+                        } else {
+                            game.replayLayout((game.playedLayout() + 1) % n);
+                        }
                         enterPlay();
                     }
                     break;
@@ -345,9 +361,13 @@ int main(int argc, char** argv) {
                     MenuAction a = scripted ? MenuAction::None : pauseMenu.update();
                     if (a == MenuAction::Resume) {
                         enterPlay();
-                    } else if (a == MenuAction::Restart) {
+                    } else if (a == MenuAction::Restart || a == MenuAction::NewMap) {
                         game.saveProfile();
-                        game.regenerateMap();
+                        if (a == MenuAction::Restart) {
+                            game.restartMap();
+                        } else {
+                            game.regenerateMap();
+                        }
                         enterPlay();
                     } else if (a == MenuAction::Loadout) {
                         mainMenu.openTab(1);
@@ -423,7 +443,7 @@ int main(int argc, char** argv) {
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
                 } else if (screen == Screen::Inventory) {
-                    inventoryScreen.draw(canvas, bag);
+                    inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {
                     debriefMenu.draw(canvas, game);
                 }

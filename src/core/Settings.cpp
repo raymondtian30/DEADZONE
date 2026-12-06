@@ -16,6 +16,10 @@ const char* flashColorName(int c) {
     return names[std::max(0, std::min(c, FLASH_COLOR_COUNT - 1))];
 }
 
+const char* holdModeName(int m) {
+    return m == MODE_TOGGLE ? "TOGGLE" : "HOLD";
+}
+
 const char* hudName(int h) {
     return h == HUD_CLASSIC ? "CLASSIC" : "REALISTIC";
 }
@@ -66,6 +70,22 @@ int defaultKey(int a) {
         'I', 'T', 'K', 'Z', 'L', 'O',
         kMouseBase + 2, kWheelDown, kWheelUp};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
+}
+
+int defaultKeyIn(int version, int a) {
+    if (version <= 6 && a == ACT_MAGNIFIER) {
+        return kMouseBase + 2;   // 7: the orbit camera took the middle button
+    }
+    if (version <= 5) {   // 6: 3 equips the melee weapon, 4 cycles utilities, Z is free
+        if (a == ACT_MELEE) return 'Z';
+        if (a == ACT_UTIL1) return '3';
+        if (a == ACT_UTIL2) return '4';
+    }
+    if (version == 4) {   // 4 put the aim toggle on E and lean right on T; 5 moved them to B and E
+        if (a == ACT_LEAN_RIGHT) return 'T';
+        if (a == ACT_AIM_TOGGLE) return 'E';
+    }
+    return defaultKey(a);
 }
 
 Settings::Settings() {
@@ -131,11 +151,13 @@ bool validBinding(int code) {
 void Settings::clamp() {
     mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
+    verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
     hitFlinch = std::max(0.0, std::min(1.0, hitFlinch));
     cameraShake = std::max(0.0, std::min(1.0, cameraShake));
     viewBob = std::max(0.0, std::min(1.0, viewBob));
+    fov = std::isnan(fov) ? kFovDefault : std::max(kFovMin, std::min(kFovMax, std::round(fov)));
     flashStrength = std::max(kFlashMin, std::min(1.0, flashStrength));
     flashColor = std::max(0, std::min(flashColor, FLASH_COLOR_COUNT - 1));
     lightning = std::max(0, std::min(lightning, LIGHTNING_COUNT - 1));
@@ -143,6 +165,9 @@ void Settings::clamp() {
     lens = std::max(0, std::min(lens, lens::LENS_COUNT - 1));
     hud = std::max(0, std::min(hud, HUD_COUNT - 1));
     colorblind = std::max(0, std::min(colorblind, CB_COUNT - 1));
+    for (int* m : {&crouchMode, &sprintMode, &leanMode, &aimMode}) {
+        *m = std::max(0, std::min(*m, MODE_COUNT - 1));
+    }
     for (int a = 0; a < ACTION_COUNT; a++) {
         if (!validBinding(keys[a])) {
             keys[a] = defaultKey(a);
@@ -163,6 +188,9 @@ bool Settings::load(const std::string& path) {
         return false;
     }
     int version = 1;
+    bool sawVertical = false;
+    upgraded = false;
+    keysChanged = false;
     bool inFile[ACTION_COUNT] = {};
     std::string line;
     while (std::getline(in, line)) {
@@ -175,8 +203,13 @@ bool Settings::load(const std::string& path) {
         if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
+        else if (key == "vertical_sens") { verticalSens = v; sawVertical = true; }
         else if (key == "mouse_smoothing") mouseSmoothing = v != 0;
         else if (key == "invert_y") invertY = v != 0;
+        else if (key == "crouch_mode") crouchMode = toIntClamped(v, 0, MODE_COUNT - 1);
+        else if (key == "sprint_mode") sprintMode = toIntClamped(v, 0, MODE_COUNT - 1);
+        else if (key == "lean_mode") leanMode = toIntClamped(v, 0, MODE_COUNT - 1);
+        else if (key == "aim_mode") aimMode = toIntClamped(v, 0, MODE_COUNT - 1);
         else if (key == "master_volume") masterVolume = v;
         else if (key == "weather_volume") weatherVolume = v;
         else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
@@ -184,6 +217,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "hit_flinch") hitFlinch = v;
         else if (key == "camera_shake") cameraShake = v;
         else if (key == "view_bob") viewBob = v;
+        else if (key == "fov") fov = v;
         else if (key == "lightning") lightning = toIntClamped(v, 0, LIGHTNING_COUNT - 1);
         else if (key == "smoothing") smoothing = toIntClamped(v, 0, SMOOTH_COUNT - 1);
         else if (key == "gore") gore = v != 0;
@@ -199,14 +233,21 @@ bool Settings::load(const std::string& path) {
             }
         }
     }
-    // Version 6 had the magnifier on the middle button, which the camera orbit now has: a magnifier still on its old
-    // default moves to its new one (a key the player chose is kept).
-    if (version < 7 && inFile[ACT_MAGNIFIER] && keys[ACT_MAGNIFIER] == kMouseBase + 2) {
-        keys[ACT_MAGNIFIER] = defaultKey(ACT_MAGNIFIER);
-        inFile[ACT_MAGNIFIER] = false;
+    // Defaults changed since the file was written: a key still on its old default (one the player never touched)
+    // moves to today's default, and a key the player chose is kept (#79).
+    upgraded = version < kSettingsVersion;
+    bool moved[ACTION_COUNT] = {};
+    if (version >= kKeysKeptSince && version < kSettingsVersion) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (inFile[a] && keys[a] == defaultKeyIn(version, a) && keys[a] != defaultKey(a)) {
+                keys[a] = defaultKey(a);
+                inFile[a] = false;
+                moved[a] = true;
+            }
+        }
     }
-    // An action added since the file was written keeps its default key, unless the player already gave that key to
-    // something else: then it starts unbound (two actions never share a key).
+    // An action added (or moved) since the file was written takes its default key, unless the player already gave
+    // that key to something else: then it starts unbound (two actions never share a key).
     for (int a = 0; a < ACTION_COUNT; a++) {
         if (inFile[a] || keys[a] == kKeyNone) {
             continue;
@@ -214,9 +255,15 @@ bool Settings::load(const std::string& path) {
         for (int o = 0; o < ACTION_COUNT; o++) {
             if (o != a && inFile[o] && keys[o] == keys[a]) {
                 keys[a] = kKeyNone;
+                keysChanged = keysChanged || moved[a] || upgraded;
                 break;
             }
         }
+    }
+    if (!sawVertical) {
+        // A file from before VERTICAL SENSITIVITY: up and down looked at 0.0045 / 0.0065 of the turn speed. Keep that
+        // feel (it is 1:1 only for new players); the slider moves it to 1.0 (#69).
+        verticalSens = kVertLegacy;
     }
     clamp();
     return true;
@@ -228,8 +275,13 @@ bool Settings::save(const std::string& path) const {
         out << "settings_version " << kSettingsVersion << "\n"
             << "mouse_sens " << mouseSens << "\n"
             << "aim_sens " << aimSens << "\n"
+            << "vertical_sens " << verticalSens << "\n"
             << "mouse_smoothing " << mouseSmoothing << "\n"
             << "invert_y " << (invertY ? 1 : 0) << "\n"
+            << "crouch_mode " << crouchMode << "\n"
+            << "sprint_mode " << sprintMode << "\n"
+            << "lean_mode " << leanMode << "\n"
+            << "aim_mode " << aimMode << "\n"
             << "master_volume " << masterVolume << "\n"
             << "weather_volume " << weatherVolume << "\n"
             << "flash_color " << flashColor << "\n"
@@ -237,6 +289,7 @@ bool Settings::save(const std::string& path) const {
             << "hit_flinch " << hitFlinch << "\n"
             << "camera_shake " << cameraShake << "\n"
             << "view_bob " << viewBob << "\n"
+            << "fov " << fov << "\n"
             << "lightning " << lightning << "\n"
             << "smoothing " << smoothing << "\n"
             << "gore " << (gore ? 1 : 0) << "\n"
