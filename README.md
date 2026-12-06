@@ -14,6 +14,8 @@ radio each other, flank and set ambushes.
 
 ## Build, run, test
 
+The sight-check script first captures one frame to verify the display and renderer. It reports a failing capture and exits with an error if a requested image cannot be saved.
+
 ```bash
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
@@ -263,6 +265,8 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ## The maps
 
+The Map tab labels each mission as free roam or an operation. Its briefing lists section objectives in order, gives a garrison estimate, and explains the selected conditions.
+
 | Map | Size | What it is |
 |---|---|---|
 | Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
@@ -288,6 +292,8 @@ The sizes above are the compound itself. **Every map now sits in open country**,
 The garrison size still goes by the compound's area, not the whole map, and machine-gun nests stay inside. The outside is built in [src/world/MapGeneratorOutside.cpp](src/world/MapGeneratorOutside.cpp).
 
 ### Stages
+
+Deployment opens with a four-second card naming the map, time, weather and first objective. Standard maps identify themselves as free roam.
 
 (With the default REALISTIC HUD the objective line, the through-wall markers and the cyan extraction beam below are not drawn. The objective, the gates and the extraction waypoint are on the GPS (M), and the stage news comes as a radio subtitle. The rest of this section describes the CLASSIC HUD.)
 
@@ -364,6 +370,8 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low. Looking up or down, a round also closes on the crosshair line where that line is at the muzzle (the gun is a little ahead of your eye), so a shot up at an upper window from the street lands where you aimed instead of a hand's width low, on the sill.
 ## Being hurt
+
+Each hit plays a short impact scaled to damage. Pain grunts are spaced at least 1.5 seconds apart, and a fatal hit plays a death voice.
 
 There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
 
@@ -455,6 +463,8 @@ The defaults are the original behaviour; **Reset defaults** restores them.
 - **Night vision** (bought): green or white phosphor. Press **N** in a mission. The goggles show on your helmet in third person. Through them you see the world as a real image intensifier tube shows it. It is one colour, with highlights burning toward white, and amplified with automatic brightness control, so a big light in view dims the rest. Lights get halos, and the picture has sparkling noise that is thickest in the dark plus the faint honeycomb of the tube's fibre plate. A few small blemishes sit in the tube. The view is round and goes soft and dim toward its edge, and bright things that move leave a short fading trace. Soldiers, effects and the gun are seen through it too. Blood on your visor shows inside the round view, on the side the hit came from. **Battery:** the goggles drain a full charge in 4 minutes and recharge over 10 minutes while they are up. Below 15% the picture dims and flickers and a short "NVG LOW" shows (CLASSIC HUD adds the percentage). At 0 they click off and will not turn on again until they have a little charge. The charge is full at the start of each mission.
 
 ## Time of day and weather
+
+Dense fog softens the clouds and sun and brings the sky near the horizon toward the same haze colour as distant scenery.
 
 The sky, lighting and fog change with the setting (all numbers in [src/core/Environment.h](src/core/Environment.h)), and so does what enemies can do.
 
@@ -612,6 +622,8 @@ Nearby crates, barrels, desks, planters, small boulders, trees, barriers, street
 The guns in your hands are drawn with real depth and per-pixel lighting: machined parts have bevelled edges that catch the light, blued steel and polymer show highlights (wood a softer sheen), round parts are smooth, and edges are anti-aliased. Silhouettes are cut from real outlines instead of stacked blocks: a collapsible M4 stock with cheek rest and sloped toe, a lower receiver with a flared magazine well, a trigger guard and curved trigger in front of a contoured pistol grip (finger groove, backstrap hump), wooden stocks that drop to a heel (the AK-74 laminated stock with its real comb drop, hollow belly, side grooves and butt plate), a precision stock with a cheek piece, a skeleton machine-gun stock, an AK receiver of its own (rounded ribbed dust cover, bolt handle and long safety lever on the right), a tube red dot with turrets that you look through, and pistol grips with finger grooves, a beavertail and stippled panels. Rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can and gloved hands and fingers as before. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight). Reloading is animated so you can see the ammunition go in: the gun swings round about the grip, raised and turned to show its left side, so the magazine well is on screen; the off hand pulls the magazine out and drops it, brings a fresh one up (its top rounds, brass cases and copper bullets, showing at the feed lips) and seats it, then racks the charging handle / AK bolt handle / pistol slide, and the gun swings back (shotgun: one shell per round being loaded, each pushed into the loading port, and the pump racked afterwards only if the gun was empty; revolver: the cylinder swings out on its crane, the ejector pushes the spent cases out and they fall, and a round goes into each empty chamber in turn; M24: the bolt handle turns up, comes back and goes home after every shot). `make gunview` takes `--reload 0..1` to render a frame of it (the game takes `--screenshot out.png --reload 0..1 --frames 2`). The soldier model, used for enemies, third person and the Character tab preview, is a **real 3D figure** seen from any angle, not a flat sprite. It has jointed legs and arms (knees and elbows bend, the hands stay on the rifle, and the legs swing with the walk), a camouflage pattern on the uniform (soft blotches in the uniform's three colours), a plate carrier with three magazine pouches, radio and hydration tube, knee pads, boots, a helmet with headset and boom microphone (or a boonie, beanie, FAST, ballistic or visored helmet), face gear, night-vision tubes and a pack. It is lit by the sun or the room light and shaded smoothly on round parts. Close-up soldiers carry the same detailed M4 model as your own, and their head, body and helmet are built with twice the sides, so they read round. **Walking and running are animated:** the legs step with the ground they cover (so feet do not slide), the hips ride over the foot that is down and the shoulders turn against the stride. Running is a different gait, not a faster walk: longer, higher strides with the heel kicking up behind, the body leaning in, a soldier's rifle carried higher across the chest and bouncing (or held on target while the legs run). **The rifle has weight:** at low ready it sags and rides each step, the body leans back a touch against it, and shouldered the muzzle never holds dead still. Standing still, nobody is a statue: they breathe, sway, and shift their weight from one leg to the other, the other knee relaxed. `make soldierview` renders a sheet of these poses without a window. **Level of detail:** a soldier close up (taller than 160 pixels on screen) is built with six times the sides on every round part, bevelled edges on the gear, fingers on the gloves, laces on the boots and a chin strap (about 28,000 polygons, eight times the old close-up figure; only the two nearest soldiers get it); at middle distance he has twice the sides, and far away a cheap plain figure, so a crowd in the distance costs little. Crouching bends the knees and tips the body forward, leaning tilts it, and the shouldered rifle follows your aim up and down; from behind it is aimed at the crosshair. A dead soldier is drawn from his ragdoll skeleton (legs, torso, head and arms where its joints lie, the rifle dropped beside him). The Character tab shows your soldier slowly turning so you can see the gear from every side. Grenades are drawn from their 3D models (frag, flashbang, decoy) and tumble in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
 
 ## Audio
+
+A lethal hit adds a short low thump just after the contact tick. Head hits keep their higher tick in both HUD modes.
 
 Enemy riflemen, machine gunners and snipers each use their own recorded gunshot set.
 
