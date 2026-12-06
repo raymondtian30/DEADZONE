@@ -16795,6 +16795,66 @@ TEST(path_paint_matches_both_renderers_path_predicates) {
     }
 }
 
+// ---- #182: carpets are their own floor of the carpet material, not a flat tint in the paint grid
+TEST(carpet_rects_merge_cells_and_bind_only_open_edges) {
+    // An L of blue (3x2 block plus one cell below its left end) beside a sand cell, on a 6x4 grid.
+    const int pw = 6, ph = 4;
+    std::vector<uint8_t> p(pw * ph, kPaintNone);
+    for (int y = 0; y < 2; ++y)
+        for (int x = 1; x < 4; ++x) p[y * pw + x] = kPaintCarpetBlue;
+    p[2 * pw + 1] = kPaintCarpetBlue;
+    p[0 * pw + 4] = kPaintCarpetSand;
+    const std::vector<w3d::CarpetRect> rs = w3d::carpetRects(p, pw, ph);
+    CHECK(rs.size() == 3);   // the 3x2 block, the cell under it, the sand cell
+    int cells = 0;
+    for (const w3d::CarpetRect& r : rs) cells += (r.x1 - r.x0) * (r.y1 - r.y0);
+    CHECK(cells == 8);
+    CHECK(rs[0].x0 == 1 && rs[0].y0 == 0 && rs[0].x1 == 4 && rs[0].y1 == 2 && rs[0].code == kPaintCarpetBlue);
+    // The block's +y edge is bound only over x 2..4: the blue cell below x 1 continues the rug.
+    bool openBelow = false, sandSide = false;
+    for (const w3d::CarpetEdge& e : rs[0].edges) {
+        if (e.side == 2) openBelow = e.a == 2 && e.b == 4;
+        if (e.side == 1) sandSide = e.a == 0 && e.b == 2;   // sand beside it is a different rug: bound
+    }
+    CHECK(openBelow && sandSide);
+    CHECK(w3d::carpetRects(p, pw, ph + 1).empty());   // (a grid smaller than it says: nothing)
+    // The paint grid no longer tints carpets; every other code it did paint is unchanged.
+    CHECK(w3d::paintTexel(kPaintCarpetBlue, 0, 0) == 0 && w3d::paintTexel(kPaintCarpetSand, 3, 5) == 0);
+    CHECK(w3d::paintTexel(kPaintWhite, 0, 0) != 0 && w3d::paintTexel(kPaintBlood, 0, 0) != 0);
+}
+
+TEST(office_carpets_are_carpet_material_floors) {
+    GameTest t(3, 2, false);
+    const std::vector<uint8_t>& codes = t.paintCodes();
+    const int pw = t.mapWidth() / PAINT_CELL;
+    const w3d::MeshData m = t.worldMesh();
+    // Upward kCarpet quads just over the floor, in the carpet's colour, indexed by the cells they cover.
+    std::vector<uint32_t> cover(codes.size(), 0);
+    size_t rugVerts = 0;
+    for (size_t k = 0; k + 2 < m.idx.size(); k += 3) {
+        const w3d::Vert& a = m.v[m.idx[k]];
+        if (a.mat != w3d::kCarpet || a.nz < 0.9f || a.z <= 0.0f || a.z >= 1.0f) continue;
+        ++rugVerts;
+        CHECK(a.paintSurface == w3d::PaintSurface::Floor);
+        float x0 = a.x, x1 = a.x, y0 = a.y, y1 = a.y;
+        for (int j = 1; j < 3; ++j) {
+            const w3d::Vert& b = m.v[m.idx[k + j]];
+            x0 = std::min(x0, b.x); x1 = std::max(x1, b.x); y0 = std::min(y0, b.y); y1 = std::max(y1, b.y);
+        }
+        const uint32_t rgb = uint32_t(a.r) << 16 | uint32_t(a.g) << 8 | a.b;
+        for (int cy = int(y0) / PAINT_CELL; cy * PAINT_CELL < int(y1); ++cy)
+            for (int cx = int(x0) / PAINT_CELL; cx * PAINT_CELL < int(x1); ++cx)
+                if (a.z < 0.6f) cover[size_t(cy) * pw + cx] = rgb;   // (the rug itself, not its binding)
+    }
+    size_t carpets = 0;
+    for (size_t i = 0; i < codes.size(); ++i) {
+        if (!w3d::isCarpetPaint(codes[i])) continue;
+        ++carpets;
+        CHECK_MSG(cover[i] == w3d::carpetRgb(codes[i]), "carpet cell %zu: rug colour %06x", i, cover[i]);
+    }
+    CHECK_MSG(carpets > 20 && rugVerts > 0, "%zu carpet cells, %zu rug triangles", carpets, rugVerts);
+}
+
 // ---- #186: stains, cracks, puddles, gravel and grass are soft paint: no squares, no checkerboard
 TEST(soft_floor_paint_is_the_translucent_kinds_and_has_no_per_cell_pattern) {
     for (int code = kPaintWhite; code <= kPaintScorch; ++code) {

@@ -583,6 +583,30 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
             gx = end;
         }
     }
+    // Carpets and rugs: their own floor of the carpet material (fibre, relief, rough) just over the floor, in the
+    // paint grid's colour, with a darker bound edge where the rug ends. Low enough (under a unit) that blood and
+    // scorch on the paint grid still show on them.
+    constexpr float kRugZ = 0.5f, kBindZ = 0.7f, kBindW = 2.5f;
+    const float cell = static_cast<float>(PAINT_CELL);
+    for (const CarpetRect& r : carpetRects(paint, mapW / PAINT_CELL, mapH / PAINT_CELL)) {
+        const float x0 = r.x0 * cell, y0 = r.y0 * cell, x1 = r.x1 * cell, y1 = r.y1 * cell;
+        const uint32_t rgb = carpetRgb(r.code), bind = shade32(rgb, 0.55f);
+        auto rug = [&](float ax, float ay, float bx, float by, float z, uint32_t c) {
+            const size_t first = m.v.size();
+            floorQuad(m, ax, ay, bx, by, z, true, c, kCarpet);
+            for (size_t i = first; i < m.v.size(); ++i) m.v[i].paintSurface = PaintSurface::Floor;
+        };
+        rug(x0, y0, x1, y1, kRugZ, rgb);
+        for (const CarpetEdge& e : r.edges) {
+            const float a = e.a * cell, b = e.b * cell;
+            switch (e.side) {
+            case 0: rug(a, y0, b, y0 + kBindW, kBindZ, bind); break;
+            case 1: rug(x1 - kBindW, a, x1, b, kBindZ, bind); break;
+            case 2: rug(a, y1 - kBindW, b, y1, kBindZ, bind); break;
+            default: rug(x0, a, x0 + kBindW, b, kBindZ, bind); break;
+            }
+        }
+    }
     // Ground beyond the map edge, so the world does not end in a void (upper floor: belowMesh has it).
     if (levelKind != 1) {
         const float pad = 6000, W = static_cast<float>(mapW), Hm = static_cast<float>(mapH);

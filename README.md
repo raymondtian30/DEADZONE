@@ -631,7 +631,7 @@ Low cover blocks bullets and sight only below its height. Crouching behind waist
 
 **Bodies.** A dead soldier is a physics ragdoll: his knees give and he crumples to the floor where he stood, the round only nudging him away from you; next to a wall he slumps against it, at low cover he drapes over it, and a grenade throws him (a body already lying there too). Once still, the body freezes and costs nothing. He lies where he fell for 90 to 120 seconds (picked per body, `BODY_DESPAWN_MIN` / `BODY_DESPAWN_MAX`) before he is cleared away. A soldier who sees one (in his view cone, within about 13 m, with a clear line) calls it out, turns alert, goes to the body and raises the alert bar; each body is found only once. Hide your kills or kill out of sight lines.
 
-Surfaces have their own materials, each a textured 3D surface with bumps that catch the light (a bright, chunky look a bit like Roblox): brick, concrete and plaster walls in several colours, corrugated containers and warehouse roofs, wood planks, diamond plate, paving slabs, asphalt, gravel, grass, carpet, tiles, leafy hedges, glass and water. Windows are real openings with sills, frames and glass that reflects the sky (and glows warm at night); a broken pane leaves a hole. Cars have bodies, glass cabins and wheels; drums are round with hoops; racks have shelves of boxes. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains). Stains, tyre scuffs, cracks, puddles, gravel and grass patches, scorch marks and the dirt track have soft, ragged outlines with a little grain inside (cracks are thin wandering lines), not the floor grid's squares or a checkerboard; road lines and stripes stay crisp. Outdoor zones have open sky with drifting clouds, a sun and stars at night.
+Surfaces have their own materials, each a textured 3D surface with bumps that catch the light (a bright, chunky look a bit like Roblox): brick, concrete and plaster walls in several colours, corrugated containers and warehouse roofs, wood planks, diamond plate, paving slabs, asphalt, gravel, grass, carpet, tiles, leafy hedges, glass and water. Windows are real openings with sills, frames and glass that reflects the sky (and glows warm at night); a broken pane leaves a hole. Cars have bodies, glass cabins and wheels; drums are round with hoops; racks have shelves of boxes. Floors carry markings (road lines, parking bays, hazard stripes, stains). Carpets and rugs are their own floor of the carpet material (fibre and relief, in blue or sand) with a darker bound edge. Stains, tyre scuffs, cracks, puddles, gravel and grass patches, scorch marks and the dirt track have soft, ragged outlines with a little grain inside (cracks are thin wandering lines), not the floor grid's squares or a checkerboard; road lines and stripes stay crisp. Outdoor zones have open sky with drifting clouds, a sun and stars at night.
 
 ## Models
 
@@ -713,7 +713,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.70.0
+version 12.71.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

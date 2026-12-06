@@ -7,11 +7,67 @@
 
 #include "world/MapLayout.h"
 #include <cstdint>
+#include <vector>
 
 namespace w3d {
 
 inline constexpr uint8_t kPathPaint[4] = {110, 95, 72, 85};
 
+// Carpets and rugs are not tinted through the paint grid: the world mesh lays them as their own floor of the carpet
+// material (Game::appendCarpets), coloured by carpetRgb, so their paint texel is empty.
+inline bool isCarpetPaint(uint8_t code) { return code == kPaintCarpetBlue || code == kPaintCarpetSand; }
+inline uint32_t carpetRgb(uint8_t code) { return code == kPaintCarpetBlue ? 0x405078u : 0x968062u; }   // 0xRRGGBB
+
+// One rectangle of carpet, in paint cells (x1, y1 exclusive), and the runs of its edge that need a binding strip
+// (where the cell beyond is not the same carpet). side: 0 -y, 1 +x, 2 +y, 3 -x; a..b is the run along that side.
+struct CarpetEdge { int side, a, b; };
+struct CarpetRect {
+    int x0, y0, x1, y1;
+    uint8_t code;
+    std::vector<CarpetEdge> edges;
+};
+
+// The carpet cells of a paint grid (pw x ph codes) as few rectangles: each grows along x, then down while every
+// cell of the next row matches.
+inline std::vector<CarpetRect> carpetRects(const std::vector<uint8_t>& paint, int pw, int ph) {
+    std::vector<CarpetRect> out;
+    if (pw <= 0 || ph <= 0 || paint.size() < static_cast<size_t>(pw) * ph) return out;
+    std::vector<uint8_t> used(static_cast<size_t>(pw) * ph, 0);
+    auto at = [&](int x, int y) { return paint[static_cast<size_t>(y) * pw + x]; };
+    auto free = [&](int x, int y, uint8_t c) { return at(x, y) == c && !used[static_cast<size_t>(y) * pw + x]; };
+    for (int y = 0; y < ph; ++y) {
+        for (int x = 0; x < pw; ++x) {
+            const uint8_t c = at(x, y);
+            if (!isCarpetPaint(c) || used[static_cast<size_t>(y) * pw + x]) continue;
+            int x1 = x + 1;
+            while (x1 < pw && free(x1, y, c)) ++x1;
+            int y1 = y + 1;
+            for (bool grow = true; grow && y1 < ph; ) {
+                for (int k = x; k < x1 && grow; ++k) grow = free(k, y1, c);
+                if (grow) ++y1;
+            }
+            for (int yy = y; yy < y1; ++yy)
+                for (int xx = x; xx < x1; ++xx) used[static_cast<size_t>(yy) * pw + xx] = 1;
+            CarpetRect r{x, y, x1, y1, c, {}};
+            auto bound = [&](int nx, int ny) { return nx < 0 || ny < 0 || nx >= pw || ny >= ph || at(nx, ny) != c; };
+            auto runs = [&](int side, int from, int to, auto&& outside) {
+                for (int k = from; k < to; ) {
+                    if (!outside(k)) { ++k; continue; }
+                    int e = k + 1;
+                    while (e < to && outside(e)) ++e;
+                    r.edges.push_back({side, k, e});
+                    k = e;
+                }
+            };
+            runs(0, x, x1, [&](int k) { return bound(k, y - 1); });
+            runs(1, y, y1, [&](int k) { return bound(x1, k); });
+            runs(2, x, x1, [&](int k) { return bound(k, y1); });
+            runs(3, y, y1, [&](int k) { return bound(x - 1, k); });
+            out.push_back(std::move(r));
+        }
+    }
+    return out;
+}
 // #186: the soft paints (stains, scuffs, cracks, grass, gravel, puddles, the dirt track, scorch) are the translucent
 // ones: alpha above 0 and at most this. The main program's isSoft test spells the number out (the headless suite
 // checks it) and draws them like blood, blended from the four nearest cells with a ragged edge, so they never show
@@ -29,10 +85,6 @@ inline uint32_t paintTexel(uint8_t code, int cx, int cy) {
         return rgba(230, 230, 222, 235);
     case kPaintYellow:
         return rgba(236, 196, 52, 235);
-    case kPaintCarpetBlue:
-        return rgba(64, 80, 120, 255);
-    case kPaintCarpetSand:
-        return rgba(150, 128, 98, 255);
     case kPaintStain:
         return rgba(10, 10, 12, 90);
     case kPaintHazard:
