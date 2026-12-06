@@ -1288,7 +1288,18 @@ void Game::leaveStreak(const Bullet& b) {
     s.h = b.height01;
     s.angle = b.angle;
     s.len = streakLength(b, s.x, s.y, s.fromGun);
-    s.tailH = s.fromGun ? b.oh : b.height01 - b.vVel * (s.len / std::max(1.0, b.speed));
+    if (s.fromGun) {
+        s.tailH = b.oh;
+    } else {
+        const double t = s.len / std::max(1.0, b.speed);
+        const double avg_vVel = b.vVel + 0.5 * cfg::BULLET_DROP * t;
+        s.tailH = b.height01 - avg_vVel * t;
+        const double tailFlown = flown - back - s.len;
+        if (tailFlown < b.convDist) {
+            const double vConv_t = std::min(t, (b.convDist - tailFlown) / std::max(1.0, b.speed));
+            s.tailH -= b.vConv * vConv_t;
+        }
+    }
     s.alpha = b.trail;
     if (s.len > 4) {
         spentStreaks.push_back(s);
