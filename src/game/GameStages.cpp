@@ -133,9 +133,12 @@ void Game::settleMission(bool extracted) {
     mission_.kia = !extracted;
     mission_.paid = extracted ? pot : static_cast<int>(std::lround(pot * bal::KIA_PAYOUT_FRAC));
     if (extracted) {
-        const int seconds = static_cast<int>(aliveTime);
-        auto entry = profile_.bestSeconds.emplace(std::make_pair(mapName, difficulty_), seconds);
-        entry.first->second = std::min(entry.first->second, seconds);
+        const int grade = mission_.graded ? mission_.grade.grade : gradeNow().grade;
+        const MapResult r = profile_.recordWin(mapName, difficulty_, static_cast<int>(aliveTime), grade, !mission_.raid,
+                                               envResolved.time == env::NIGHT, envResolved.weather == env::STORM);
+        mission_.firstClear = r.firstClear;
+        mission_.newBestTime = r.newBestTime;
+        mission_.newBestGrade = r.newBestGrade;
     }
     profile_.money += mission_.paid;
     requestProfileSave();

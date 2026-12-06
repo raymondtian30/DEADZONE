@@ -270,6 +270,7 @@ struct MissionStats {
     MissionGrade grade;       // that grade, with its points
     int paid = -1;            // what went into the profile when the mission was settled (-1: not yet) (#103)
     bool kia = false;         // settled by death: only bal::KIA_PAYOUT_FRAC of the pot was paid
+    bool firstClear = false, newBestTime = false, newBestGrade = false;   // what the win did to the map's record (#101)
     int moneyTotal() const {
         int t = 0;
         for (int m : money) t += m;

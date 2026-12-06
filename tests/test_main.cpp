@@ -7749,6 +7749,52 @@ TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     std::remove(path.c_str());
 }
 
+TEST(a_won_map_keeps_its_best_grade_time_and_targets_per_difficulty) {
+    Profile p;
+    MapResult r = p.recordWin("DEPOT", difficulty::REGULAR, 600, prog::GRADE_B, false, true, false);
+    CHECK(r.firstClear && !r.newBestTime && !r.newBestGrade);
+    r = p.recordWin("DEPOT", difficulty::REGULAR, 700, prog::GRADE_C, true, false, false);   // slower and worse
+    CHECK(!r.firstClear && !r.newBestTime && !r.newBestGrade);
+    r = p.recordWin("DEPOT", difficulty::REGULAR, 500, prog::GRADE_S, false, false, true);   // both beaten
+    CHECK(!r.firstClear && r.newBestTime && r.newBestGrade);
+    const MapRecord& rec = p.mapRecords.at({"DEPOT", difficulty::REGULAR});
+    CHECK(rec.wins == 3 && rec.bestGrade == prog::GRADE_S && rec.ghost && rec.night && rec.storm);
+    CHECK((p.bestSeconds.at({"DEPOT", difficulty::REGULAR}) == 500));
+    // Another difficulty is its own record.
+    CHECK(p.recordWin("DEPOT", difficulty::VETERAN, 900, prog::GRADE_D, false, false, false).firstClear);
+    // The records survive save and load...
+    const std::string path = "build/test_map_records.txt";
+    CHECK(p.save(path));
+    Profile back;
+    CHECK(back.load(path));
+    CHECK(back.mapRecords.size() == 2);
+    const MapRecord& b = back.mapRecords.at({"DEPOT", difficulty::REGULAR});
+    CHECK(b.wins == 3 && b.bestGrade == prog::GRADE_S && b.ghost && b.night && b.storm);
+    CHECK(back.mapRecords.at({"DEPOT", difficulty::VETERAN}).bestGrade == prog::GRADE_D);
+    std::remove(path.c_str());
+    // ...and a profile written before them loads with none.
+    const std::string old = "build/test_map_records_old.txt";
+    {
+        std::ofstream o(old);
+        o << "best_seconds 640 0 \"DEPOT\"\nprogression 1\nmoney 120\n";
+    }
+    Profile older;
+    CHECK(older.load(old));
+    CHECK(older.mapRecords.empty() && older.money == 120 && older.bestSeconds.size() == 1);
+    std::remove(old.c_str());
+}
+
+TEST(winning_a_mission_records_the_map_for_the_debrief) {
+    GameTest t(0, 712, true);
+    t.game.startRoundOnThisLevel({});
+    t.settle(true);
+    const prog::MissionStats& m = t.game.missionStats();
+    CHECK(m.firstClear && !m.newBestTime && !m.newBestGrade);
+    CHECK(t.profile().mapRecords.size() == 1);
+    CHECK(t.profile().mapRecords.begin()->second.wins == 1);
+    CHECK(t.profile().mapRecords.begin()->first.first == t.game.debrief().map);
+}
+
 TEST(the_jump_key_mantles_onto_a_tall_prop_in_reach) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.55f});
