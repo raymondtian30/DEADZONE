@@ -187,6 +187,8 @@ void Game::resetAlert() {
     alertQuietT_ = 0;
     raid_ = false;
     alertStage_ = stages.empty() ? -1 : currentStage();
+    stageDetect0_ = mission_.detections;   // (a new section: how it is passed starts over too, #99)
+    stageBodies_ = 0;
 }
 
 void Game::addAlert(double amount) {
@@ -279,6 +281,7 @@ void Game::spotBodies() {
                 continue;
             }
             body.bodyFound = true;
+            stageBodies_++;
             enemyVoice(o, Voice::Medic);
             const AwareState before = o.aw.state;
             o.aw.alarm();

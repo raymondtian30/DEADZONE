@@ -141,10 +141,22 @@ void Game::settleMission(bool extracted) {
     requestProfileSave();
 }
 
-void Game::completeStage(int stage) {
+// The gate a sealed door is, when it is the current section's (the one you are in, still to be passed).
+int Game::gateStage(int door) const {
+    const int cur = currentStage();
+    if (door < 0 || cur >= static_cast<int>(stages.size()) || stages[static_cast<size_t>(cur)].gate != door) {
+        return -1;
+    }
+    return cur;
+}
+
+void Game::completeStage(int stage, bool overridden) {
     stageDone[static_cast<size_t>(stage)] = 1;
     const Stage& s = stages[static_cast<size_t>(stage)];
-    const int reward = earn(prog::MONEY_STAGES, 150 * (stage + 1));
+    // How it was passed (#99): unseen, without the alarm, or loud; the quieter, the bigger the bonus on its pay.
+    const prog::StageStealth how = prog::stageStealth(raid_, mission_.detections - stageDetect0_, stageBodies_);
+    const int reward = earn(prog::MONEY_STAGES, 150 * (stage + 1) + prog::stageStealthBonus(how));
+    const std::string tag = std::string("  -  ") + prog::stageStealthName(how);
     addPoints(bal::XP_STAGE * (stage + 1));
     requestProfileSave();
     if (s.gate >= 0) {
@@ -154,9 +166,10 @@ void Game::completeStage(int stage) {
         d.locked = false;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
-    banner = last ? (options.calledExtraction ? "ALL CLEAR  -  CALL EXTRACTION ON THE RADIO   +$" : "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
-                  : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
-    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
+    banner = last ? "ALL CLEAR" + tag + (options.calledExtraction ? "  -  CALL EXTRACTION ON THE RADIO   +$" : "  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
+                  : std::string(overridden ? "GATE LOCK OVERRIDDEN" : "STAGE CLEARED") + tag + "  -  OPEN THE GATE TO CONTINUE   +$"
+                    + std::to_string(reward);
+    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : overridden ? "RADIO: GATE IS OPEN. THEY NEVER KNEW YOU WERE THERE." : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
     bannerT = 5.0;
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
