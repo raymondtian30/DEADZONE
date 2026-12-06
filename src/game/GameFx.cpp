@@ -658,8 +658,8 @@ bool Game::rackOpen(double along, double v01) {
 // photo's luminance as grit so they do not look flat.
 // Walls of a building with an upper floor get a cornice, a belt course under the window storey and a darker
 // plinth below it, so from outside it reads as a two-storey building.
-int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
-    const int c = materialRgbBase(wallIdx, xFace, along, v01, texU, texV);
+int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow) const {
+    const int c = materialRgbBase(wallIdx, xFace, along, v01, texU, texV, upperRow);
     if (!(wallTint[wallIdx] & kTintStorey) || wallHeight[wallIdx] <= 0.99f || (c & 0x1000000)) {
         return c;
     }
@@ -676,7 +676,7 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
     return c;
 }
 
-int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
+int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow) const {
     const bool textured = !wallTexture.empty();
     uint32_t src = textured ? wallTexture.px[static_cast<size_t>(texV) * wallTexture.width + texU] : 0x7d6952;
     const WallMat mat = wallMat[wallIdx];
@@ -684,12 +684,12 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
     // Windows on exterior walls: dark glass reflecting a bit of sky, in a
     // light frame with a sill. Two panes per window, whole windows centred on
     // each wall (world/Windows.h, which the bullet code shares).
-    if ((wallTint[wallIdx] & kTintWindows) && wallHeight[wallIdx] > 0.99f && v01 > windows::kTop - 0.04
+    if ((upperRow || (wallTint[wallIdx] & kTintWindows)) && wallHeight[wallIdx] > 0.99f && v01 > windows::kTop - 0.04
         && v01 < windows::kSill + 0.06) {
         const bool longFace = xFace != (wr.width >= wr.height);   // an x face runs along y
         int winK = 0;
         double u = 0;
-        if (longFace && windows::windowAt(windowRow(wallIdx), along, winK, u)) {
+        if ((upperRow || longFace) && windows::windowAt(upperRow ? *upperRow : windowRow(wallIdx), along, winK, u)) {
             bool frame = u < windows::kFrame || u > windows::kWidth - windows::kFrame || v01 < windows::kTop
                     || (v01 > windows::kBottom && v01 < windows::kSill) || std::fabs(u - windows::kWidth / 2) < 3;
             if (v01 >= windows::kSill) {

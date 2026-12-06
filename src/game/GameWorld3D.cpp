@@ -833,16 +833,6 @@ struct Game::WallMeshBuilder {
                         m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
                     }
                 }
-                // The upper storey: windows set into the wall face above (no opening behind them).
-                if (storey) {
-                    const float u0 = kH + zLow, u1 = kH + zHigh;
-                    clipSeg(ws - 4, we + 4, u0 - 5, u0, 0xd6d0c4, kConcrete, 4);
-                    const float lit = game.envLook.lampsOn && (hash2(k, idx) % 2 == 0) ? 0.5f : 0.0f;
-                    clipSeg(ws + fr, we - fr, u0, u1, lit > 0 ? 0xffd28a : 0x7d9ab4, kGlass, 1.0f, lit);
-                    clipSeg(ws, ws + fr, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                    clipSeg(we - fr, we, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                    clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                }
                 cursor = std::min(we, A1);
             }
             clipSeg(cursor, A1, 0, top, rgb, mat);
@@ -1602,8 +1592,32 @@ void Game::appendWorldWall(w3d::MeshData& m, size_t i) const {
         for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
 }
 
-void Game::appendWorldOpenings(w3d::MeshData& m) const {
+void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
     using namespace w3d;
+    // Paint distant windows from the upstairs walls, including those spanning a ground-floor doorway.
+    if (curLevel == 0 && levelKind == 0) {
+        for (const UpperFacadeRow& facade : upperFacadeRows_) {
+            if (facade.level == hiddenUpper || (otherDz > 0 && facade.level == otherLevel)) continue;
+            const IRect& w = facade.wall;
+            if (upperDrawnOver(w.x + w.width * 0.5, w.y + w.height * 0.5)) continue;
+            const bool alongX = w.width >= w.height;
+            auto strip = [&](float a, float b, float z0, float z1, float grow, uint32_t color, Mat mat, float glow = 0) {
+                m.box(alongX ? a : w.x - grow, alongX ? w.y - grow : a, z0,
+                      alongX ? b : w.x + w.width + grow, alongX ? w.y + w.height + grow : b, z1, color, mat, glow);
+            };
+            const float bottom = kH * (1 + windows::kLow), top = kH * (1 + windows::kHigh);
+            for (int k = 0; k < facade.row.count; ++k) {
+                if (!facade.row.has(k)) continue;
+                const float a = facade.row.windowStart(k), b = a + windows::kWidth, mid = (a + b) / 2;
+                const float glow = envLook.lampsOn && (hash2(k, w.x + w.y) & 1) ? 0.5f : 0;
+                strip(a - 4, b + 4, bottom - 5, bottom, 4, 0xd6d0c4, kConcrete);
+                strip(a + windows::kFrame, b - windows::kFrame, bottom, top, 1, glow ? 0xffd28a : 0x7d9ab4, kGlass, glow);
+                strip(a, a + windows::kFrame, bottom, top, 1.5f, 0xece8e0, kPlastic);
+                strip(b - windows::kFrame, b, bottom, top, 1.5f, 0xece8e0, kPlastic);
+                strip(mid - 3, mid + 3, bottom, top, 1.5f, 0xece8e0, kPlastic);
+            }
+        }
+    }
     // The gutter carried across a doorway or an opening in a building's facade: on the open-air face of the
     // neighbouring wall, under its coping, so the gutter does not stop either side of the gap.
     auto gutterAcross = [&](const IRect& gap, bool alongX, size_t wi) {
@@ -1672,7 +1686,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
         // In a two-storey facade the storey above the doorway is the neighbouring wall's.
         for (const auto& pr : probe) {
             const int wi = wallAt(pr[0], pr[1], 0.99);
-            if (wi >= 0 && (wallTint[static_cast<size_t>(wi)] & kTintStorey)) {
+            if (wi >= 0 && WallMeshBuilder{*this, m, static_cast<size_t>(wi)}.storey) {
                 Mat mat;
                 uint32_t rgb;
                 wallLook(static_cast<size_t>(wi), mat, rgb);
@@ -1705,7 +1719,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
             Mat mat;
             uint32_t rgb;
             wallLook(static_cast<size_t>(wi), mat, rgb);
-            const float top = (wallTint[static_cast<size_t>(wi)] & kTintStorey) ? 2 * kH : kH;
+            const float top = WallMeshBuilder{*this, m, static_cast<size_t>(wi)}.storey ? 2 * kH : kH;
             m.box(static_cast<float>(r.x), static_cast<float>(r.y), kH * 0.78f, static_cast<float>(r.x + r.width),
                   static_cast<float>(r.y + r.height), top, rgb, mat);
             gutterAcross(r, alongX, static_cast<size_t>(wi));
@@ -1833,7 +1847,7 @@ void Game::appendDecor(w3d::MeshData& m) const {
     }
 }
 
-void Game::buildWorldMesh(w3d::MeshData& m) const {
+void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
     m.clear();
     std::vector<IRect> floorHoles, ceilHoles;
     for (const Stair& st : stairs) {
@@ -1843,7 +1857,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     for (size_t i = 0; i < walls.size(); ++i) {
         appendWorldWall(m, i);
     }
-    appendWorldOpenings(m);
+    appendWorldOpenings(m, hiddenUpper);
     appendDecor(m);
     appendCeilingLights(m, ceilHoles);
     appendAdjacentFloors(m);
@@ -2122,7 +2136,7 @@ void Game::buildBelowMesh() {
     uppers_.clear();
     curLevel = there;
     w3d::MeshData other;
-    buildWorldMesh(other);
+    buildWorldMesh(other, upperHere ? here : -1);
     curLevel = here;
     uppers_ = std::move(keepUppers);
     otherLevel = keepOther;
