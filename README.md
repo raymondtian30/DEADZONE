@@ -14,6 +14,8 @@ radio each other, flank and set ambushes.
 
 ## Build, run, test
 
+The sight-check script first captures one frame to verify the display and renderer. It reports a failing capture and exits with an error if a requested image cannot be saved.
+
 ```bash
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
@@ -680,7 +682,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.1
+version 12.37.2
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
