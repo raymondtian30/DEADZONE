@@ -43,6 +43,7 @@
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/MuzzleFlash.h"
 #include "gfx/PixelImage.h"
 #include "gfx/World3D.h"
 #include "world/Door.h"
@@ -1689,6 +1690,10 @@ private:
     double nextShotDue() const { return lastShotAt + wdef().fireDelay; }
     double firedT = -10;  // game time of the player's last shot
     double muzzle = 0;
+    double flashRot_ = 0, flashScale_ = 1;   // this shot's own turn and size of the muzzle flash (#162)
+    muzzleflash::Shape flashShape() const;   // from the device on the gun in hand
+    // The flash's triangles in the viewmodel's view space (empty when no flash shows this frame).
+    void muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const;
     double recoil = 0;
     double recoilPitch = 0;
     double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst

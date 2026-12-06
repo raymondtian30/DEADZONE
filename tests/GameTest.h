@@ -686,6 +686,21 @@ struct GameTest {
     void kick() { game.kickDoor(); }
     void unsealGate(size_t i) { game.doors[static_cast<size_t>(game.stages[i].gate)].sealed = false; }
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
+    // #162: the muzzle flash of the gun in hand this frame (as just after a shot).
+    muzzleflash::Shape flashShape() { return game.flashShape(); }
+    void fitMuzzle(int id) { game.slotFit[game.player.weapon][attach::MUZZLE] = id; }
+    void setSuppressed(bool on) { game.player.suppressors[game.player.weapon] = on; }
+    std::vector<muzzleflash::Vert> flashTris(double ads) {
+        game.ads01 = ads;
+        game.muzzle = 0.045;
+        std::vector<muzzleflash::Vert> out;
+        const gunmodel::Result& gun = game.heldGun();
+        game.muzzleFlashTris(gun, game.viewmodelPose(gun), out);
+        return out;
+    }
+    m3::Camera viewCam() { return game.viewmodelSetup().cam; }
+    double flashKeyLight() { return game.heldLight().key[0]; }
+    void setMuzzle(double m) { game.muzzle = m; }
     void setTilt(bool on) { game.tiltCam = on; }
     void setGpuFailed(bool on) { game.gpuFailed = on; }
     double pitchMax() { return game.pitchMax(); }
