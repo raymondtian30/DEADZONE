@@ -1,6 +1,6 @@
 # Sound asset manifest
 
-All files in this folder are mono, 16-bit, 44.1 kHz WAV. Since v11.16.0 every recorded sound except the enemy callouts comes
+The three player_impact WAVs are original synthesized thumps made from a short descending sine and filtered noise (mono 16-bit, 22.05 kHz). Other files in this folder are mono, 16-bit, 44.1 kHz WAV. Since v11.16.0 every recorded sound except the enemy callouts comes
 from api.openverse.org (freesound recordings). The per-file sources, authors and licences are in
 [OPENVERSE_CREDITS.md](OPENVERSE_CREDITS.md); the licences are CC0 and CC-BY, and CC-BY needs that credit.
 The game also builds a low-pass ("muffled") copy of every sample when it loads. That copy plays when a sound reaches the player through walls or doors.
@@ -27,6 +27,7 @@ The game also builds a low-pass ("muffled") copy of every sample when it loads. 
 | `door_open`, `door_kick`, `door_slam`, `glass_1..3`, `lock_click_1..3`, `lock_open` | Doors, breaking glass and lamps, lockpicking |
 | `pain_1..4`, `death_1..2`, `radio_static_1..3` | Enemy cries and radio squelch |
 | `real/step_<surface>_1..5` | Footsteps on `concrete`, `gravel`, `grass`, `wood`, `metal`, `carpet`, `tile`, `puddle`; on an unknown surface `concrete_1..5` and `gravel_1` |
+| `real/impact_<material>_1..3`, `real/ricochet_1..3` | Bullet impacts on `concrete`, `metal`, `wood`, `dirt` (#81), and the ricochet whine some hits on concrete or metal add |
 | `ui_click`, `nvg_toggle`, `medkit`, `stage_clear` | Fire-selector/menu click, night-vision toggle (slowed for off), medkit finished, stage cleared and mission complete jingle |
 | `vo_*` (12 lines) and `radio_*` (same 12) | Enemy callouts: male lines of [Voiceover pack (40+ lines)](https://opengameart.org/content/voiceover-pack-40-lines) (Kenney, CC0); the `radio_*` copies are band-limited, overdriven and mixed with static |
 

@@ -136,3 +136,62 @@ inline double reloadFamilyPitch(ReloadFamily f) {
     static const double k[kReloadFamilyCount] = {1.0, 0.86, 0.93, 1.0, 0.95};
     return k[static_cast<int>(f)];
 }
+// What a bullet impact sounds like (assets/sounds/real/impact_<name>_<n>.wav, #81).
+enum class ImpactMat : uint8_t { Concrete, Metal, Wood, Dirt, Count };
+inline constexpr int kImpactMatCount = static_cast<int>(ImpactMat::Count);
+
+inline const char* impactMatName(ImpactMat m) {
+    static const char* const names[kImpactMatCount] = {"concrete", "metal", "wood", "dirt"};
+    return names[static_cast<int>(m)];
+}
+
+// A round striking a wall or a prop of this material.
+inline ImpactMat impactMatForWall(WallMat m) {
+    switch (m) {
+        case WallMat::Rack:
+        case WallMat::Container:
+        case WallMat::Car:
+        case WallMat::Lamp:
+        case WallMat::Barrel:
+        case WallMat::Dumpster:
+        case WallMat::Cooler:
+            return ImpactMat::Metal;
+        case WallMat::Crate:
+        case WallMat::Desk:
+        case WallMat::Tree:
+            return ImpactMat::Wood;
+        case WallMat::Sandbag:
+        case WallMat::Hedge:
+        case WallMat::Cardboard:
+        case WallMat::Water:
+            return ImpactMat::Dirt;
+        case WallMat::Concrete:
+        case WallMat::Brick:
+        case WallMat::Plaster:
+        case WallMat::Planter:
+        case WallMat::Barrier:
+        case WallMat::Rock:
+            break;
+    }
+    return ImpactMat::Concrete;
+}
+
+// A round striking the floor (the same classification as the footsteps).
+inline ImpactMat impactMatForSurface(Surface s) {
+    switch (s) {
+        case Surface::Metal: return ImpactMat::Metal;
+        case Surface::Wood: return ImpactMat::Wood;
+        case Surface::Gravel:
+        case Surface::Grass:
+        case Surface::Carpet:
+        case Surface::Puddle:
+            return ImpactMat::Dirt;
+        case Surface::Concrete:
+        case Surface::Tile:
+        default:
+            return ImpactMat::Concrete;
+    }
+}
+
+// Hard surfaces can send the round off whining.
+inline bool impactCanRicochet(ImpactMat m) { return m == ImpactMat::Concrete || m == ImpactMat::Metal; }

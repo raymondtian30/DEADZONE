@@ -89,6 +89,10 @@ void Game::loadSounds() {
     sfx.hit = many("hit_marker_", 3, 3);
     sfx.dryFire = many("dry_fire_", 2, 2);
     sfx.glass = many("glass_", 3, 3);
+    for (int m = 0; m < kImpactMatCount; m++) {
+        sfx.impact[m] = many((std::string("real/impact_") + impactMatName(static_cast<ImpactMat>(m)) + "_").c_str(), 3, 3);
+    }
+    sfx.ricochet = many("real/ricochet_", 3, 2);
     sfx.lockClick = many("lock_click_", 3, 2);
     sfx.lockOpen = audio.loadSample("sounds/lock_open", 2);
     auto optional = [&](const char* rel, int voices) {
@@ -98,6 +102,7 @@ void Game::loadSounds() {
     sfx.nvg = optional("sounds/nvg_toggle", 1);
     sfx.medkit = optional("sounds/medkit", 1);
     sfx.stageClear = optional("sounds/stage_clear", 1);
+    sfx.playerImpacts = many("player_impact_", 3, 4);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
     // The first enemy reload is the player's own recording (assets/gun-reload.wav).
@@ -208,8 +213,8 @@ bool Game::playAt(SampleId id, double x, double y, double volume, double range, 
     return false;
 }
 
-void Game::playLocal(SampleId id, double volume, double pitch) {
-    audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
+VoiceHandle Game::playLocal(SampleId id, double volume, double pitch) {
+    return audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
 }
 
 // The report of whatever the player is holding. Suppressed shots use the
@@ -275,7 +280,11 @@ double Game::hitSoundPitch(bool head, double jitter01) {
 }
 
 // The tick of a round landing on a soldier; a head hit is higher and louder (both HUD modes: realistic has no marker).
-void Game::hitSound(bool head) {
+void Game::hitSound(bool head, bool kill) {
+    if (kill) {
+        // A short low thump follows the contact tick, leaving a head hit recognisable.
+        audio.playTone(112, 78, 0.28, 48);
+    }
     hitMarkerHead = head;
     lastHitPitch = hitSoundPitch(head, fxRand.nextDouble());
     const SampleId id = pick(sfx.hit);
@@ -302,6 +311,29 @@ void Game::glassSound(double x, double y) {
         return;
     }
     audio.playTone(3100 + fxRand.nextDouble() * 500, 90, 0.16);
+}
+
+ImpactMat Game::impactMatAt(int wall, double x, double y) const {
+    if (wall >= 0 && static_cast<size_t>(wall) < wallMat.size()) {
+        return impactMatForWall(wallMat[static_cast<size_t>(wall)]);
+    }
+    return impactMatForSurface(surfaceAt(x, y));
+}
+
+// A round striking a wall, a prop or the floor (#81). Only near the player, and only a few per short window.
+bool Game::impactSound(double x, double y, ImpactMat mat) {
+    if (impactsInWindow >= bal::MAX_IMPACT_SOUNDS
+        || std::hypot(x - player.x, y - player.y) > bal::IMPACT_SOUND_RANGE) {
+        return false;
+    }
+    impactsInWindow++;
+    playAt(pick(sfx.impact[static_cast<int>(mat)]), x, y, bal::IMPACT_VOLUME, bal::IMPACT_SOUND_RANGE,
+           0.92 + fxRand.nextDouble() * 0.16);
+    if (impactCanRicochet(mat) && fxRand.nextDouble() < bal::RICOCHET_CHANCE) {
+        playAt(pick(sfx.ricochet), x, y, bal::IMPACT_VOLUME * 0.8, bal::IMPACT_SOUND_RANGE,
+               0.9 + fxRand.nextDouble() * 0.2);
+    }
+    return true;
 }
 
 void Game::lockSound(bool opened) {
@@ -376,17 +408,17 @@ void Game::reloadSound() {
     }
     if (loadout::traits(player.slotWeapon[player.weapon]).shellFed && wdef().style == loadout::GunStyle::Shotgun
         && audio.valid(sfx.shotgunReload)) {
-        playLocal(sfx.shotgunReload, 0.8);
+        reloadVoice_ = playLocal(sfx.shotgunReload, 0.8);
         return;
     }
     const loadout::GunStyle st = wdef().style;
     if ((st == loadout::GunStyle::Pistol || st == loadout::GunStyle::MachinePistol || st == loadout::GunStyle::Smg) &&
         audio.valid(sfx.reloadPistol)) {
-        playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
+        reloadVoice_ = playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
         return;
     }
     if (audio.hasReload()) {
-        audio.playReload();
+        reloadVoice_ = audio.playReload();
         return;
     }
     audio.playTone(620, 55, 0.22);
@@ -1470,21 +1502,36 @@ void Game::rainDrops(std::vector<RainDrop>& out) const {
 void Game::rainRings(std::vector<RainRing>& out) const {
     out.clear();
     if (!envLook.rain || rainIndoor >= 0.5) return;
-    // Splashes: rings spreading where drops hit the ground near you.
+    // Splashes: rings spreading where drops hit the ground near you. They are scattered over a grid fixed to the
+    // world (a cell and a time slot pick each splash), so a splash stays where its drop landed as you turn or walk
+    // (#58; they used to be placed round the view, and slid with it).
     const Vec2 e = eye();
-    const int rings = static_cast<int>(24 + 70 * envLook.rainDensity);
-    for (int i = 0; i < rings; i++) {
-        const uint32_t h1 = materialNoise(i, 701), h2 = materialNoise(i, 733), h3 = materialNoise(i, 769);
-        const double cycle = 0.55;
-        const double ph = std::fmod(timeNow / cycle + (h3 & 0xFFFF) / 65535.0, 1.0);
-        const int gen = static_cast<int>(std::floor(timeNow / cycle + (h3 & 0xFFFF) / 65535.0));
-        const uint32_t hg = materialNoise(i * 31 + gen, 977);   // a new spot every cycle
-        const double r0 = 60 + ((h1 ^ hg) & 0xFFFF) / 65535.0 * 420;
-        const double ang = player.angle + (((h2 ^ (hg >> 3)) & 0xFFFF) / 65535.0 - 0.5) * viewFov() * 1.1;
-        const double wx = e.x + std::cos(ang) * r0, wy = e.y + std::sin(ang) * r0;
-        if (!outdoor(zoneAt(wx, wy))) {
-            continue;
+    constexpr double kCell = 40, kNear = 60, kFar = 480, kCycle = 0.55;
+    const double halfCone = viewFov() * 0.55;
+    // About as many splashes in view as before: 24 to 94 over the cone between kNear and kFar.
+    const double cells = halfCone * (kFar * kFar - kNear * kNear) / (kCell * kCell);
+    const double chance = std::min(1.0, (24 + 70 * envLook.rainDensity) / std::max(1.0, cells));
+    const int c0x = static_cast<int>(std::floor((e.x - kFar) / kCell)), c1x = static_cast<int>(std::floor((e.x + kFar) / kCell));
+    const int c0y = static_cast<int>(std::floor((e.y - kFar) / kCell)), c1y = static_cast<int>(std::floor((e.y + kFar) / kCell));
+    for (int cy = c0y; cy <= c1y; cy++) {
+        for (int cx = c0x; cx <= c1x; cx++) {
+            const int key = cx * 7919 + cy * 104729;
+            const double offset = (materialNoise(key, 769) & 0xFFFF) / 65535.0;   // each cell on its own beat
+            const double beat = timeNow / kCycle + offset;
+            const int gen = static_cast<int>(std::floor(beat));
+            const uint32_t hg = materialNoise(key + gen * 31, 977);   // a new splash (or none) every cycle
+            if ((hg & 0xFFFF) / 65535.0 >= chance) {
+                continue;
+            }
+            const uint32_t hp = materialNoise(key ^ gen, 701);
+            const double wx = (cx + (hp & 0xFFFF) / 65535.0) * kCell, wy = (cy + (hp >> 16) / 65535.0) * kCell;
+            const double r = std::hypot(wx - e.x, wy - e.y);
+            if (r < kNear || r > kFar || std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > halfCone
+                || !outdoor(zoneAt(wx, wy))) {
+                continue;
+            }
+            const double ph = beat - gen;
+            out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
         }
-        out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
     }
 }

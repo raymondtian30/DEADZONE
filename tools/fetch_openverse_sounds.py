@@ -106,6 +106,22 @@ pick("real/reload_pistol_magin_3", 508242, on=0, gap=0.5, pre=0.12, len=0.6, fad
 pick("real/reload_pistol_boltrelease_1", 151067, len=0.3, fade=0.06, peak=-3)   # "Beretta M9 slide release" (vabadus, CC0)
 pick("real/reload_pistol_boltrelease_2", 151074, len=0.25, fade=0.06, peak=-3)  # "FN Five-seveN slide release" (vabadus, CC0)
 pick("real/reload_pistol_boltrelease_3", 711555, len=0.3, fade=0.06, peak=-3)   # "SIG Sauer P226 slide release" (areniporgen, CC0)
+# --- bullet impacts (#81): three takes per material, and ricochet whines for hard surfaces
+pick("real/impact_concrete_1", 423106, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 21" (OGsoundFX, CC-BY)
+pick("real/impact_concrete_2", 423107, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 14" (OGsoundFX, CC-BY)
+pick("real/impact_concrete_3", 150837, len=0.6, fade=0.15, peak=-3)    # "Bullet_Impact_1" (toxicwafflezz, CC-BY)
+pick("real/impact_metal_1", 267893, len=0.7, fade=0.2, peak=-3)        # "Bullet Hit Metal" (coolguy244e, CC0)
+pick("real/impact_metal_2", 351371, len=0.4, fade=0.1, peak=-3)        # "HeavyBulletPing" (wilhellboy, CC0)
+pick("real/impact_metal_3", 351369, len=0.3, fade=0.08, peak=-3)       # "LightBulletPing" (wilhellboy, CC0)
+pick("real/impact_wood_1", 369711, len=0.4, fade=0.1, peak=-3)         # "Hit Impact" (Mrguff, CC0): a wooden knock
+pick("real/impact_wood_2", 319226, len=0.4, fade=0.1, peak=-3)         # "Single rock hitting wood" (worthahep88, CC0)
+pick("real/impact_wood_3", 319228, len=0.3, fade=0.08, peak=-3)        # "Single Rock hitting wood 2" (worthahep88, CC0)
+pick("real/impact_dirt_1", 319222, len=0.5, fade=0.15, peak=-3)        # "Single Rock hit Dirt" (worthahep88, CC0)
+pick("real/impact_dirt_2", 319229, len=0.5, fade=0.15, peak=-3)        # "Single Rock hit dirt 2" (worthahep88, CC0)
+pick("real/impact_dirt_3", 319216, on=1, gap=0.4, len=0.5, fade=0.15, peak=-3)   # "Stick into soft dirt" (worthahep88, CC0)
+pick("real/ricochet_1", 345413, len=0.7, fade=0.2, peak=-4)            # "Bullet_Ricochet_01" (Artmasterrich, CC0)
+pick("real/ricochet_2", 345412, len=0.7, fade=0.2, peak=-4)            # "Bullet_Ricochet_02" (Artmasterrich, CC0)
+pick("real/ricochet_3", 394182, len=0.5, fade=0.15, peak=-4)           # "Ricochet 1" (saturdaysoundguy, CC0)
 
 # footsteps: surface -> source recordings; the five loudest well-separated steps are cut
 STEPS = {

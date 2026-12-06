@@ -88,6 +88,12 @@ ROLES = {
     "reload_magout": (["magazine release", "magazine eject", "rifle magazine out", "mag drop"], ["magazine", "mag", "release", "eject", "out", "drop", "rifle", "pistol"], ["music", "game over", "voice", "loop", "paper", "news"], 0.1, 15),
     "reload_magin": (["magazine insert", "rifle magazine in", "magazine load click", "pistol magazine insert"], ["magazine", "mag", "insert", "in", "load", "seat", "click"], ["music", "game over", "voice", "loop", "paper", "news"], 0.1, 15),
     "reload_bolt":  (["charging handle", "rifle bolt release", "pistol slide release", "bolt carrier release"], ["charging", "bolt", "slide", "release", "rack", "cock", "handle"], ["music", "game over", "voice", "loop", "door"], 0.1, 15),
+    # ---- bullet impacts (#81): single hits are cut from the onsets of each recording
+    "impact_concrete": (["bullet impact concrete", "bullet hitting wall", "bullet impact stone", "bulletimpact", "bullet impacts", "bullet hit brick"], ["bullet", "impact", "hit", "concrete", "wall", "stone", "brick"], ["music", "game over", "voice", "loop", "gunshot only"], 0.1, 30),
+    "impact_metal": (["bullet impact metal", "bullet hitting metal", "metal bullet hit"], ["bullet", "impact", "hit", "metal", "steel", "ping", "clang"], ["music", "game over", "voice", "loop"], 0.1, 30),
+    "impact_wood":  (["bullet impact wood", "bullet hitting wood", "wood impact hit"], ["bullet", "impact", "hit", "wood", "wooden", "plank"], ["music", "game over", "voice", "loop", "door"], 0.1, 30),
+    "impact_dirt":  (["bullet impact dirt", "bullet hitting ground", "bullet impact sand"], ["bullet", "impact", "hit", "dirt", "ground", "sand", "soil", "earth"], ["music", "game over", "voice", "loop"], 0.1, 30),
+    "ricochet":     (["bullet ricochet", "ricochet whine", "bullet ricochet metal"], ["ricochet", "bullet", "whine", "richochet", "ping"], ["music", "game over", "voice", "loop"], 0.1, 20),
     "alarm":        (["alarm siren", "security alarm beep", "building alarm"], ["alarm", "siren", "beep", "security", "alert"], ["music", "clock", "voice", "fire truck"], 1, 20),
 }
 

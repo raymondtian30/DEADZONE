@@ -185,6 +185,8 @@ struct Enemy {
     double markerT = 0;
     bool canSee = false;
     double visibleFor = 0;     // continuous time the player has been in view
+    bool seesHeadOnly = false; // he sees only the player's head leaning out past cover (aims there; #73)
+    double aimSettle = 0;      // 0..AIM_WARMUP_TIME: how settled his aim on the player is (#80)
     double reaction = 0;       // seconds before the first shot after acquiring
     double underFire = 0;      // 0..1 suppression, raised by the player's rounds cracking past him, fading over seconds (core/Suppression.h)
     bool hasHeard = false;
@@ -246,6 +248,12 @@ struct Enemy {
     double blockedT = 0;    // how long a squad mate has stood in his line of fire
     double grenadeFleeAt = -1;   // he noticed a grenade: he runs from it at this time (a moment to react) (#171)
     Vec2 grenadeAt{0, 0};        // ...the one he noticed, where it was
+    int grenades = bal::ENEMY_GRENADES;   // frags he carries (#95; riflemen only throw them)
+    double throwT = 0;           // winding up a throw: seconds to the release
+    Vec2 throwFrom{0, 0};        // ...where it leaves his hand, and how fast (the arc planEnemyThrow found)
+    Vec2 throwVel{0, 0};
+    double throwVh = 0;
+    double grenadeTryT = 0;      // no arc found: he does not look for one again until this runs out
     double reloadT = 0;
     double lostSightT = 1e9;
     bool suppressed = false;   // already laid suppressive fire this contact
@@ -322,7 +330,7 @@ struct Bullet {
     static Bullet enemyShot(double x, double y, double angle) {
         Bullet b(x, y, angle);
         b.enemy = true;
-        b.speed = 950;
+        b.speed = bal::ENEMY_ROUND_SPEED;
         b.life = 1.8;
         b.damage = 0;
         b.power = 60;
