@@ -18,6 +18,12 @@ inline constexpr double NOISE_WALK_STEP = 50;
 inline constexpr double NOISE_SPRINT_STEP = 84;
 inline constexpr double NOISE_RELOAD = 58;
 inline constexpr double RELOAD_EMPTY_MUL = 1.25;   // a reload from empty takes this much longer: the action has to be racked (#138)
+// Staged magazine-reload sounds (#93), as shares of the reload: the old magazine released (gunmodel::magReload starts
+// to drop it at 0.18), the new one pushed home (its click lands RELOAD_MAGIN_LEAD s later, at RELOAD_COMMIT), and,
+// from empty only, the bolt or slide let go (gunmodel::reloadRack runs forward at 0.92).
+inline constexpr double RELOAD_MAGOUT_AT = 0.18;
+inline constexpr double RELOAD_MAGIN_LEAD = 0.12;
+inline constexpr double RELOAD_BOLT_AT = 0.9;
 inline constexpr double RELOAD_COMMIT = 0.84;   // share of a magazine reload at which the new magazine is seated (matches gunmodel::reloadRack); a cancel after it keeps the ammo
 inline constexpr double NOISE_RIFLE = 158;
 inline constexpr double NOISE_PISTOL = 155;

@@ -1011,7 +1011,9 @@ void Game::startReload() {
         // (A bolt gun not yet cycled after its shot counts as empty: the bolt has to be worked.)
         player.reloadEmpty = closedBolt() ? !roundChambered() : player.mag[player.weapon] == 0;
         player.reloadTotal = wd.reloadTime * (player.reloadEmpty ? bal::RELOAD_EMPTY_MUL : 1.0);
-        reloadSound();
+        reloadStage = 0;
+        reloadEvents = 0;
+        reloadSound();   // (nothing here when the staged set is there: updateReloadSounds plays it)
     }
 }
 
@@ -1135,6 +1137,7 @@ void Game::updateReload(double dt) {
         }
         return;
     }
+    updateReloadSounds();
     if (!player.reloadCommitted && player.reloadT >= bal::RELOAD_COMMIT * player.reloadTotal) {
         // The new magazine is home: swap it in now (the rounds left in the old one go back into the spares).
         // From here a cancel keeps the full magazine; only the rack is skipped.

@@ -819,6 +819,9 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    int reloadStage() const { return game.reloadStage; }      // staged reload sounds (#93): next event due
+    int reloadEvents() const { return game.reloadEvents; }    // ... bits of the events played this reload
+    void stepReload(double dt) { game.updateReload(dt); }
     // Fake audio: give the pistol reload a clip (the headless Audio has no assets folder, so the optional file is absent).
     void fakePistolReloadClip() { game.sfx.reloadPistol = audio.loadSample("sounds/real/reload_pistol", 2); }
     bool dryClicked() const { return game.dryClicked; }

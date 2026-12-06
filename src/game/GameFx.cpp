@@ -50,6 +50,17 @@ void Game::loadSounds() {
     sfx.shotgunPump = audio.loadSample("sounds/real/shotgun_pump", 2);
     sfx.shotgunReload = audio.loadSample("sounds/real/shotgun_reload", 2);
     sfx.shotgunShell = audio.hasFile("sounds/real/shotgun_shell") ? audio.loadSample("sounds/real/shotgun_shell", 3) : -1;
+    for (int f = 0; f < kReloadFamilyCount; f++) {
+        for (int e = 0; e < kReloadEventCount; e++) {
+            // Optional: a family without its own set borrows its base family's (reloadFamilyBase).
+            const std::string base = std::string("sounds/real/reload_") + reloadFamilyName(static_cast<ReloadFamily>(f)) + "_"
+                                     + reloadEventName(static_cast<ReloadEvent>(e)) + "_";
+            for (int i = 1; i <= 3 && audio.hasFile(base + std::to_string(i)); i++) {
+                const SampleId id = audio.loadSample(base + std::to_string(i), 2);
+                if (id >= 0) sfx.reloadStage[f][e].push_back(id);
+            }
+        }
+    }
     sfx.reloadPistol = audio.hasFile("sounds/real/reload_pistol") ? audio.loadSample("sounds/real/reload_pistol", 2) : -1;
     sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
     sfx.thunderFar = audio.loadSample("sounds/thunder_far", 2);
@@ -383,6 +394,18 @@ void Game::shellInSound() {
 }
 
 void Game::reloadSound() {
+    {
+        // A magazine gun with a staged set plays it step by step (updateReloadSounds) instead of one clip.
+        const ReloadFamily fam = reloadFamilyFor(wdef().style);
+        const ReloadFamily base = reloadFamilyBase(fam);
+        auto has = [&](ReloadEvent e) {
+            return !sfx.reloadStage[static_cast<int>(fam)][static_cast<int>(e)].empty()
+                || !sfx.reloadStage[static_cast<int>(base)][static_cast<int>(e)].empty();
+        };
+        if (!loadout::traits(player.slotWeapon[player.weapon]).shellFed && has(ReloadEvent::MagOut) && has(ReloadEvent::MagIn)) {
+            return;
+        }
+    }
     if (loadout::traits(player.slotWeapon[player.weapon]).shellFed && wdef().style == loadout::GunStyle::Shotgun
         && audio.valid(sfx.shotgunReload)) {
         reloadVoice_ = playLocal(sfx.shotgunReload, 0.8);
@@ -401,6 +424,46 @@ void Game::reloadSound() {
     audio.playTone(620, 55, 0.22);
     audio.playTone(920, 75, 0.25, 180);
     audio.playTone(420, 110, 0.3, 400);
+}
+
+// Seconds into the magazine reload running now at which a staged sound is due (#93).
+double Game::reloadEventAt(ReloadEvent e) const {
+    const double total = player.reloadTotal;
+    switch (e) {
+        case ReloadEvent::MagOut: return bal::RELOAD_MAGOUT_AT * total;
+        case ReloadEvent::MagIn: return std::max(bal::RELOAD_MAGOUT_AT * total, bal::RELOAD_COMMIT * total - bal::RELOAD_MAGIN_LEAD);
+        default: return bal::RELOAD_BOLT_AT * total;
+    }
+}
+
+// A magazine reload in steps (#93): the old magazine out, the new one home and, only from empty, the bolt or slide let
+// go, each when the animation gets there, so a long LMG box change and a quick pistol swap both line up. Each event
+// plays one of its family's takes (or its base family's, pitched); with no recorded set the single clip played when
+// the reload started (reloadSound) stands in, and the steps run silent.
+void Game::updateReloadSounds() {
+    const ReloadFamily fam = reloadFamilyFor(wdef().style);
+    auto bank = [&](ReloadEvent e) -> const std::vector<SampleId>& {
+        const std::vector<SampleId>& own = sfx.reloadStage[static_cast<int>(fam)][static_cast<int>(e)];
+        return own.empty() ? sfx.reloadStage[static_cast<int>(reloadFamilyBase(fam))][static_cast<int>(e)] : own;
+    };
+    const bool staged = !bank(ReloadEvent::MagOut).empty() && !bank(ReloadEvent::MagIn).empty();
+    const bool own = !sfx.reloadStage[static_cast<int>(fam)][static_cast<int>(ReloadEvent::MagIn)].empty();
+    const double pitch = own ? 1.0 : reloadFamilyPitch(fam);
+    static const double kVolume[kReloadEventCount] = {0.6, 0.75, 0.8};
+    while (reloadStage < kReloadEventCount) {
+        const ReloadEvent e = static_cast<ReloadEvent>(reloadStage);
+        if (player.reloadT < reloadEventAt(e)) {
+            break;
+        }
+        reloadStage++;
+        if (e == ReloadEvent::BoltRelease && !player.reloadEmpty) {
+            continue;   // a tactical reload keeps its round chambered: nothing to let go
+        }
+        reloadEvents = static_cast<uint8_t>(reloadEvents | (1u << static_cast<int>(e)));
+        if (staged) {
+            playLocal(pick(bank(e)), kVolume[static_cast<int>(e)], pitch * (0.97 + fxRand.nextDouble() * 0.06));
+        }
+    }
 }
 
 // The player's own footsteps: quiet, but they tell you how loud you are.

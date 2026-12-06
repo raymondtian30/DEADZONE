@@ -799,6 +799,8 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    double reloadEventAt(ReloadEvent e) const;   // seconds into the magazine reload running now
+    void updateReloadSounds();                   // the staged mag-out / mag-in / bolt-release sounds (#93)
     // How much longer than his base a soldier takes to react when he first sees the player (#85): 1 straight ahead,
     // close, in the light and clear weather. range01: distance / sight range; edge01: angle off his facing / half his
     // view; shadow 0..1; detect: the light and weather's detection scale (1 clear day).
@@ -1839,6 +1841,8 @@ private:
     // from -BOLT_DELAY; 0 = not running). A swap or a reload stops the stroke; it starts again with the gun in hand.
     bool boltOwed[2] = {false, false};
     int revolverLive = 0;    // revolver reload: live rounds left in the cylinder when it was opened
+    int reloadStage = 0;        // magazine reload: the next ReloadEvent due (#93)
+    uint8_t reloadEvents = 0;   // ... and a bit per ReloadEvent played this reload
     int revolverStage = 0;   // revolver reload: 1 swung out, 2 cases out, 3 swung shut (for the clicks)
     double boltT = 0;
     int boltStage = 0;   // sounds and the case already done this stroke
@@ -2001,6 +2005,7 @@ private:
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
+        std::vector<SampleId> reloadStage[kReloadFamilyCount][kReloadEventCount];   // staged magazine reloads (#93)
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
         std::vector<SampleId> steps, playerImpacts, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.

@@ -102,6 +102,24 @@ Used for column says so.
 | ui_click | SFX UI Button Click | suntemple | cc0 1.0 | https://freesound.org/people/suntemple/sounds/253168 |
 | bullet_whiz | Bullet_Flyby_3.wav | kMoon | CC-BY 3.0 | https://freesound.org/people/kMoon/sounds/90783 |
 | car_engine | Car engine idle | Iridiuss | cc0 1.0 | https://freesound.org/people/Iridiuss/sounds/349170 |
+| real/reload_rifle_magout_1 | AR15 Ejecting a Loaded Magazine 1 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678870 |
+| real/reload_rifle_magout_2 | AR15 Ejecting a Loaded Magazine 2 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678871 |
+| real/reload_rifle_magout_3 | Sniper Mag Released.mp3 | VIPERSTRONG | cc0 1.0 | https://freesound.org/people/VIPERSTRONG/sounds/655763 |
+| real/reload_rifle_magin_1 | AR15 Inserting a Loaded Magazine 2 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678875 |
+| real/reload_rifle_magin_2 | AR15 Inserting an Empty Magazine 2 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678873 |
+| real/reload_rifle_magin_3 | AR15 Inserting an Empty Magazine 1 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678872 |
+| real/reload_rifle_boltrelease_1 | PSA 10.5in AR Bolt Release Press.ogg | smill.and.welson | by 4.0 | https://freesound.org/people/smill.and.welson/sounds/698334 |
+| real/reload_rifle_boltrelease_2 | Assault Rifle Reload | Kodack | cc0 1.0 | https://freesound.org/people/Kodack/sounds/256912 |
+| real/reload_rifle_boltrelease_3 | Machine gun reload | SamsterBirdies | cc0 1.0 | https://freesound.org/people/SamsterBirdies/sounds/363168 |
+| real/reload_pistol_magout_1 | Taurus G2c Magazine Release | NoonerBear | cc0 1.0 | https://freesound.org/people/NoonerBear/sounds/589845 |
+| real/reload_pistol_magout_2 | Taurus G2c Magazine Release | NoonerBear | cc0 1.0 | https://freesound.org/people/NoonerBear/sounds/589845 |
+| real/reload_pistol_magout_3 | MagazineRelease_01.wav | fastson | by 3.0 | https://freesound.org/people/fastson/sounds/399122 |
+| real/reload_pistol_magin_1 | Magazine Insert | brianhanson2nd | cc0 1.0 | https://freesound.org/people/brianhanson2nd/sounds/171209 |
+| real/reload_pistol_magin_2 | Gun-Mag Insert.wav | MGA95 | by 4.0 | https://freesound.org/people/MGA95/sounds/555754 |
+| real/reload_pistol_magin_3 | 1911 .45 Inserting Magazine Chambering Round.wav | shelbyshark | cc0 1.0 | https://freesound.org/people/shelbyshark/sounds/508242 |
+| real/reload_pistol_boltrelease_1 | Beretta M9 slide release | vabadus | cc0 1.0 | https://freesound.org/people/vabadus/sounds/151067 |
+| real/reload_pistol_boltrelease_2 | FN Five-seveN slide release | vabadus | cc0 1.0 | https://freesound.org/people/vabadus/sounds/151074 |
+| real/reload_pistol_boltrelease_3 | SIG Sauer P226 slide release | areniporgen | cc0 1.0 | https://freesound.org/people/areniporgen/sounds/711555 |
 | real/impact_concrete_1 | Guns & Explosions Album - Bullet Impact 21.wav | OGsoundFX | by 4.0 | https://freesound.org/people/OGsoundFX/sounds/423106 |
 | real/impact_concrete_2 | Guns & Explosions Album - Bullet Impact 14.wav | OGsoundFX | by 4.0 | https://freesound.org/people/OGsoundFX/sounds/423107 |
 | real/impact_concrete_3 | Bullet_Impact_1 | toxicwafflezz | by 3.0 | https://freesound.org/people/toxicwafflezz/sounds/150837 |

@@ -87,6 +87,25 @@ pick("nvg_toggle", 636090, len=1.7, fade=0.2)                         # "Night V
 pick("medkit", 483608, len=0.6, fade=0.1)                             # "Improvement/Healing Chime"
 pick("stage_clear", 677858, len=3.4, fade=0.4)                        # "Game Success Fanfare Short"
 
+# --- staged magazine reloads (#93): mag out, mag in and (from empty) the bolt or slide release, per family
+pick("real/reload_rifle_magout_1", 678870, len=0.5, fade=0.08, peak=-3)    # "AR15 Ejecting a Loaded Magazine 1" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magout_2", 678871, len=0.4, fade=0.08, peak=-3)    # "AR15 Ejecting a Loaded Magazine 2" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magout_3", 655763, len=0.7, fade=0.1, peak=-3)     # "Sniper Mag Released" (VIPERSTRONG, CC0)
+pick("real/reload_rifle_magin_1", 678875, on=0, gap=0.3, pre=0.12, len=0.8, fade=0.1, peak=-3)      # "AR15 Inserting a Loaded Magazine 2" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magin_2", 678873, on=0, gap=0.3, pre=0.12, len=0.7, fade=0.1, peak=-3)      # "AR15 Inserting an Empty Magazine 2" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_magin_3", 678872, on=0, gap=0.3, pre=0.12, len=0.7, fade=0.1, peak=-3)      # "AR15 Inserting an Empty Magazine 1" (DrinkingWindGames, CC-BY)
+pick("real/reload_rifle_boltrelease_1", 698334, len=0.6, fade=0.1, peak=-3)   # "PSA 10.5in AR Bolt Release Press" (smill.and.welson, CC-BY)
+pick("real/reload_rifle_boltrelease_2", 256912, t0=2.9, len=0.5, fade=0.1, peak=-3)   # "Assault Rifle Reload" (Kodack, CC0): its charging handle
+pick("real/reload_rifle_boltrelease_3", 363168, t0=1.5, len=0.6, fade=0.1, peak=-3)   # "Machine gun reload" (SamsterBirdies, CC0): its bolt
+pick("real/reload_pistol_magout_1", 589845, on=0, gap=0.5, len=0.4, fade=0.08, peak=-3)   # "Taurus G2c Magazine Release" (NoonerBear, CC0)
+pick("real/reload_pistol_magout_2", 589845, on=2, gap=0.5, len=0.4, fade=0.08, peak=-3)
+pick("real/reload_pistol_magout_3", 399122, len=0.6, fade=0.08, peak=-3)   # "MagazineRelease_01" (fastson, CC-BY)
+pick("real/reload_pistol_magin_1", 171209, on=0, gap=0.3, pre=0.12, len=0.6, fade=0.1, peak=-3)     # "Magazine Insert" (brianhanson2nd, CC0)
+pick("real/reload_pistol_magin_2", 555754, on=0, gap=0.3, pre=0.12, len=0.6, fade=0.1, peak=-3)     # "Gun-Mag Insert" (MGA95, CC-BY)
+pick("real/reload_pistol_magin_3", 508242, on=0, gap=0.5, pre=0.12, len=0.6, fade=0.1, peak=-3)   # "1911 .45 Inserting Magazine Chambering Round" (shelbyshark, CC0)
+pick("real/reload_pistol_boltrelease_1", 151067, len=0.3, fade=0.06, peak=-3)   # "Beretta M9 slide release" (vabadus, CC0)
+pick("real/reload_pistol_boltrelease_2", 151074, len=0.25, fade=0.06, peak=-3)  # "FN Five-seveN slide release" (vabadus, CC0)
+pick("real/reload_pistol_boltrelease_3", 711555, len=0.3, fade=0.06, peak=-3)   # "SIG Sauer P226 slide release" (areniporgen, CC0)
 # --- bullet impacts (#81): three takes per material, and ricochet whines for hard surfaces
 pick("real/impact_concrete_1", 423106, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 21" (OGsoundFX, CC-BY)
 pick("real/impact_concrete_2", 423107, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 14" (OGsoundFX, CC-BY)

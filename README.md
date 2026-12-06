@@ -645,6 +645,7 @@ Audio is positional: stereo pan from the bearing, distance falloff, softer from 
 
 **Footsteps** depend on the surface under the feet, for you and for every soldier: concrete and asphalt, gravel (the yard), grass (the courtyard patches), wood (upper floors), metal (stairs, manhole covers, warehouse hazard stripes), carpet, tile (ground-floor interiors) and puddles when it rains. Crouching, walking and sprinting differ in loudness and pitch, and the surface changes it too (carpet and grass are soft, metal and gravel carry). This is audio only: how far soldiers hear you is unchanged and follows your stance as before. A hit on a soldier's head sounds higher and louder than a body hit, and the classic hit marker turns gold with a pip above it (red when it kills). Hit markers, the fire-selector click, lockpicking, breaking glass and lamps are samples too.
 
+**Magazine reloads** are heard step by step, timed to the animation and the reload's real length: the old magazine released, the new one pushed home just as it seats and, only when the gun was empty, the bolt or slide let go. Rifles, carbines and the sniper use recorded AR-15 and AK takes, pistols, machine pistols and SMGs pistol takes (three of each step, picked at random), the light machine gun the rifle takes played lower. Shotgun and revolver reloads keep their shell-by-shell sounds.
 **Bullet impacts** are heard within about 20 m of you, yours and the enemies' alike: a crack on concrete, brick, rock and tile, a clang or ping on metal (cars, containers, barrels, racks, metal floors), a knock on wood (crates, desks, trees, wooden floors) and a dull thud on dirt, grass, sandbags and hedges. About one round in seven that hits concrete or metal also whines off as a ricochet, and at most four impacts sound per quarter second so automatic fire stays readable.
 
 You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound. At most **3 enemy voice lines** play at once (callouts, radio chatter, pain and death cries): a new line is dropped when three are playing unless it outranks one of them (death and pain cries and spotting you beat callouts, which beat radio chatter; at equal rank a clearly closer speaker wins), and one soldier never talks over himself.
@@ -706,7 +707,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.55.0
+version 12.56.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
