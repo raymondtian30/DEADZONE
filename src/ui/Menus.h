@@ -21,7 +21,7 @@ class Game;
 
 enum class MenuAction {
     None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
-    Settings, SettingsChanged, Back, NextMap
+    Settings, SettingsChanged, Back, NextMap, NewMap
 };
 
 // One frame of menu input, read from the keyboard and mouse by the menus and filled in by hand in tests.
@@ -66,6 +66,8 @@ public:
     // -1 = random, otherwise a MapGenerator layout index.
     int difficultyLevel() const { return difficultySel_; }
     int layout() const { return selected_ - 1; }
+    void previewMap(int layout, const env::Setting& sky);
+    std::vector<std::string> briefingLines() const;
     const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
     // -1 fields mean random.

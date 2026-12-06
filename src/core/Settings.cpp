@@ -68,6 +68,22 @@ int defaultKey(int a) {
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
+int defaultKeyIn(int version, int a) {
+    if (version <= 6 && a == ACT_MAGNIFIER) {
+        return kMouseBase + 2;   // 7: the orbit camera took the middle button
+    }
+    if (version <= 5) {   // 6: 3 equips the melee weapon, 4 cycles utilities, Z is free
+        if (a == ACT_MELEE) return 'Z';
+        if (a == ACT_UTIL1) return '3';
+        if (a == ACT_UTIL2) return '4';
+    }
+    if (version == 4) {   // 4 put the aim toggle on E and lean right on T; 5 moved them to B and E
+        if (a == ACT_LEAN_RIGHT) return 'T';
+        if (a == ACT_AIM_TOGGLE) return 'E';
+    }
+    return defaultKey(a);
+}
+
 Settings::Settings() {
     resetKeys();
 }
@@ -163,6 +179,8 @@ bool Settings::load(const std::string& path) {
         return false;
     }
     int version = 1;
+    upgraded = false;
+    keysChanged = false;
     bool inFile[ACTION_COUNT] = {};
     std::string line;
     while (std::getline(in, line)) {
@@ -199,14 +217,21 @@ bool Settings::load(const std::string& path) {
             }
         }
     }
-    // Version 6 had the magnifier on the middle button, which the camera orbit now has: a magnifier still on its old
-    // default moves to its new one (a key the player chose is kept).
-    if (version < 7 && inFile[ACT_MAGNIFIER] && keys[ACT_MAGNIFIER] == kMouseBase + 2) {
-        keys[ACT_MAGNIFIER] = defaultKey(ACT_MAGNIFIER);
-        inFile[ACT_MAGNIFIER] = false;
+    // Defaults changed since the file was written: a key still on its old default (one the player never touched)
+    // moves to today's default, and a key the player chose is kept (#79).
+    upgraded = version < kSettingsVersion;
+    bool moved[ACTION_COUNT] = {};
+    if (version >= kKeysKeptSince && version < kSettingsVersion) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (inFile[a] && keys[a] == defaultKeyIn(version, a) && keys[a] != defaultKey(a)) {
+                keys[a] = defaultKey(a);
+                inFile[a] = false;
+                moved[a] = true;
+            }
+        }
     }
-    // An action added since the file was written keeps its default key, unless the player already gave that key to
-    // something else: then it starts unbound (two actions never share a key).
+    // An action added (or moved) since the file was written takes its default key, unless the player already gave
+    // that key to something else: then it starts unbound (two actions never share a key).
     for (int a = 0; a < ACTION_COUNT; a++) {
         if (inFile[a] || keys[a] == kKeyNone) {
             continue;
@@ -214,6 +239,7 @@ bool Settings::load(const std::string& path) {
         for (int o = 0; o < ACTION_COUNT; o++) {
             if (o != a && inFile[o] && keys[o] == keys[a]) {
                 keys[a] = kKeyNone;
+                keysChanged = keysChanged || moved[a] || upgraded;
                 break;
             }
         }

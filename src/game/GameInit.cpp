@@ -29,12 +29,17 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     profile_.sanitizeLooks();
     kit = profile_.kit;   // the loadout last built (the menu sends it again on deploy)
     settings_.load(options.settingsPath);
+    if (settings_.upgraded) {
+        saveSettings();   // written once in the new format, so the migration (and its notice) is not repeated (#79)
+    }
     envChoice = options.env;
     loadSounds();
     loadLevel(options.layout);
 }
 
 void Game::loadLevel(int layout) {
+    levelRand_ = rand;   // (restartMap rebuilds this level from here)
+    levelLayoutArg_ = layout;
     MapLayout level = MapGenerator::generate(rand, layout);
     freshLevel_ = true;
     levelPlayed_ = false;
@@ -151,6 +156,7 @@ void Game::resetRound() {
     fadeIn = 1.0;
     lensDrops.clear();
     lensDrops.seed(static_cast<uint32_t>(options.seed * 2654435761ull) ^ static_cast<uint32_t>(renderSerial));
+    painVoiceCooldown = 0;
     sinceHurt = 1e9;
     hurtPulse = strain = exertion = suppressionLevel = 0;
     sweatT = heartPhase = breathT = 0;
@@ -285,10 +291,17 @@ void Game::placePlayerAtSpawn(const Vec2& preferred) {
     player.pitch = 0;
 }
 
-// Pause menu RESTART (no key): throw away the level and build a fresh random one.
+// Pause menu NEW MAP: throw away the level and build a fresh one of the chosen layout (random stays random).
 void Game::regenerateMap() {
     loadLevel(options.layout);
     shootMsg("NEW MAP: " + mapName);
+}
+
+// Pause menu RESTART MAP, debrief RETRY: the same draws build the same map, sky and garrison again (#76).
+void Game::restartMap() {
+    rand = levelRand_;
+    loadLevel(levelLayoutArg_);
+    shootMsg("RESTART: " + mapName);
 }
 
 // ============================================================
@@ -884,10 +897,10 @@ void Game::changeEnvironment(const env::Setting& s) {
 
 void Game::applyEnvironment() {
     envResolved = envChoice;
-    if (envResolved.time < 0) {
+    if (envResolved.time < 0 || envResolved.time >= env::TIME_COUNT) {
         envResolved.time = rand.nextInt(env::TIME_COUNT);
     }
-    if (envResolved.weather < 0) {
+    if (envResolved.weather < 0 || envResolved.weather >= env::WEATHER_COUNT) {
         double r = rand.nextDouble();
         envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
     }
