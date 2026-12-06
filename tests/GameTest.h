@@ -1207,6 +1207,10 @@ struct GameTest {
     std::vector<Enemy>& enemies() { return game.enemies; }
     std::vector<Door>& doors() { return game.doors; }
     std::vector<IRect>& walls() { return game.walls; }
+    bool isSlope(size_t i) const { return game.isSlope(i); }
+    bool hillBase(size_t i) const { return game.hillBase(i); }
+    std::vector<float> hillField(size_t i, int n) const { return game.hillField(i, n); }
+    double slopeHeightAt(double x, double y) const { return game.slopeHeightAt(x, y); }
     double meter() { return game.meterDb; }
     double verticalBob() const { return game.bobY; }
     double planarSpeed() { return std::hypot(game.velX, game.velY); }

@@ -980,6 +980,11 @@ private:
     }
     bool isSlope(size_t wall) const { return wallMat[wall] == WallMat::Rock && (wallTint[wall] & kTintSlope); }
     double slopeHeightAt(double x, double y) const;   // the hill ground under a point (wall heights; 0 off a hill)
+    // A hill is drawn as one smooth mound over its base ring (#188); its stepped rings stay for collision and standing.
+    bool hillBase(size_t wall) const;   // a slope ring no other slope ring contains: the hill's foot
+    // The mound's heights (wall heights) at (n + 1) x (n + 1) points over the base ring: the rings' steps blurred
+    // into a slope, 0 along the foot.
+    std::vector<float> hillField(size_t baseWall, int n) const;
     std::vector<Vec2> hilltops() const;               // the middle of each hill's top ring (a place to watch from)
     double standZ(const Enemy& e) const { return slopeHeightAt(e.x, e.y); }   // how high a soldier stands (on a hill)
     // Where you stand after taking stair s off this floor... and the free spot nearest p (for arrivals).

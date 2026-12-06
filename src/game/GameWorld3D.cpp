@@ -1380,6 +1380,18 @@ struct Game::WallMeshBuilder {
 
     void appendRock() const {
         using namespace w3d;
+        if (game.isSlope(i)) {
+            // A hill (#188): one smooth mound over its foot, from the foot ring; the inner rings draw nothing.
+            if (game.hillBase(i)) {
+                const int n = bal::HILL_GRID;
+                std::vector<float> z = game.hillField(i, n);
+                for (float& h : z) {
+                    h *= kH;
+                }
+                m.heightfield(x0, y0, x1, y1, n, n, z.data(), 0x8c7a5e, kRockSoil);
+            }
+            return;
+        }
         if (hgt >= 1.4f && top > 130 && std::max(x1 - x0, y1 - y0) > 250) {
             // The map's solid outer wall stays authoritative for collision. Its
             // visible cliff face uses a photographed, irregular rock mesh.

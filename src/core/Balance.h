@@ -88,6 +88,8 @@ inline constexpr double COVER_EXPOSED_PENALTY = 120; // ...and off for a spot wi
 // The gun at a sprint (#132): canted this many radians and carried low. (Pitching it foreshortens the model badly,
 // since it turns about a point far from the grip: checked in --sprint captures.)
 inline constexpr double SPRINT_GUN_ROLL = 0.35;
+inline constexpr int HILL_GRID = 20;           // a hill's smooth mound: this many cells a side (#188)
+inline constexpr int HILL_SMOOTH_PASSES = 4;   // ...its ring terraces blurred this many times
 // The held gun's weight (#164): it trails a turn by GUN_SWAY_LAG of the look change (capped at GUN_SWAY_MAX rad) and
 // springs back (GUN_SWAY_SPRING 1/s^2, damping ratio GUN_SWAY_DAMP), tilts up to GUN_STRAFE_ROLL rad stepping
 // sideways, and drifts a little at rest (GUN_IDLE_X / _Y in view units).

@@ -51,6 +51,9 @@ struct MeshData {
               bool flatTop = false);
     // Upright cylinder (n sides) with a top cap.
     void cylinder(float cx, float cy, float z0, float z1, float r, int n, uint32_t rgb, Mat m, float glow = 0);
+    // A smooth ground surface over x0..x1, y0..y1: (nx + 1) x (ny + 1) heights z (row by row from y0), shaded with
+    // per-corner normals from the slope (a hill, #188).
+    void heightfield(float x0, float y0, float x1, float y1, int nx, int ny, const float* z, uint32_t rgb, Mat m);
     // Ellipsoid (smooth normals), radii rx, ry, rz, `seg` slices round and `rings` from pole to pole.
     void ellipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int seg, int rings, uint32_t rgb, Mat m,
                    float glow = 0);
