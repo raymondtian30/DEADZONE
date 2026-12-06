@@ -168,6 +168,26 @@ void MeshData::veilDisc(float cx, float cy, float z, float r, int n, uint32_t rg
     }
 }
 
+void MeshData::veilSpeck(const float* c, const float* right, const float* up, float r, uint32_t rgb, uint8_t alpha) {
+    if (r <= 0 || alpha == 0) {
+        return;
+    }
+    const float n[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2],
+                        right[0] * up[1] - right[1] * up[0]};
+    constexpr int kSides = 6;
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    v.push_back(makeVert(c[0], c[1], c[2], n, rgb, alpha, kPlastic, 0));
+    for (int k = 0; k < kSides; k++) {
+        const float a = 6.2831853f * static_cast<float>(k) / kSides;
+        const float cs = std::cos(a) * r, sn = std::sin(a) * r;
+        v.push_back(makeVert(c[0] + right[0] * cs + up[0] * sn, c[1] + right[1] * cs + up[1] * sn,
+                             c[2] + right[2] * cs + up[2] * sn, n, rgb, 0, kPlastic, 0));
+    }
+    for (int k = 0; k < kSides; k++) {
+        idx.insert(idx.end(), {base, base + 1 + static_cast<uint32_t>(k), base + 1 + static_cast<uint32_t>((k + 1) % kSides)});
+    }
+}
+
 void MeshData::box(float x0, float y0, float z0, float x1, float y1, float z1, uint32_t rgb, Mat m, float glow,
                    bool skipBottom) {
     if (x1 <= x0 || y1 <= y0 || z1 <= z0) {

@@ -20,6 +20,7 @@
 #include "core/Weapons.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
+#include "gfx/Raster3D.h"
 
 namespace gunmodel {
 
@@ -2906,6 +2907,39 @@ double grenadeRadius(int kind) {
         radius[kind] = r;
     });
     return radius[kind];
+}
+
+bool rasterGrenade(int kind, double cx, double cy, double r, double roll, double lit, int screenW, int screenH,
+                   const GrenadeInWorld* world, m3::RasterOut& out) {
+    const m3::Model* gm = grenadeModel(kind);
+    if (gm == nullptr) {
+        return false;
+    }
+    // The model, turned by the roll and tipped toward the viewer, filling the sprite's size.
+    m3::Camera cam;
+    cam.cx = cx;
+    cam.cy = cy;
+    const double depth = cam.f * grenadeRadius(kind) / std::max(1.0, r * 1.25);
+    m3::Xform xf;
+    xf.r = m3::Mat3::rotZ(roll) * m3::Mat3::rotX(-0.35) * m3::Mat3::rotY(0.6);
+    xf.t = {0, 0, depth};
+    m3::Light light;
+    light.perPixel = r > 12;
+    light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
+    // In the world its picture's depths scale to the grenade's own camera depth, so scenery nearer than any part of
+    // it (a crate edge, a door frame) hides that part.
+    const float* scene = world != nullptr && world->depth > 0 ? world->sceneDepth : nullptr;
+    const double scale = scene != nullptr ? world->depth / depth : 1.0;
+    if (!m3::rasterize(*gm, xf, cam, light, screenW, screenH, scene, scale, out)) {
+        return false;
+    }
+    if (world != nullptr && world->haze > 0) {
+        m3::fogPixels(out.rgba, world->haze, world->fog.r, world->fog.g, world->fog.b);
+    }
+    for (uint32_t px : out.rgba) {
+        if ((px >> 24) != 0) return true;
+    }
+    return false;   // all of it behind scenery
 }
 
 m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
