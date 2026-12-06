@@ -273,6 +273,14 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case Screen::Playing:
+                    if (!scripted && platform::pausesForFocus(screen, IsWindowFocused(), IsWindowMinimized())) {
+                        // Alt-tab or minimise: let go of everything held (a cooked grenade is thrown, as on release)
+                        // and pause (#83). enterPlay drops the first mouse delta on RESUME.
+                        game.releaseTrigger();
+                        game.setInput(InputState());
+                        enterMenu(Screen::Paused);
+                        break;
+                    }
                     if (!scripted && IsKeyPressed(KEY_ESCAPE)) {
                         enterMenu(Screen::Paused);
                         break;
@@ -325,7 +333,11 @@ int main(int argc, char** argv) {
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.saveProfile();
                         const int n = MapGenerator::kLayoutCount;
-                        game.replayLayout(a == MenuAction::Restart ? game.playedLayout() : (game.playedLayout() + 1) % n);
+                        if (a == MenuAction::Restart) {
+                            game.restartMap();   // RETRY: the same map again (#76)
+                        } else {
+                            game.replayLayout((game.playedLayout() + 1) % n);
+                        }
                         enterPlay();
                     }
                     break;
@@ -346,9 +358,13 @@ int main(int argc, char** argv) {
                     MenuAction a = scripted ? MenuAction::None : pauseMenu.update();
                     if (a == MenuAction::Resume) {
                         enterPlay();
-                    } else if (a == MenuAction::Restart) {
+                    } else if (a == MenuAction::Restart || a == MenuAction::NewMap) {
                         game.saveProfile();
-                        game.regenerateMap();
+                        if (a == MenuAction::Restart) {
+                            game.restartMap();
+                        } else {
+                            game.regenerateMap();
+                        }
                         enterPlay();
                     } else if (a == MenuAction::Loadout) {
                         mainMenu.openTab(1);
@@ -424,7 +440,7 @@ int main(int argc, char** argv) {
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
                 } else if (screen == Screen::Inventory) {
-                    inventoryScreen.draw(canvas, bag);
+                    inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {
                     debriefMenu.draw(canvas, game);
                 }

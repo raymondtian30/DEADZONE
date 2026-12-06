@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -117,6 +118,22 @@ struct Stage {
     IRect area;
     std::string title;      // "CLEAR THE WAREHOUSES"
     int gate = -1;          // index of the door that opens when this stage is cleared (-1: none)
+    IRect garrisonArea(const IRect& compound) const {
+        IRect a = area;
+        if (compound.width > 0) {
+            // The first section reaches out over the field to the start; its garrison stays inside the wall.
+            const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
+            const int x1 = std::min(a.x + a.width, compound.x + compound.width), y1 = std::min(a.y + a.height, compound.y + compound.height);
+            if (x1 > x0 && y1 > y0) {
+                a = {x0, y0, x1 - x0, y1 - y0};
+            }
+        }
+        return a;
+    }
+    static int baseGarrison(const IRect& a) {
+        return std::clamp(static_cast<int>(double(a.width) * a.height / 1300000.0), 4, 7);
+    }
+
 };
 
 // Room dressing that never blocks anything: a body, a path, a shot, a throw or a line of sight passes through it.
@@ -164,4 +181,5 @@ struct MapLayout {
     std::vector<IRect> buildings;    // ground floor only: the footprint of every building shell
     std::vector<uint8_t> buildingLook;   // ...and its outside look (1..7, a colour of its wall material; see kTintLook)
     std::vector<uint8_t> buildingKind;   // ...and what it is used as (BuildingKind)
+    std::vector<uint8_t> buildingWing;   // ...and 1 when it is a wing of the building before it (an L, T or U shape)
 };
