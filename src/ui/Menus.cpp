@@ -1,4 +1,5 @@
 #include "ui/Menus.h"
+#include "core/GameVersion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,6 +8,7 @@
 #include "core/Attachments.h"
 #include "core/Config.h"
 #include "core/Pack.h"
+#include "core/SmithStats.h"
 #include "core/TextFit.h"
 #include "core/Random.h"
 #include "game/Game.h"
@@ -131,16 +133,49 @@ std::string money(int v) {
     return "$" + s;
 }
 
-void statBar(Canvas& g, double x, double y, double w, const std::string& label, double v, RGBA col) {
+}  // namespace
+
+StatCompare compareStat(double v, double ref) {
+    auto c = [](double x) { return std::max(0.0, std::min(1.0, x)); };
+    const double h = c(v);
+    const int points = static_cast<int>(std::lround(h * 100));
+    if (ref < 0) {
+        return {h, 0, 0, points, 0};
+    }
+    const double e = c(ref);
+    const int delta = points - static_cast<int>(std::lround(e * 100));
+    return {e, h > e ? h - e : 0, h < e ? e - h : 0, points, delta};
+}
+
+namespace {
+
+// A stat bar with its value (0 to 100) at the end. With `ref` (the equipped gun's value, #88) the bar is the equipped
+// value and the hovered gun's difference shows on top: green where it is better, red where it is worse, and +N / -N.
+void statBar(Canvas& g, double x, double y, double w, const std::string& label, double v, RGBA col, double ref = -1) {
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 170));
     g.drawString(label, x, y + 11);
     const double bx = x + 96;
-    const double bw = w - 96;
+    const double bw = w - 96 - 52;   // room for the number (and the difference)
     g.setColor(RGBA(255, 255, 255, 34));
     g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
+    const StatCompare c = compareStat(v, ref);
     g.setColor(col);
-    g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::max(0.0, std::min(1.0, v))), 10, 5, 5);
+    g.fillRoundRect(bx, y + 2, std::max(8.0, bw * c.base), 10, 5, 5);
+    if (c.gain > 0) {
+        g.setColor(RGBA(110, 230, 120));
+        g.fillRect(bx + bw * c.base, y + 2, bw * c.gain, 10);
+    } else if (c.loss > 0) {
+        g.setColor(RGBA(235, 80, 70));
+        g.fillRect(bx + bw * (c.base - c.loss), y + 2, bw * c.loss, 10);
+    }
+    g.setFont(12, true);
+    g.setColor(pal::White);
+    g.drawString(std::to_string(c.points), bx + bw + 8, y + 11);
+    if (c.delta != 0) {
+        g.setColor(c.delta > 0 ? RGBA(110, 230, 120) : RGBA(235, 80, 70));
+        g.drawString((c.delta > 0 ? "+" : "") + std::to_string(c.delta), bx + bw + 30, y + 11);
+    }
 }
 
 // A shop row's state on its right edge `rx`: equipped, owned (click to equip), or its price (red when unaffordable).
@@ -914,14 +949,8 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
         return MenuAction::None;
     }
     // Room on this rail first, then the money.
-    attach::Fit next = fitNow;
-    if (next[d.slot] != id) {
-        next.skin[d.slot] = 0;   // a new part comes as made
-    }
-    next[d.slot] = id;
-    const bool room = !attach::Fit::laneSlot(d.slot) || d.slot == attach::OPTIC
-            || (attach::Fit::railSlot(d.slot) ? next.place(smithWeapon_, d.slot, kSpotSide[spot])
-                                              : next.placeAnywhere(smithWeapon_, d.slot));
+    bool room = true;
+    const attach::Fit next = smith::withPart(smithWeapon_, fitNow, d.slot, id, kSpotSide[spot], &room);
     if (!room) {
         notice_ = "NO ROOM ON THAT RAIL";
         noticeT_ = 1.8;
@@ -1189,7 +1218,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
 void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
     const attach::Fit& fit = profile.fit[smithWeapon_];
     const WeaponDef& base = def(smithWeapon_);
-    const WeaponDef eff = attach::effective(smithWeapon_, fit);
 
     // The guns.
     panel(g, kSmithListX - 8, 160, kSmithListW + 16, 530, 16, 170);
@@ -1341,61 +1369,73 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
 
-    // What the fitted parts change.
+    // The part under the pointer in a rail menu, fitted (or taken off) in a copy of the fit: what buying or fitting it
+    // would do, shown on the bars and beside the menu before anything is paid.
+    bool previewing = false, previewRoom = true;
+    attach::Fit previewFit = fit;
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
+        const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
+        if (static_cast<size_t>(hoverRailEntry_) < entries.size() && entries[static_cast<size_t>(hoverRailEntry_)].skin < 0) {
+            const RailEntry& e = entries[static_cast<size_t>(hoverRailEntry_)];
+            const int side = railMenu_ < kSpotCount ? kSpotSide[railMenu_] : -1;
+            previewFit = smith::withPart(smithWeapon_, fit, e.slot, e.id, side, &previewRoom);
+            previewing = previewRoom;
+        }
+    }
+    const WeaponDef nowGun = smith::handled(smithWeapon_, fit);
+    const WeaponDef nextGun = smith::handled(smithWeapon_, previewFit);
+
+    // The gun's bars, with the hovered part's gain in green and its loss in red.
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("EFFECT OF THE PARTS", kSmithStageX + 24, 520);
-    struct Line {
-        std::string label, value;
-        int good;   // +1 better, -1 worse, 0 unchanged
-    };
-    std::vector<Line> lines;
-    auto pct = [](double ratio) {
-        const int v = static_cast<int>(std::lround((ratio - 1.0) * 100));
-        return (v > 0 ? "+" : "") + std::to_string(v) + "%";
-    };
-    auto add = [&](const char* label, double now, double was, bool lowerIsBetter) {
-        if (std::fabs(now / was - 1.0) < 0.005) {
-            return;
+    g.drawString(previewing ? "THE GUN (PREVIEW)" : "THE GUN", kSmithStageX + 24, 520);
+    {
+        const smith::Bars cur = smith::bars(smithWeapon_, nowGun);
+        const smith::Bars nxt = smith::bars(smithWeapon_, nextGun);
+        const RGBA cols[smith::BAR_COUNT] = {RGBA(255, 96, 70), RGBA(120, 220, 120), RGBA(90, 190, 255),
+                                             RGBA(255, 190, 60), RGBA(230, 230, 230), RGBA(190, 140, 255)};
+        const double bx = kSmithStageX + 24 + 96, bw = 204;
+        for (int k = 0; k < smith::BAR_COUNT; k++) {
+            const double y = 530 + 18.0 * k;
+            const double c = std::max(0.0, std::min(1.0, cur.v[k]));
+            const double n = previewing ? std::max(0.0, std::min(1.0, nxt.v[k])) : c;
+            g.setFont(12, false);
+            g.setColor(RGBA(255, 255, 255, 170));
+            g.drawString(smith::barName(k), kSmithStageX + 24, y + 11);
+            g.setColor(RGBA(255, 255, 255, 34));
+            g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
+            g.setColor(cols[k]);
+            g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::min(c, n)), 10, 5, 5);
+            if (std::fabs(n - c) > 1e-3) {
+                g.setColor(n > c ? RGBA(120, 230, 140) : RGBA(255, 110, 90));
+                g.fillRect(bx + bw * std::min(c, n), y + 2, std::max(2.0, bw * std::fabs(n - c)), 10);
+            }
         }
-        const bool up = now > was;
-        lines.push_back({label, pct(now / was), up != lowerIsBetter ? 1 : -1});
-    };
-    add("RECOIL", eff.recoil, base.recoil, true);
-    add("ACCURACY", eff.spread, base.spread, true);
-    add("HIP ACCURACY", eff.hipSpread, 1.0, true);
-    add("ZOOM", base.adsFov / eff.adsFov, 1.0, false);
-    add("SIGHTS UP", eff.adsSpeed, 1.0, false);
-    add("RELOAD TIME", eff.reloadTime, base.reloadTime, true);
-    add("WALKING SPEED", eff.moveSpeed, base.moveSpeed, false);
-    if (eff.magSize != base.magSize) {
-        lines.push_back({"MAGAZINE", std::to_string(base.magSize) + " -> " + std::to_string(eff.magSize), 1});
     }
-    if (eff.noiseDb != base.noiseDb) {
-        lines.push_back({"REPORT", "+" + std::to_string(static_cast<int>(eff.noiseDb - base.noiseDb)) + " dB", -1});
-    }
-    if (eff.firingVis < 1.0) {
-        lines.push_back({"MUZZLE FLASH", "HIDDEN", 1});
-    }
+
+    // What the fitted parts change from the stock gun: two columns, every line shown.
+    const double listX = kSmithStageX + 350;
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("EFFECT OF THE PARTS", listX, 520);
+    const std::vector<smith::Change> lines = smith::changes(smith::handled(smithWeapon_, attach::Fit{}), nowGun);
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Nothing fitted. Click a gold dot on the gun to fit a part.", kSmithStageX + 24, 546);
+        g.drawString("Nothing fitted. Click a gold dot on the gun", listX, 546);
+        g.drawString("to fit a part.", listX, 564);
     }
-    for (size_t i = 0; i < lines.size() && i < 9; i++) {
-        const double x = kSmithStageX + 24 + (i % 3) * 270;
-        const double y = 546 + (i / 3) * 26;
+    const size_t rows = (lines.size() + 1) / 2;
+    const double rowH = rows > 6 ? 108.0 / rows : 18.0;   // (at most twelve lines today; a longer list packs tighter)
+    for (size_t i = 0; i < lines.size(); i++) {
+        const double x = listX + (i / std::max<size_t>(rows, 1)) * 236;
+        const double y = 546 + (i % std::max<size_t>(rows, 1)) * rowH;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 170));
         g.drawString(lines[i].label, x, y);
         g.setFont(13, true);
         g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
-        rightAligned(g, lines[i].value, x + 240, y);
-    }
-    if (lines.size() > 9) {
-        g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, 110));
-        g.drawString("...", kSmithStageX + 24, 640);
+        rightAligned(g, lines[i].value, x + 220, y);
     }
 
     if (railMenu_ >= 0) {
@@ -1457,6 +1497,34 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                     rightAligned(g, money(attach::def(e.id).price), railMenuX_ + kRailMenuW - 12, y + 17);
                 }
             }
+        }
+    }
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0 && (previewing || !previewRoom)) {
+        // Beside the menu, what the hovered part would change: the pros in green, the cons in red.
+        const RailEntry e = railEntries(smithWeapon_, railMenu_, fit)[static_cast<size_t>(hoverRailEntry_)];
+        const std::vector<smith::Change> delta = smith::changes(nowGun, nextGun);
+        constexpr double kW = 210;
+        const double h = 30 + 16.0 * std::max<size_t>(delta.size(), 1);
+        const double px = railMenuX_ + kRailMenuW + 6 + kW <= WIDTH - 10 ? railMenuX_ + kRailMenuW + 6 : railMenuX_ - kW - 6;
+        const double py = std::max(60.0, std::min(railMenuY_ + 24 + hoverRailEntry_ * kRailRowH - 4, 790.0 - h));
+        panel(g, px, py, kW, h, 10, 245);
+        g.setFont(11, true);
+        g.setColor(kGold);
+        g.drawString(e.id == attach::NONE ? "IF TAKEN OFF" : "IF FITTED", px + 12, py + 18);
+        if (!previewRoom) {
+            g.setColor(RGBA(255, 110, 90));
+            g.drawString("NO ROOM ON THAT RAIL", px + 12, py + 36);
+        } else if (delta.empty()) {
+            g.setFont(11, false);
+            g.setColor(RGBA(255, 255, 255, 150));
+            g.drawString("NO CHANGE TO THE NUMBERS", px + 12, py + 36);
+        }
+        for (size_t i = 0; previewRoom && i < delta.size(); i++) {
+            const double y = py + 36 + 16.0 * i;
+            g.setFont(11, true);
+            g.setColor(delta[i].good > 0 ? RGBA(120, 230, 140) : RGBA(255, 130, 100));
+            g.drawString(std::string(delta[i].good > 0 ? "+ " : "- ") + delta[i].label, px + 12, y);
+            rightAligned(g, delta[i].value, px + kW - 12, y);
         }
     }
     if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
@@ -1611,6 +1679,45 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
 // DRAWING
 // ============================================================
 
+void MainMenu::previewMap(int layout, const env::Setting& sky) {
+    selected_ = layout >= 0 && layout < static_cast<int>(cards_.size()) - 1 ? layout + 1 : 0;
+    mapScroll_ = listscroll::ensureVisible(mapScroll_, selected_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    timeSel_ = sky.time >= 0 && sky.time < env::TIME_COUNT ? sky.time : env::TIME_COUNT;
+    weatherSel_ = sky.weather >= 0 && sky.weather < env::WEATHER_COUNT ? sky.weather : env::WEATHER_COUNT;
+}
+
+std::vector<std::string> MainMenu::briefingLines() const {
+    const MapLayout& map = cards_[selected_].preview;
+    std::vector<std::string> lines;
+    if (selected_ == 0) {
+        lines.emplace_back("RANDOM DEPLOYMENT");
+        lines.emplace_back("Map and mission type will be revealed on arrival.");
+    } else if (map.stages.empty()) {
+        lines.emplace_back("FREE ROAM");
+        lines.emplace_back("Explore the area at your own pace.");
+        const double area = map.compound.width > 0 ? double(map.compound.width) * map.compound.height : double(map.width) * map.height;
+        const int base = std::max(bal::ENEMY_COUNT, int(std::lround(bal::ENEMY_COUNT * area / (double(MAP_W) * MAP_H))));
+        lines.push_back("Main garrison estimate: " + std::to_string(int(std::lround(base * difficulty::scales(difficultySel_).garrison))));
+    } else {
+        int estimate = 0;
+        for (const Stage& stage : map.stages) {
+            const int base = Stage::baseGarrison(stage.garrisonArea(map.compound));
+            estimate += int(std::lround(base * difficulty::scales(difficultySel_).garrison));
+        }
+        lines.push_back("OPERATION  /  " + std::to_string(map.stages.size()) +
+                        " SECTIONS  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
+        for (size_t i = 0; i < map.stages.size(); ++i)
+            lines.push_back(std::to_string(i + 1) + ". " + map.stages[i].title);
+        lines.emplace_back("Extract at the marked point after the last section.");
+    }
+    if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");
+    else if (weatherSel_ == env::RAIN || weatherSel_ == env::STORM) lines.emplace_back("Rain masks movement noise.");
+    else if (timeSel_ == env::DUSK) lines.emplace_back("Fading daylight shortens sight lines.");
+    else if (timeSel_ == env::TIME_COUNT || weatherSel_ == env::WEATHER_COUNT) lines.emplace_back("Conditions will be confirmed on arrival.");
+    else lines.emplace_back("Clear conditions. Expect longer sight lines.");
+    return lines;
+}
+
 void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
@@ -1676,6 +1783,11 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
         g.fillOval(ox + c.preview.spawn.x * sx - 3, oy + c.preview.spawn.y * sy - 3, 6, 6);
     }
 
+    if (i > 0) {
+        g.setFont(11, true);
+        g.setColor(kGold);
+        centered(g, c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
+    }
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
     const std::vector<std::string> lines = textfit::wrap(c.blurb, kCardW - 24, 3, [&](const std::string& s) { return g.stringWidth(s); });
@@ -1721,7 +1833,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     }
 }
 
-void MainMenu::drawMapTab(Canvas& g, double time, const Profile& profile, int level) const {
+void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("CHOOSE A MAP", 60, 150);
@@ -1784,21 +1896,31 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Profile& profile, int le
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const char* const brief[5] = {
-        "Every step, reload and shot makes noise (watch the dB meter).",
-        "Walls and doors muffle it; enemies investigate what they hear.",
-        "Seen = engaged: they radio squad mates, flank and set ambushes.",
-        "Night and fog shorten enemy sight; rain and thunder hide your noise.",
-        "Harder missions have larger garrisons and pay more per objective.",
-    };
-    for (int k = 0; k < 5; k++) {
-        g.drawString(brief[k], bx + 20, by + 47 + k * 19);
+    const auto brief = briefingLines();
+    for (size_t k = 0; k < brief.size(); ++k) {
+        g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
-    const char* const keys[10][2] = {
-        {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
-        {"1 / 2", "Gun / holster"}, {"3 / 4", "Utility (hold, release)"}, {"5", "Medkit (click)"},
-        {"F", "Open door / pick up"},    {"G", "Backpack"},                {"J / Y / N", "Laser / light / NVG"},
-        {"ESC", "Pause"},
+    // The player's own keys (Settings > KEYBINDS), not fixed text (#63).
+    using namespace settings;
+    const int* bound = game.settings().keys;
+    auto ks = [&](std::initializer_list<settings::Action> acts) {
+        std::string s;
+        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + keyShort(bound[a]);
+        return s;
+    };
+    std::string move;
+    for (settings::Action a : {ACT_FORWARD, ACT_LEFT, ACT_BACK, ACT_RIGHT}) {
+        move += keyShort(bound[a]);
+    }
+    if (move.size() != 4) {
+        move = "MOVE KEYS";   // not four single letters: the names would not fit
+    }
+    const std::string keys[10][2] = {
+        {move + " / MOUSE", "Move / look"}, {ks({ACT_SPRINT, ACT_CROUCH}), "Sprint / crouch"},
+        {ks({ACT_FIRE, ACT_AIM}), "Fire / aim"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "Primary / secondary"},
+        {ks({ACT_MELEE, ACT_UTIL1}), "Melee / utility"}, {ks({ACT_MEDKIT}), "Medkit (click)"},
+        {ks({ACT_INTERACT}), "Open door / pick up"}, {ks({ACT_INVENTORY}), "Backpack"},
+        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "Laser / light / NVG"}, {"ESC", "Pause"},
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
@@ -1904,11 +2026,16 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     }
     const double bx = kColC + 28;
     const double bw = kColCW - 56;
-    statBar(g, bx, 418, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70));
-    statBar(g, bx, 436, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60));
-    statBar(g, bx, 454, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120));
-    statBar(g, bx, 472, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255));
-    statBar(g, bx, 490, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255));
+    // Hovering another gun compares it with the one equipped in its slot (#88).
+    const int equipped = wd.primary ? kit_.primary : kit_.secondary;
+    const bool compare = focus != equipped;
+    const WeaponDef& eq = def(equipped);
+    auto ref = [&](double v) { return compare ? v : -1.0; };
+    statBar(g, bx, 418, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70), ref(eq.sDamage));
+    statBar(g, bx, 436, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60), ref(eq.sRate));
+    statBar(g, bx, 454, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120), ref(eq.sAccuracy));
+    statBar(g, bx, 472, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255), ref(eq.sControl));
+    statBar(g, bx, 490, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255), ref(eq.sQuiet));
     // Backpack and what goes in it.
     auto chip = [&](double x, double y, double w, const std::string& text, bool sel, bool hot) {
         g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hot ? 60 : 28));
@@ -1934,7 +2061,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
             centered(g, "RANK " + std::to_string(prog::requiredRank(prog::BACKPACK, i)), kColC + 130 + i * kPackChipStep + kPackChipW / 2.0, kPackY + 15);
         }
     }
-    label("MEDKITS (K)", kMedkitY);
+    label(("MEDKITS (" + keyName(game.settings().keys[settings::ACT_MEDKIT]) + ")").c_str(), kMedkitY);
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         chip(kColC + 130 + i * 56, kMedkitY, 50, std::to_string(i), kit_.medkits == i, hoverMedkit_ == i);
     }
@@ -2030,7 +2157,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     // ---- melee ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("MELEE  (KEY 3 IN MISSION)", kColR, kMeleeY - 10);
+    g.drawString("MELEE  (KEY " + keyName(game.settings().keys[settings::ACT_MELEE]) + " IN MISSION)", kColR, kMeleeY - 10);
     for (int i = 0; i < MELEE_COUNT; i++) {
         const double x = kColR + (i % 2) * (kMeleeW + 8);
         const double y = kMeleeY + (i / 2) * kMeleeStep;
@@ -2227,7 +2354,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
 
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("NIGHT VISION  (B IN MISSION)", kCharX, 544);
+    g.drawString("NIGHT VISION  (" + keyName(game.settings().keys[settings::ACT_NVG]) + " IN MISSION)", kCharX, 544);
     for (int i = 0; i < cosmetics::kNvgCount; i++) {
         const cosmetics::NvgDef& n = cosmetics::nvg(i);
         const double y = kNvgY + i * kNvgStep;
@@ -2268,9 +2395,9 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
 
     g.setFont(40, true);
     g.setColor(RGBA(0, 0, 0, 120));
-    g.drawString("FPS GAME", 52, 66);
+    g.drawString(gameinfo::kName, 52, 66);
     g.setColor(pal::White);
-    g.drawString("FPS GAME", 50, 63);
+    g.drawString(gameinfo::kName, 50, 63);
     g.setFont(13, true);
     g.setColor(kGold);
     g.drawString("STEALTH   /   SOUND   /   TACTICS", 52, 82);
@@ -2311,7 +2438,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time, profile, game.difficultyLevel()); break;
+        case 0: drawMapTab(g, time, game, profile, game.difficultyLevel()); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
@@ -2321,9 +2448,19 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     button(g, mainButtonX(1), kButtonY, "SETTINGS", false, hoverButton_ == 1);
     button(g, mainButtonX(2), kButtonY, "QUIT", false, hoverButton_ == 2);
 
+    if (game.settings().keysChanged) {
+        // An update's new default key was already one of the player's own: that action is now unbound (#79).
+        g.setFont(12, true);
+        g.setColor(RGBA(255, 196, 90));
+        centered(g, "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS", WIDTH / 2.0, HEIGHT - 12);
+    } else {
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    }
     g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    g.setColor(RGBA(255, 255, 255, 80));
+    rightAligned(g, std::string("v") + gameinfo::kVersion, WIDTH - 14, HEIGHT - 12);   // (#72)
     quitPrompt_.draw(g);
 }
 
@@ -2408,8 +2545,8 @@ void ConfirmPrompt::draw(Canvas& g) const {
 
 namespace {
 
-constexpr int kPauseCount = 6;
-const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
+constexpr int kPauseCount = 7;
+const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
 constexpr int kPauseItemY = 270;
 constexpr int kPauseStep = 56;
 
@@ -2439,7 +2576,7 @@ MenuAction PauseMenu::update() {
 }
 
 MenuAction PauseMenu::step(const MenuInput& in) {
-    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
+    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::NewMap, MenuAction::Loadout,
                                                      MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
     if (prompt_.isOpen()) {
         if (prompt_.step(in) == ConfirmPrompt::Answer::Confirmed) {
@@ -2468,7 +2605,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
         const MenuAction chosen = kActions[hover_];
         switch (chosen) {
             case MenuAction::Restart:
-                prompt_.open("RESTART THE MAP?", "Progress in this mission will be lost.");
+                prompt_.open("RESTART THE MAP?", "The same map from the start. Progress will be lost.");
+                break;
+            case MenuAction::NewMap:
+                prompt_.open("START A NEW MAP?", "A fresh map. Progress in this mission will be lost.");
                 break;
             case MenuAction::Loadout:
                 prompt_.open("LEAVE THE MISSION?", "Changing loadout starts a new map. Progress will be lost.");
@@ -2525,13 +2665,18 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
+    {"VERTICAL SENSITIVITY", RowKind::Slider, 0, 0},
     {"INVERT Y AXIS", RowKind::Choice, 2, 0},
     {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
+    {"CROUCH", RowKind::Choice, settings::MODE_COUNT, 0},
+    {"SPRINT", RowKind::Choice, settings::MODE_COUNT, 0},
+    {"LEAN", RowKind::Choice, settings::MODE_COUNT, 0},
+    {"AIM DOWN SIGHTS", RowKind::Choice, settings::MODE_COUNT, 0},
     {"MASTER VOLUME", RowKind::Slider, 0, 1},
     {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
@@ -2541,6 +2686,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"HIT FLINCH", RowKind::Slider, 0, 2},
     {"CAMERA SHAKE", RowKind::Slider, 0, 2},
     {"HEAD AND GUN BOB", RowKind::Slider, 0, 2},
+    {"FIELD OF VIEW", RowKind::Slider, 0, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
@@ -2550,50 +2696,63 @@ const SettingsRow kRows[R_COUNT] = {
 constexpr double kPanelW = 760;
 constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
 constexpr double kPanelY = 56;
-constexpr double kSetRowH = 27;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
+// Rows close up to fit when more are added: the last row and the flashbang note under it stay above the buttons.
+constexpr double kSetRowStep = std::min(28.0, (kSettingsButtonY - 167) / (R_COUNT + 2.0));
+constexpr double kSetRowH = kSetRowStep - 1;
 
 double rowY(int i) {
-    return 140 + i * 28 + kRows[i].section * 28;
+    return 140 + (i + kRows[i].section) * kSetRowStep;
 }
 
 double sliderMin(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_FLASH_STRENGTH ? Settings::kFlashMin : 0.0;
+    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_VERT ? Settings::kVertMin
+         : row == R_FLASH_STRENGTH ? Settings::kFlashMin : row == R_FOV ? Settings::kFovMin : 0.0;
 }
 double sliderMax(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMax : 1.0;
+    return row == R_SENS || row == R_AIM ? Settings::kSensMax : row == R_VERT ? Settings::kVertMax
+         : row == R_FOV ? Settings::kFovMax : 1.0;
+}
+// The sensitivities move in steps of 0.01 (fine enough to match another game); the field of view in whole degrees;
+// everything else in 0.05.
+double sliderStep(int row) {
+    return row == R_SENS || row == R_AIM || row == R_VERT ? 0.01 : row == R_FOV ? 1.0 : 0.05;
 }
 template <class S>
 auto& sliderRef(S& s, int row) {
     switch (row) {
         case R_SENS: return s.mouseSens;
         case R_AIM: return s.aimSens;
+        case R_VERT: return s.verticalSens;
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
         case R_FLINCH: return s.hitFlinch;
         case R_SHAKE: return s.cameraShake;
         case R_BOB: return s.viewBob;
+        case R_FOV: return s.fov;
         default: return s.flashStrength;
     }
 }
 double sliderNorm(const Settings& s, int row) {
     return (sliderRef(s, row) - sliderMin(row)) / (sliderMax(row) - sliderMin(row));
 }
-// Every slider snaps to steps of 0.05 (5 % for the volumes).
+// Every slider snaps to its step (sliderStep: 0.01 for the sensitivities, 5 % for the volumes).
 void setSliderNorm(Settings& s, int row, double t) {
     t = std::max(0.0, std::min(1.0, t));
     double v = sliderMin(row) + t * (sliderMax(row) - sliderMin(row));
-    sliderRef(s, row) = std::round(v / 0.05) * 0.05;
+    sliderRef(s, row) = std::round(v / sliderStep(row)) * sliderStep(row);
     s.clamp();
 }
 std::string sliderText(const Settings& s, int row) {
     char buf[16];
     double v = sliderRef(s, row);
-    if (row == R_SENS || row == R_AIM) {
+    if (row == R_SENS || row == R_AIM || row == R_VERT) {
         std::snprintf(buf, sizeof buf, "%.2fx", v);
+    } else if (row == R_FOV) {
+        std::snprintf(buf, sizeof buf, "%d DEG", static_cast<int>(std::lround(v)));
     } else {
         std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(std::lround(v * 100)));
     }
@@ -2603,6 +2762,10 @@ std::string sliderText(const Settings& s, int row) {
 int choiceValue(const Settings& s, int row) {
     switch (row) {
         case R_MOUSE_SMOOTH: return s.mouseSmoothing;
+        case R_CROUCH_MODE: return s.crouchMode;
+        case R_SPRINT_MODE: return s.sprintMode;
+        case R_LEAN_MODE: return s.leanMode;
+        case R_AIM_MODE: return s.aimMode;
         case R_INVERT: return s.invertY ? 1 : 0;
         case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
@@ -2616,6 +2779,10 @@ int choiceValue(const Settings& s, int row) {
 void setChoice(Settings& s, int row, int v) {
     switch (row) {
         case R_MOUSE_SMOOTH: s.mouseSmoothing = v != 0; break;
+        case R_CROUCH_MODE: s.crouchMode = v; break;
+        case R_SPRINT_MODE: s.sprintMode = v; break;
+        case R_LEAN_MODE: s.leanMode = v; break;
+        case R_AIM_MODE: s.aimMode = v; break;
         case R_INVERT: s.invertY = v != 0; break;
         case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
@@ -2630,6 +2797,7 @@ void setChoice(Settings& s, int row, int v) {
 const char* choiceName(int row, int i) {
     if (row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
+    if (row >= R_CROUCH_MODE && row <= R_AIM_MODE) return settings::holdModeName(i);
     if (row == R_SMOOTH) return settings::smoothingName(i);
     if (row == R_LENS) return lens::modeName(i);
     if (row == R_HUD) return settings::hudName(i);
@@ -2660,6 +2828,10 @@ constexpr double kKeyBoxW = 120;
 
 } // namespace
 
+bool SettingsMenu::rowsFit() {
+    return rowY(R_COUNT - 1) + kSetRowH + 22 <= kSettingsButtonY - 4 && kSetRowH >= 20;   // (20: room for 23 rows)
+}
+
 bool SettingsMenu::keyLayoutFits() {
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
         if (keyColX(a) + kKeyColW > kPanelX + kPanelW + 1e-9 || keyRowY(a) + kKeyRowH > kPanelY + 664 - 1e-9) {
@@ -2667,6 +2839,12 @@ bool SettingsMenu::keyLayoutFits() {
         }
     }
     return true;
+}
+
+std::string keyShort(int code) {
+    static const char* const mouse[] = {"LMB", "RMB", "MMB"};
+    const int b = code - settings::kMouseBase;
+    return b >= 0 && b < 3 ? mouse[b] : keyName(code);
 }
 
 std::string keyName(int code) {
@@ -2758,7 +2936,10 @@ MenuAction SettingsMenu::update(Settings& s) {
                     (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) ? 1 : 0);
     if (dir != 0) {
         if (kRows[focus_].kind == RowKind::Slider) {
-            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * 0.05);
+            // One step per press (0.01 on a sensitivity); with Shift ten steps (#69).
+            const bool coarse = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+            const double step = sliderStep(focus_) * (coarse ? 10 : 1) / (sliderMax(focus_) - sliderMin(focus_));
+            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * step);
         } else {
             const int n = kRows[focus_].options;
             setChoice(s, focus_, (choiceValue(s, focus_) + dir + n) % n);
@@ -2774,6 +2955,10 @@ MenuAction SettingsMenu::update(Settings& s) {
             keysPage_ = true;
             keyFocus_ = 0;
             listening_ = -1;
+            if (s.keysChanged) {
+                s.keysChanged = false;   // the update notice has been followed (#79)
+                return MenuAction::SettingsChanged;   // (so the front end keeps the cleared flag)
+            }
             return MenuAction::None;
         }
         if (hoverButton_ == 1) {
@@ -2849,7 +3034,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         }
         g.setFont(15, true);
         g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));
-        g.drawString(kRows[i].label, kPanelX + 36, y + 22);
+        g.drawString(kRows[i].label, kPanelX + 36, y + kSetRowH - 5);
 
         if (kRows[i].kind == RowKind::Slider) {
             const double t = sliderNorm(s, i);
@@ -2862,7 +3047,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
             g.fillOval(kControlX + kTrackW * t - 9, ty - 9, 18, 18);
             g.setFont(15, true);
             g.setColor(hot ? kGold : pal::White);
-            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + 22);
+            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + kSetRowH - 5);
         } else {
             const int n = kRows[i].options;
             const int cur = choiceValue(s, i);
@@ -2886,9 +3071,9 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
                     g.setColor(sel ? RGBA(20, 18, 12, 180) : RGBA(255, 255, 255, 120));
                     g.drawOval(sx, y + kSetRowH / 2.0 - 7, 14, 14);
                     g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-                    g.drawString(name, sx + 20, y + 21);
+                    g.drawString(name, sx + 20, y + kSetRowH - 6);
                 } else {
-                    centered(g, name, tx, y + 21);
+                    centered(g, name, tx, y + kSetRowH - 6);
                 }
             }
         }
@@ -3043,10 +3228,16 @@ constexpr double kDebX = WIDTH / 2.0 - kDebW / 2.0, kDebY = HEIGHT / 2.0 - kDebH
 constexpr double kDebButtonY = kDebY + kDebH - 70;
 constexpr double kDebButtonW = 200, kDebButtonGap = 24;
 const char* const kDebItems[DebriefMenu::kItems] = {"CONTINUE", "RETRY", "NEXT MAP"};
+const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"CONTINUE", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
 
-double debButtonX(int i) {
-    const double total = DebriefMenu::kItems * kDebButtonW + (DebriefMenu::kItems - 1) * kDebButtonGap;
-    return WIDTH / 2.0 - total / 2.0 + i * (kDebButtonW + kDebButtonGap);
+// Four buttons are a little narrower, to stay inside the panel.
+double debButtonW(int n) {
+    return n > DebriefMenu::kItems ? 180 : kDebButtonW;
+}
+
+double debButtonX(int i, int n = DebriefMenu::kItems) {
+    const double total = n * debButtonW(n) + (n - 1) * kDebButtonGap;
+    return WIDTH / 2.0 - total / 2.0 + i * (debButtonW(n) + kDebButtonGap);
 }
 
 std::string clock(double s) {
@@ -3061,9 +3252,20 @@ std::string withSign(int v, const char* unit) {
 }
 } // namespace
 
+MenuAction DebriefMenu::actionAt(int i) const {
+    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    static const MenuAction kActionsCp[kItems + 1] = {MenuAction::MainMenu, MenuAction::RetryCheckpoint, MenuAction::Restart,
+                                                      MenuAction::NextMap};
+    if (i < 0 || i >= items()) {
+        return MenuAction::None;
+    }
+    return checkpoint_ ? kActionsCp[i] : kActions[i];
+}
+
 int DebriefMenu::itemAt(double mx, double my) const {
-    for (int i = 0; i < kItems; i++) {
-        if (inside(mx, my, debButtonX(i), kDebButtonY, kDebButtonW, kButtonH)) {
+    const int n = items();
+    for (int i = 0; i < n; i++) {
+        if (inside(mx, my, debButtonX(i, n), kDebButtonY, debButtonW(n), kButtonH)) {
             return i;
         }
     }
@@ -3071,7 +3273,7 @@ int DebriefMenu::itemAt(double mx, double my) const {
 }
 
 MenuAction DebriefMenu::update(double dt) {
-    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    const int n = items();
     const bool fresh = t_ < kInputGrace;
     t_ += dt;
     if (fresh) {
@@ -3086,13 +3288,13 @@ MenuAction DebriefMenu::update(double dt) {
         return MenuAction::MainMenu;
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
-        hover_ = (hover_ + kItems - 1) % kItems;
+        hover_ = (hover_ + n - 1) % n;
     }
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
-        hover_ = (hover_ + 1) % kItems;
+        hover_ = (hover_ + 1) % n;
     }
     if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
-        return kActions[hover_];
+        return actionAt(hover_);
     }
     return MenuAction::None;
 }
@@ -3299,8 +3501,9 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
     }
 
     // ---- buttons ----
-    for (int i = 0; i < kItems; i++) {
-        button(g, debButtonX(i), kDebButtonY, kDebItems[i], i == hover_, i == hover_, kDebButtonW);
+    const int n = items();
+    for (int i = 0; i < n; i++) {
+        button(g, debButtonX(i, n), kDebButtonY, checkpoint_ ? kDebItemsCp[i] : kDebItems[i], i == hover_, i == hover_, debButtonW(n));
     }
 }
 
