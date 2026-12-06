@@ -84,6 +84,10 @@ ROLES = {
     "tick_hit":     (["hit marker", "metal tick", "small metal hit", "click tick", "metal plink"], ["tick", "click", "plink", "metal", "hit", "ping", "tap"], ["music", "game over", "loop", "clock"], 0.05, 1.5),
     "car_engine":   (["car engine idle", "car engine running", "car driving by", "car engine loop"], ["car", "engine", "idle", "motor", "running", "drive", "pass"], ["music", "game", "horn", "crash", "alarm", "race", "formula", "motorcycle", "truck", "toy", "start"], 1, 30),
     "bullet_whiz":  (["bullet whiz by", "bullet flyby whizz", "bullet passing close whistle", "bullet ricochet whiz"], ["bullet", "whiz", "whizz", "flyby", "fly-by", "pass", "whistle", "zip", "supersonic"], ["music", "game over", "voice", "loop", "gunshot only"], 0.1, 4),
+    # ---- staged magazine reloads (#93): single handling events, or a full reload cut at its onsets
+    "reload_magout": (["magazine release", "magazine eject", "rifle magazine out", "mag drop"], ["magazine", "mag", "release", "eject", "out", "drop", "rifle", "pistol"], ["music", "game over", "voice", "loop", "paper", "news"], 0.1, 15),
+    "reload_magin": (["magazine insert", "rifle magazine in", "magazine load click", "pistol magazine insert"], ["magazine", "mag", "insert", "in", "load", "seat", "click"], ["music", "game over", "voice", "loop", "paper", "news"], 0.1, 15),
+    "reload_bolt":  (["charging handle", "rifle bolt release", "pistol slide release", "bolt carrier release"], ["charging", "bolt", "slide", "release", "rack", "cock", "handle"], ["music", "game over", "voice", "loop", "door"], 0.1, 15),
     "alarm":        (["alarm siren", "security alarm beep", "building alarm"], ["alarm", "siren", "beep", "security", "alert"], ["music", "clock", "voice", "fire truck"], 1, 20),
 }
 

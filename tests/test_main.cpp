@@ -656,6 +656,59 @@ TEST(spread_blooms_through_a_burst_and_rounds_cluster_in_the_middle) {
 
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
 // open-bolt belt gun never goes over its belt (#138).
+TEST(magazine_reload_sounds_follow_the_reload_and_only_an_empty_one_releases_the_bolt) {
+    constexpr int kOut = 1 << static_cast<int>(ReloadEvent::MagOut), kIn = 1 << static_cast<int>(ReloadEvent::MagIn);
+    constexpr int kBolt = 1 << static_cast<int>(ReloadEvent::BoltRelease);
+    // Steps the reload in fixed frames; returns the events played and checks they come in order, each at its share.
+    auto run = [](int weapon, int startMag, int& events, double& total) {
+        GameTest t(-1, 1, false, true);   // with sound: the recorded steps play
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = weapon;
+        t.applyKit(k);
+        t.select(0);
+        t.placePlayer(1000, 1800, 0);
+        t.me().mag[0] = startMag;
+        t.me().reserve[0] = 300;
+        t.reloadKey();
+        total = t.me().reloadTotal;
+        CHECK(t.reloadStage() == 0 && t.reloadEvents() == 0);
+        const double dt = 1.0 / 60;
+        bool ordered = true;
+        int last = 0;
+        while (t.me().reloading) {
+            const double share = (t.me().reloadT + dt) / total;
+            t.stepReload(dt);
+            const int now = t.reloadEvents();
+            if (now != last) {
+                // Mag out at about 0.18, mag in just before the seat at 0.84, the bolt at about 0.9.
+                if ((now & kOut) && !(last & kOut)) ordered = ordered && share >= bal::RELOAD_MAGOUT_AT && share < 0.3;
+                if ((now & kIn) && !(last & kIn)) ordered = ordered && (last & kOut) && share < bal::RELOAD_COMMIT && share > 0.6;
+                if ((now & kBolt) && !(last & kBolt)) ordered = ordered && (last & kIn) && share >= bal::RELOAD_BOLT_AT;
+                last = now;
+            }
+        }
+        CHECK(ordered);
+        events = last;
+    };
+    int tactical = 0, empty = 0, lmg = 0;
+    double tTac = 0, tEmpty = 0, tLmg = 0;
+    run(loadout::M4, 10, tactical, tTac);
+    run(loadout::M4, 0, empty, tEmpty);
+    run(loadout::LMG, 0, lmg, tLmg);
+    CHECK(tactical == (kOut | kIn));           // a round still chambered: no bolt release
+    CHECK(empty == (kOut | kIn | kBolt));      // from empty the bolt is let go
+    CHECK(lmg == (kOut | kIn | kBolt));
+    CHECK(tLmg > tTac);                        // the steps follow the longer reload, not a fixed clip
+    // The families and the sets they borrow.
+    CHECK(reloadFamilyFor(loadout::GunStyle::Carbine) == ReloadFamily::Rifle);
+    CHECK(reloadFamilyFor(loadout::GunStyle::Lmg) == ReloadFamily::Lmg);
+    CHECK(reloadFamilyFor(loadout::GunStyle::MachinePistol) == ReloadFamily::Pistol);
+    CHECK(reloadFamilyBase(ReloadFamily::Lmg) == ReloadFamily::Rifle);
+    CHECK(reloadFamilyBase(ReloadFamily::Smg) == ReloadFamily::Pistol);
+    CHECK(reloadFamilyPitch(ReloadFamily::Lmg) < 1.0);
+}
+
 TEST(a_tactical_reload_keeps_a_round_chambered_and_is_quicker_than_from_empty) {
     auto reload = [](int weapon, int startMag, double* took) {
         GameTest t;

@@ -91,3 +91,48 @@ inline GunClass gunClassFor(loadout::Report report, loadout::GunStyle style, boo
     }
     return GunClass::Rifle;
 }
+
+// Staged magazine reloads (#93): which handling set a gun uses (assets/sounds/real/reload_<family>_<event>_<n>.wav)
+// and the events of one reload, timed to the reload animation (gunmodel::magReload, reloadRack).
+enum class ReloadFamily : uint8_t { Rifle, Lmg, Sniper, Pistol, Smg, Count };
+inline constexpr int kReloadFamilyCount = static_cast<int>(ReloadFamily::Count);
+enum class ReloadEvent : uint8_t { MagOut, MagIn, BoltRelease, Count };
+inline constexpr int kReloadEventCount = static_cast<int>(ReloadEvent::Count);
+
+inline const char* reloadFamilyName(ReloadFamily f) {
+    static const char* const names[kReloadFamilyCount] = {"rifle", "lmg", "sniper", "pistol", "smg"};
+    return names[static_cast<int>(f)];
+}
+
+inline const char* reloadEventName(ReloadEvent e) {
+    static const char* const names[kReloadEventCount] = {"magout", "magin", "boltrelease"};
+    return names[static_cast<int>(e)];
+}
+
+inline ReloadFamily reloadFamilyFor(loadout::GunStyle style) {
+    using loadout::GunStyle;
+    switch (style) {
+        case GunStyle::Lmg: return ReloadFamily::Lmg;
+        case GunStyle::Sniper: return ReloadFamily::Sniper;
+        case GunStyle::Pistol:
+        case GunStyle::MachinePistol:
+        case GunStyle::Revolver:
+            return ReloadFamily::Pistol;
+        case GunStyle::Smg: return ReloadFamily::Smg;
+        case GunStyle::Carbine:
+        case GunStyle::Ak:
+        case GunStyle::Shotgun:
+            break;
+    }
+    return ReloadFamily::Rifle;
+}
+
+// The recorded set a family borrows when it has none of its own, and the pitch it is played at then
+// (a light machine gun's box is heavier, a sniper's magazine a little heavier, an SMG's a little longer).
+inline ReloadFamily reloadFamilyBase(ReloadFamily f) {
+    return f == ReloadFamily::Pistol || f == ReloadFamily::Smg ? ReloadFamily::Pistol : ReloadFamily::Rifle;
+}
+inline double reloadFamilyPitch(ReloadFamily f) {
+    static const double k[kReloadFamilyCount] = {1.0, 0.86, 0.93, 1.0, 0.95};
+    return k[static_cast<int>(f)];
+}

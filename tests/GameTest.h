@@ -805,6 +805,9 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    int reloadStage() const { return game.reloadStage; }      // staged reload sounds (#93): next event due
+    int reloadEvents() const { return game.reloadEvents; }    // ... bits of the events played this reload
+    void stepReload(double dt) { game.updateReload(dt); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
     void readyGun() { game.lastShotAt = -1e18; game.swapT = 0; }   // the next round may fire now (and the gun is up)
