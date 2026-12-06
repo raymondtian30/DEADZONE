@@ -86,6 +86,18 @@ void Game::drawHeldItems(Canvas& g) {
     drawGps(g);   // M with the REALISTIC HUD: held up in front of the lowered gun
 }
 
+std::string Game::keyHintText() const {
+    // Follows the player's keybinds (Settings > KEYBINDS).
+    using namespace settings;
+    const Settings& s = settings_;
+    auto k = [&](Action a) { return keyName(s.keys[a]); };
+    return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_MELEE) + " Melee  " + k(ACT_UTIL1) + " Utility  "
+            + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " + k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD)
+            + " Reload  " + k(ACT_INTERACT) + " Door  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) + " Light  " + k(ACT_JUMP)
+            + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " Lean  " + k(ACT_BIG_MAP)
+            + " Map";
+}
+
 void Game::drawHUD(Canvas& g, bool sharedDepth) {
     // (On the OGRE path the smoke veil is drawn by the first-person pass, under the gun as in legacy: setVeil.)
     if (sharedDepth) {
@@ -142,39 +154,34 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         g.fillPolygon(xs, ys, 3);
     }
 
-    // Time of day and weather, with what they do to the enemy.
+    // Time of day and weather: a small tag beside the compass (what they do to the enemy is on the pause screen).
     {
-        std::string label = std::string(env::timeName(envResolved.time)) + "  /  " + env::weatherName(envResolved.weather);
+        std::string label = std::string(env::timeName(envResolved.time)) + " / " + env::weatherName(envResolved.weather);
         if (*ambientEventName() != '\0') {
-            label += std::string("  -  ") + ambientEventName();   // what is covering the sound right now
+            label += std::string(" - ") + ambientEventName();   // what is covering the sound right now
         }
-        const int sight = static_cast<int>(std::round(envLook.sight * 100));
-        const int hear = static_cast<int>(std::round(env::hearingRadiusFactor(noiseFloorRise()) * 100));
-        const std::string effect = "ENEMY SIGHT " + std::to_string(sight) + "%   HEARING " + std::to_string(hear) + "%";
-        g.setFont(12, true);
-        const int w = std::max(g.stringWidth(label), g.stringWidth(effect)) + 28;
-        panel(g, WIDTH / 2 - w / 2, compassY + 40, w, 38, 10);
+        g.setFont(11, true);
+        const int w = g.stringWidth(label) + 20;
+        panel(g, compassX + compassW + 18, compassY + 5, w, 24, 10);
         g.setColor(RGBA(255, 214, 90));
-        centered(g, label, WIDTH / 2, compassY + 56);
-        g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, 170));
-        centered(g, effect, WIDTH / 2, compassY + 72);
+        g.drawString(label, compassX + compassW + 28, compassY + 21);
     }
 
-    // How the compound stands: STEALTH with the alert bar, or RAIDING once the bar has filled.
+    // How the compound stands: a slim alert meter under the compass, or RAIDING once it has filled. (No percentage:
+    // the bar is the information. The objective line sits under it.)
     {
         const CompoundState st = compoundState();
-        const int bw = 300, bx = WIDTH / 2 - bw / 2, by = compassY + 84;
-        panel(g, bx, by, bw, 40, 10);
-        g.setFont(13, true);
+        const int bw = 220, bx = WIDTH / 2 - bw / 2, by = compassY + 40;
+        panel(g, bx, by, bw, 22, 10);
+        g.setFont(11, true);
         if (st.raiding) {
             const double pulse = 0.5 + 0.5 * std::sin(timeNow * 6.0);
             g.setColor(RGBA(255, static_cast<int>(70 + 40 * pulse), 60));
-            centered(g, "YOU ARE RAIDING THE COMPOUND", WIDTH / 2, by + 25);
+            centered(g, "RAIDING THE COMPOUND", WIDTH / 2, by + 16);
         } else {
             g.setColor(RGBA(150, 235, 160));
-            centered(g, "STEALTH  -  ALERT " + std::to_string(static_cast<int>(st.suspicion * 100)) + "%", WIDTH / 2, by + 17);
-            const int tx = bx + 16, tw = bw - 32, ty = by + 26;
+            g.drawString("ALERT", bx + 10, by + 16);
+            const int tx = bx + 54, tw = bw - 66, ty = by + 8;
             g.setColor(RGBA(255, 255, 255, 40));
             g.fillRoundRect(tx, ty, tw, 7, 4, 4);
             const int fill = static_cast<int>(tw * st.suspicion);
@@ -334,22 +341,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         }
     }
 
-    // Controls hint (single dim line).
-    smallFont(g);
-    g.setColor(RGBA(255, 255, 255, 110));
-    if (classic) {
-        // Follows the player's keybinds (Settings > KEYBINDS).
-        using namespace settings;
-        const Settings& s = settings_;
-        auto k = [&](Action a) { return keyName(s.keys[a]); };
-        const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_MELEE) + " Melee  " + k(ACT_UTIL1) +
-                                 " Utility  " + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " +
-                                 k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD) + " Reload  " +
-                                 k(ACT_INTERACT) + " Door  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) +
-                                 " Light  " + k(ACT_JUMP) + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) +
-                                 " Lean  " + k(ACT_BIG_MAP) + " Map  Esc Menu";
-        g.drawString(hint, 14, HEIGHT - 14);
-    }
+    // (No permanent key-hint line: the bindings are on the pause screen and under Settings > KEYBINDS.)
 
     // Kill feed under the minimap.
     if (classic) {
@@ -470,13 +462,21 @@ void Game::drawStatusCard(Canvas& g) {
         using namespace settings;
         static const Action kKeys[5] = {ACT_PRIMARY, ACT_SECONDARY, ACT_MELEE, ACT_UTIL1, ACT_MEDKIT};
         const int boxW = 104, boxH = 46, gap = 6;
-        const int x0 = WIDTH / 2 - (5 * boxW + 4 * gap) / 2, y0 = HEIGHT - boxH - 26;
+        const int x0 = WIDTH / 2 - (5 * boxW + 4 * gap) / 2, y0 = HEIGHT - boxH - 14;
+        // Dims after a few seconds with nothing changed in it; a switch, a throw or a medkit used brings it back.
+        int belt = 0;
+        for (int sl : player.utilSlot) {
+            belt = belt * 8 + (sl + 1);
+        }
+        const int inHand = player.holstered ? 9 : utilEquipped ? 5 + player.utilSel : medEquipped ? 4 : meleeEquipped ? 3 : player.weapon;
+        const double fa = slotFade_.alpha(((static_cast<long long>(belt) * 64 + player.medkits) * 32 + inHand) * 32 + player.utilSel,
+                                          timeNow);
+        auto fade = [&](RGBA c) { return c.withAlpha(static_cast<int>(c.a * fa)); };
         for (int i = 0; i < 5; i++) {
             std::string name, count;
             bool active = false, empty = false;
             if (i < 2) {
-                name = slotDef[i].name;
-                count = std::to_string(player.mag[i]) + " / " + std::to_string(player.reserve[i]);
+                name = slotDef[i].name;   // (its rounds are on the status card, once)
                 active = !player.holstered && !utilEquipped && !medEquipped && !meleeEquipped && player.weapon == i;
                 empty = player.mag[i] + player.reserve[i] == 0;
             } else if (i == 2) {
@@ -502,16 +502,16 @@ void Game::drawStatusCard(Canvas& g) {
                 empty = player.medkits <= 0;
             }
             const int x = x0 + i * (boxW + gap);
-            g.setColor(active ? RGBA(255, 214, 90, 70) : RGBA(10, 12, 16, 120));
+            g.setColor(fade(active ? RGBA(255, 214, 90, 70) : RGBA(10, 12, 16, 120)));
             g.fillRoundRect(x, y0, boxW, boxH, 8, 8);
-            g.setColor(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 50));
+            g.setColor(fade(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 50)));
             g.setStroke(active ? 2.0 : 1.0);
             g.drawRoundRect(x, y0, boxW, boxH, 8, 8);
             g.setFont(12, true);
-            g.setColor(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 170));
+            g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 170)));
             g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
             g.setFont(11, false);
-            g.setColor(RGBA(255, 255, 255, empty ? 70 : 210));
+            g.setColor(fade(RGBA(255, 255, 255, empty ? 70 : 210)));
             name = textfit::fit(name, boxW - 14, [&](const std::string& s) { return g.stringWidth(s); });
             g.drawString(name, x + 7, y0 + 38);
             g.setFont(12, true);
@@ -521,7 +521,7 @@ void Game::drawStatusCard(Canvas& g) {
                 for (int k = 0; k < bal::UTIL_EQUIP_SLOTS; k++) {
                     const bool full = player.utilSlot[k] >= 0;
                     const bool held = utilEquipped && player.utilHeld == k;
-                    g.setColor(held ? RGBA(255, 220, 110) : full ? RGBA(255, 255, 255, 190) : RGBA(255, 255, 255, 50));
+                    g.setColor(fade(held ? RGBA(255, 220, 110) : full ? RGBA(255, 255, 255, 190) : RGBA(255, 255, 255, 50)));
                     g.fillRoundRect(x + boxW - 41 + k * 11, y0 + 24, 8, 8, 3, 3);
                 }
             }
@@ -534,8 +534,10 @@ void Game::drawStatusCard(Canvas& g) {
     int sw = 13 + g.stringWidth(scoreText);
     int chipX = WIDTH - sw - 34;
     int chipY = HEIGHT - 74;
-    panel(g, chipX, chipY, sw + 20, 26, 13);
-    g.setColor(pal::White);
+    const double sa = scoreFade_.alpha(player.score, timeNow);   // dims until the score moves again
+    g.setColor(RGBA(6, 8, 10, static_cast<int>(150 * sa)));
+    g.fillRoundRect(chipX, chipY, sw + 20, 26, 13, 13);
+    g.setColor(RGBA(255, 255, 255, static_cast<int>(255 * sa)));
     g.drawString(scoreText, chipX + 10, chipY + 18);
 }
 
@@ -757,7 +759,7 @@ void Game::drawBigMap(Canvas& g) const {
 // NOISE METER
 // ============================================================
 
-// How loud the player is right now: smoothed dB readout, a bar coloured
+// How loud the player is right now: a word for the level (QUIET to VERY LOUD), a bar coloured
 // by danger band, the current noise source, a pulse on loud events, and a
 // warning when an enemy heard it (no direction, count or position).
 void Game::drawNoiseMeter(Canvas& g) {
@@ -778,15 +780,20 @@ void Game::drawNoiseMeter(Canvas& g) {
     }
     panel(g, x, y, w, h);
 
+    // The words (what is making the noise, and how loud in a word, not a dB number) dim while the level stays in one
+    // band; the bar stays bright.
+    static const char* const kLoud[statuspal::kNoiseBands] = {"QUIET", "NORMAL", "LOUD", "VERY LOUD"};
+    const int band = statuspal::noiseBand(meterDb);
+    const double na = noiseFade_.alpha(band, timeNow, alertedT > 0 || heardT > 0 || meterPulse > 0);
     smallFont(g);
-    g.setColor(RGBA(255, 255, 255, 150));
+    g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * na)));
     g.drawString("NOISE", x + 12, y + 18);
-    g.setColor(col);
+    g.setColor(col.withAlpha(static_cast<int>(255 * na)));
     g.drawString(meterLabel, x + 12 + g.stringWidth("NOISE") + 10, y + 18);
     hudFont(g);
-    const std::string dbText = std::to_string(static_cast<int>(std::round(meterDb))) + " dB";
-    g.setColor(pal::White);
-    g.drawString(dbText, x + w - 12 - g.stringWidth(dbText), y + 19);
+    const std::string loudText = kLoud[std::max(0, std::min(statuspal::kNoiseBands - 1, band))];
+    g.setColor(RGBA(255, 255, 255, static_cast<int>(255 * na)));
+    g.drawString(loudText, x + w - 12 - g.stringWidth(loudText), y + 19);
 
     // Bar: dim danger bands behind, live level in front.
     const int bx = x + 12;

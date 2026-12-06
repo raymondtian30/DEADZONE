@@ -5071,6 +5071,25 @@ TEST(attachment_rules_fit_the_right_guns) {
     CHECK(!attach::fits(M4, attach::NONE) && !attach::fits(M4, attach::COUNT));
 }
 
+TEST(classic_hud_pieces_dim_when_idle_and_wake_on_change) {
+    HudFade f;
+    CHECK(f.alpha(5, 0.0) == 1.0);
+    CHECK(f.alpha(5, bal::HUD_IDLE_AFTER - 0.01) == 1.0);               // still bright just before the wait is up
+    const double mid = f.alpha(5, bal::HUD_IDLE_AFTER + bal::HUD_IDLE_FADE / 2);
+    CHECK(mid < 1.0 && mid > bal::HUD_IDLE_ALPHA);                      // easing down, not snapped
+    CHECK(std::fabs(f.alpha(5, 100.0) - bal::HUD_IDLE_ALPHA) < 1e-9);   // settles at the idle opacity, no lower
+    CHECK(f.alpha(6, 100.1) == 1.0);                                    // a change brings it straight back
+    CHECK(f.alpha(6, 200.0) < 1.0);
+    CHECK(f.alpha(6, 200.1, true) == 1.0);                              // and so does a wake (an alarm)
+    CHECK(f.alpha(6, 200.2 + bal::HUD_IDLE_AFTER - 0.5) == 1.0);        // the wait starts again from the wake
+}
+
+TEST(pause_screen_carries_the_conditions_the_classic_hud_dropped) {
+    GameTest t;
+    const std::string c = t.game.conditionsText();
+    CHECK(c.find("ENEMY SIGHT") != std::string::npos && c.find("HEARING") != std::string::npos);
+}
+
 TEST(menu_easing_reaches_its_target_in_time_and_never_overshoots) {
     // approach(): the whole way in the set time, never past the target, either direction.
     double v = 0;

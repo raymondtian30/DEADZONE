@@ -38,6 +38,7 @@
 #include "game/SoldierTypes.h"
 #include "core/Mix.h"
 #include "core/Difficulty.h"
+#include "core/HudFade.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
@@ -583,6 +584,10 @@ public:
     }
     int chosenLayout() const { return options.layout; }   // -1 = random
     const std::string& currentMapName() const { return mapName; }
+    // For the pause screen (#127): the time, weather and what they do to the enemy's sight and hearing; and the main
+    // key bindings in one line (the classic HUD no longer shows either all the time).
+    std::string conditionsText() const;
+    std::string keyHintText() const;
     void selectWeapon(int weapon);
     void throwUtility();
     void setLoadout(const loadout::Loadout& l);
@@ -2001,6 +2006,7 @@ private:
     double meterPeak = bal::NOISE_IDLE;   // decaying target
     std::string meterLabel = "STILL";
     double meterLabelT = 0;
+    HudFade slotFade_, scoreFade_, noiseFade_;   // the classic HUD's slot bar, score chip and noise words dim when idle (#127)
     double meterPulse = 0;
     double heardT = 0;      // an enemy registered the player's noise
     double alertedT = 0;    // ... and it made them alert

@@ -814,6 +814,10 @@ inline constexpr double LAND_SLOW_PER_SPEED = 0.05; // ...plus this per unit of 
 inline constexpr double LAND_SLOW_MAX = 0.6;    // s: the longest slowdown (a storey's drop)
 inline constexpr double JUMP_COOLDOWN = 0.3;    // s after a landing before the next jump: no bunny hopping
 inline constexpr int MAX_SHOTS_PER_STEP = 4;   // held fire: rounds that may come out in one simulation step (#117)
+// ---- the classic HUD's quieter pieces (#127; core/HudFade.h) ----
+inline constexpr double HUD_IDLE_AFTER = 3.0;   // s without a change before the slot bar, score and noise words dim
+inline constexpr double HUD_IDLE_FADE = 0.8;    // s to dim
+inline constexpr double HUD_IDLE_ALPHA = 0.3;   // the opacity they settle at
 // ---- menu motion and sounds (#115; core/UiEase.h) ----
 inline constexpr double UI_HOVER_IN = 0.08;          // s for a hover highlight to come fully on
 inline constexpr double UI_HOVER_OUT = 0.16;         // s for it to fade when the pointer leaves

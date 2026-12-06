@@ -237,6 +237,14 @@ void Game::updateStages(double dt) {
     }
 }
 
+// The pause screen's conditions line (#127): the classic HUD no longer shows these numbers all the time.
+std::string Game::conditionsText() const {
+    const int sight = static_cast<int>(std::round(envLook.sight * 100));
+    const int hear = static_cast<int>(std::round(env::hearingRadiusFactor(noiseFloorRise()) * 100));
+    return std::string(env::timeName(envResolved.time)) + " / " + env::weatherName(envResolved.weather) + "   -   ENEMY SIGHT "
+            + std::to_string(sight) + "%   HEARING " + std::to_string(hear) + "%";
+}
+
 void Game::takeCheckpoint(int stage) {
     Checkpoint& cp = checkpoint_;
     cp.stage = stage;

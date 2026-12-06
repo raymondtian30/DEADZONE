@@ -55,6 +55,7 @@
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke, 4 breach charge
 //   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
+//   --classic-hud                   draw the CLASSIC HUD (Settings > HUD) in a screenshot, without saving it
 //   --lens N                        lens effects 0 off / 1 subtle / 2 full (screenshots; default: the saved setting)
 //   --throw                         throw a grenade at start (screenshots)
 //   --center                        start in the open middle of the map (screenshots)
@@ -459,7 +460,7 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (screen == Screen::Paused) {
-                    pauseMenu.draw(canvas, game.currentMapName());
+                    pauseMenu.draw(canvas, game.currentMapName(), {game.conditionsText(), game.keyHintText()});
                 } else if (screen == Screen::Inventory) {
                     inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {
