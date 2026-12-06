@@ -14152,6 +14152,35 @@ TEST(world_mesh_material_helpers_use_scanned_models_up_close) {
     }
 }
 
+TEST(long_racks_repeat_scanned_bays_and_cargo_in_both_directions) {
+    GameTest t(0, 1);
+    for (IRect r : {IRect{2000, 2000, 465, 45}, IRect{2000, 2000, 45, 465}}) {
+        t.setMap({r}, {}, ZoneType::Warehouse);
+        t.player().x = t.player().y = 2100;
+        t.setWallMat(4, WallMat::Rack);
+        std::vector<w3d::ModelPlacement> models;
+        {
+            worldmodel::Recorder record(&models);
+            t.wallMesh(4);
+        }
+        CHECK(models.size() == 9);
+        int shelves = 0;
+        for (const auto& model : models) {
+            CHECK(model.x0 >= r.x && model.x1 <= r.x + r.width);
+            CHECK(model.y0 >= r.y && model.y1 <= r.y + r.height);
+            if (model.file.find("steel_frame_shelves") != std::string::npos) ++shelves;
+            else CHECK(model.z0 > 0);
+        }
+        CHECK(shelves == 3);
+        t.setMap({r}, {}, ZoneType::Yard, {0.55f}); // The refinery represents outdoor pipes as low racks.
+        t.setWallMat(4, WallMat::Rack);
+        models.clear();
+        worldmodel::Recorder record(&models);
+        t.wallMesh(4);
+        CHECK(models.empty());
+    }
+}
+
 TEST(world_mesh_perimeter_panels_follow_the_wall) {
     GameTest t(0, 1);
     t.setMap({{2000, 2000, 370, 30}}, {}, ZoneType::Street, {0.72f});
