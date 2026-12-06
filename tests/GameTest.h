@@ -230,6 +230,7 @@ struct GameTest {
     }
     void breakPane(int key) { game.brokenPanes.insert(key); }
     // Being hurt (GameInjury.cpp).
+    double painCooldown() const { return game.painVoiceCooldown; }
     void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
     const injury::LensDrops& lensDrops() const { return game.lensDrops; }
     double hurtPulse() const { return game.hurtPulse; }
@@ -806,6 +807,8 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    // Fake audio: give the pistol reload a clip (the headless Audio has no assets folder, so the optional file is absent).
+    void fakePistolReloadClip() { game.sfx.reloadPistol = audio.loadSample("sounds/real/reload_pistol", 2); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
     void readyGun() { game.lastShotAt = -1e18; game.swapT = 0; }   // the next round may fire now (and the gun is up)
@@ -986,7 +989,7 @@ struct GameTest {
         return bounces.size();
     }
     void flash(double x, double y) { game.flashbangAt(x, y); }
-    void hitSoundFor(bool head) { game.hitSound(head); }
+    void hitSoundFor(bool head, bool kill = false) { game.hitSound(head, kill); }
     bool hitMarkerHead() const { return game.hitMarkerHead; }
     double lastHitPitch() const { return game.lastHitPitch; }
     static double hitPitch(bool head, double j) { return Game::hitSoundPitch(head, j); }

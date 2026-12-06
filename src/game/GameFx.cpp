@@ -87,6 +87,7 @@ void Game::loadSounds() {
     sfx.nvg = optional("sounds/nvg_toggle", 1);
     sfx.medkit = optional("sounds/medkit", 1);
     sfx.stageClear = optional("sounds/stage_clear", 1);
+    sfx.playerImpacts = many("player_impact_", 3, 4);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
     // The first enemy reload is the player's own recording (assets/gun-reload.wav).
@@ -197,8 +198,8 @@ bool Game::playAt(SampleId id, double x, double y, double volume, double range, 
     return false;
 }
 
-void Game::playLocal(SampleId id, double volume, double pitch) {
-    audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
+VoiceHandle Game::playLocal(SampleId id, double volume, double pitch) {
+    return audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
 }
 
 // The report of whatever the player is holding. Suppressed shots use the
@@ -264,7 +265,11 @@ double Game::hitSoundPitch(bool head, double jitter01) {
 }
 
 // The tick of a round landing on a soldier; a head hit is higher and louder (both HUD modes: realistic has no marker).
-void Game::hitSound(bool head) {
+void Game::hitSound(bool head, bool kill) {
+    if (kill) {
+        // A short low thump follows the contact tick, leaving a head hit recognisable.
+        audio.playTone(112, 78, 0.28, 48);
+    }
     hitMarkerHead = head;
     lastHitPitch = hitSoundPitch(head, fxRand.nextDouble());
     const SampleId id = pick(sfx.hit);
@@ -353,17 +358,17 @@ void Game::shellInSound() {
 void Game::reloadSound() {
     if (loadout::traits(player.slotWeapon[player.weapon]).shellFed && wdef().style == loadout::GunStyle::Shotgun
         && audio.valid(sfx.shotgunReload)) {
-        playLocal(sfx.shotgunReload, 0.8);
+        reloadVoice_ = playLocal(sfx.shotgunReload, 0.8);
         return;
     }
     const loadout::GunStyle st = wdef().style;
     if ((st == loadout::GunStyle::Pistol || st == loadout::GunStyle::MachinePistol || st == loadout::GunStyle::Smg) &&
         audio.valid(sfx.reloadPistol)) {
-        playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
+        reloadVoice_ = playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
         return;
     }
     if (audio.hasReload()) {
-        audio.playReload();
+        reloadVoice_ = audio.playReload();
         return;
     }
     audio.playTone(620, 55, 0.22);

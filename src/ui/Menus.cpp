@@ -1611,6 +1611,45 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
 // DRAWING
 // ============================================================
 
+void MainMenu::previewMap(int layout, const env::Setting& sky) {
+    selected_ = layout >= 0 && layout < static_cast<int>(cards_.size()) - 1 ? layout + 1 : 0;
+    mapScroll_ = listscroll::ensureVisible(mapScroll_, selected_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    timeSel_ = sky.time >= 0 && sky.time < env::TIME_COUNT ? sky.time : env::TIME_COUNT;
+    weatherSel_ = sky.weather >= 0 && sky.weather < env::WEATHER_COUNT ? sky.weather : env::WEATHER_COUNT;
+}
+
+std::vector<std::string> MainMenu::briefingLines() const {
+    const MapLayout& map = cards_[selected_].preview;
+    std::vector<std::string> lines;
+    if (selected_ == 0) {
+        lines.emplace_back("RANDOM DEPLOYMENT");
+        lines.emplace_back("Map and mission type will be revealed on arrival.");
+    } else if (map.stages.empty()) {
+        lines.emplace_back("FREE ROAM");
+        lines.emplace_back("Explore the area at your own pace.");
+        const double area = map.compound.width > 0 ? double(map.compound.width) * map.compound.height : double(map.width) * map.height;
+        const int base = std::max(bal::ENEMY_COUNT, int(std::lround(bal::ENEMY_COUNT * area / (double(MAP_W) * MAP_H))));
+        lines.push_back("Main garrison estimate: " + std::to_string(int(std::lround(base * difficulty::scales(difficultySel_).garrison))));
+    } else {
+        int estimate = 0;
+        for (const Stage& stage : map.stages) {
+            const int base = Stage::baseGarrison(stage.garrisonArea(map.compound));
+            estimate += int(std::lround(base * difficulty::scales(difficultySel_).garrison));
+        }
+        lines.push_back("OPERATION  /  " + std::to_string(map.stages.size()) +
+                        " SECTIONS  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
+        for (size_t i = 0; i < map.stages.size(); ++i)
+            lines.push_back(std::to_string(i + 1) + ". " + map.stages[i].title);
+        lines.emplace_back("Extract at the marked point after the last section.");
+    }
+    if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");
+    else if (weatherSel_ == env::RAIN || weatherSel_ == env::STORM) lines.emplace_back("Rain masks movement noise.");
+    else if (timeSel_ == env::DUSK) lines.emplace_back("Fading daylight shortens sight lines.");
+    else if (timeSel_ == env::TIME_COUNT || weatherSel_ == env::WEATHER_COUNT) lines.emplace_back("Conditions will be confirmed on arrival.");
+    else lines.emplace_back("Clear conditions. Expect longer sight lines.");
+    return lines;
+}
+
 void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
@@ -1676,6 +1715,11 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
         g.fillOval(ox + c.preview.spawn.x * sx - 3, oy + c.preview.spawn.y * sy - 3, 6, 6);
     }
 
+    if (i > 0) {
+        g.setFont(11, true);
+        g.setColor(kGold);
+        centered(g, c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
+    }
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
     const std::vector<std::string> lines = textfit::wrap(c.blurb, kCardW - 24, 3, [&](const std::string& s) { return g.stringWidth(s); });
@@ -1684,7 +1728,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     }
 }
 
-void MainMenu::drawMapTab(Canvas& g, double time) const {
+void MainMenu::drawMapTab(Canvas& g, double time, const Game& game) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("CHOOSE A MAP", 60, 150);
@@ -1747,21 +1791,31 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const char* const brief[5] = {
-        "Every step, reload and shot makes noise (watch the dB meter).",
-        "Walls and doors muffle it; enemies investigate what they hear.",
-        "Seen = engaged: they radio squad mates, flank and set ambushes.",
-        "Night and fog shorten enemy sight; rain and thunder hide your noise.",
-        "Harder missions have larger garrisons and pay more per objective.",
-    };
-    for (int k = 0; k < 5; k++) {
-        g.drawString(brief[k], bx + 20, by + 47 + k * 19);
+    const auto brief = briefingLines();
+    for (size_t k = 0; k < brief.size(); ++k) {
+        g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
-    const char* const keys[10][2] = {
-        {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
-        {"1 / 2", "Gun / holster"}, {"3 / 4", "Utility (hold, release)"}, {"5", "Medkit (click)"},
-        {"F", "Open door / pick up"},    {"G", "Backpack"},                {"J / Y / N", "Laser / light / NVG"},
-        {"ESC", "Pause"},
+    // The player's own keys (Settings > KEYBINDS), not fixed text (#63).
+    using namespace settings;
+    const int* bound = game.settings().keys;
+    auto ks = [&](std::initializer_list<settings::Action> acts) {
+        std::string s;
+        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + keyShort(bound[a]);
+        return s;
+    };
+    std::string move;
+    for (settings::Action a : {ACT_FORWARD, ACT_LEFT, ACT_BACK, ACT_RIGHT}) {
+        move += keyShort(bound[a]);
+    }
+    if (move.size() != 4) {
+        move = "MOVE KEYS";   // not four single letters: the names would not fit
+    }
+    const std::string keys[10][2] = {
+        {move + " / MOUSE", "Move / look"}, {ks({ACT_SPRINT, ACT_CROUCH}), "Sprint / crouch"},
+        {ks({ACT_FIRE, ACT_AIM}), "Fire / aim"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "Primary / secondary"},
+        {ks({ACT_MELEE, ACT_UTIL1}), "Melee / utility"}, {ks({ACT_MEDKIT}), "Medkit (click)"},
+        {ks({ACT_INTERACT}), "Open door / pick up"}, {ks({ACT_INVENTORY}), "Backpack"},
+        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "Laser / light / NVG"}, {"ESC", "Pause"},
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
@@ -1897,7 +1951,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
             centered(g, "RANK " + std::to_string(prog::requiredRank(prog::BACKPACK, i)), kColC + 130 + i * kPackChipStep + kPackChipW / 2.0, kPackY + 15);
         }
     }
-    label("MEDKITS (K)", kMedkitY);
+    label(("MEDKITS (" + keyName(game.settings().keys[settings::ACT_MEDKIT]) + ")").c_str(), kMedkitY);
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         chip(kColC + 130 + i * 56, kMedkitY, 50, std::to_string(i), kit_.medkits == i, hoverMedkit_ == i);
     }
@@ -1993,7 +2047,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     // ---- melee ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("MELEE  (KEY 3 IN MISSION)", kColR, kMeleeY - 10);
+    g.drawString("MELEE  (KEY " + keyName(game.settings().keys[settings::ACT_MELEE]) + " IN MISSION)", kColR, kMeleeY - 10);
     for (int i = 0; i < MELEE_COUNT; i++) {
         const double x = kColR + (i % 2) * (kMeleeW + 8);
         const double y = kMeleeY + (i / 2) * kMeleeStep;
@@ -2190,7 +2244,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
 
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("NIGHT VISION  (B IN MISSION)", kCharX, 544);
+    g.drawString("NIGHT VISION  (" + keyName(game.settings().keys[settings::ACT_NVG]) + " IN MISSION)", kCharX, 544);
     for (int i = 0; i < cosmetics::kNvgCount; i++) {
         const cosmetics::NvgDef& n = cosmetics::nvg(i);
         const double y = kNvgY + i * kNvgStep;
@@ -2274,7 +2328,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time); break;
+        case 0: drawMapTab(g, time, game); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
@@ -2284,9 +2338,16 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     button(g, mainButtonX(1), kButtonY, "SETTINGS", false, hoverButton_ == 1);
     button(g, mainButtonX(2), kButtonY, "QUIT", false, hoverButton_ == 2);
 
-    g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    if (game.settings().keysChanged) {
+        // An update's new default key was already one of the player's own: that action is now unbound (#79).
+        g.setFont(12, true);
+        g.setColor(RGBA(255, 196, 90));
+        centered(g, "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS", WIDTH / 2.0, HEIGHT - 12);
+    } else {
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    }
     quitPrompt_.draw(g);
 }
 
@@ -2371,8 +2432,8 @@ void ConfirmPrompt::draw(Canvas& g) const {
 
 namespace {
 
-constexpr int kPauseCount = 6;
-const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
+constexpr int kPauseCount = 7;
+const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
 constexpr int kPauseItemY = 270;
 constexpr int kPauseStep = 56;
 
@@ -2402,7 +2463,7 @@ MenuAction PauseMenu::update() {
 }
 
 MenuAction PauseMenu::step(const MenuInput& in) {
-    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
+    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::NewMap, MenuAction::Loadout,
                                                      MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
     if (prompt_.isOpen()) {
         if (prompt_.step(in) == ConfirmPrompt::Answer::Confirmed) {
@@ -2431,7 +2492,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
         const MenuAction chosen = kActions[hover_];
         switch (chosen) {
             case MenuAction::Restart:
-                prompt_.open("RESTART THE MAP?", "Progress in this mission will be lost.");
+                prompt_.open("RESTART THE MAP?", "The same map from the start. Progress will be lost.");
+                break;
+            case MenuAction::NewMap:
+                prompt_.open("START A NEW MAP?", "A fresh map. Progress in this mission will be lost.");
                 break;
             case MenuAction::Loadout:
                 prompt_.open("LEAVE THE MISSION?", "Changing loadout starts a new map. Progress will be lost.");
@@ -2488,11 +2552,12 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
+    {"VERTICAL SENSITIVITY", RowKind::Slider, 0, 0},
     {"INVERT Y AXIS", RowKind::Choice, 2, 0},
     {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
     {"CROUCH", RowKind::Choice, settings::MODE_COUNT, 0},
@@ -2508,6 +2573,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"HIT FLINCH", RowKind::Slider, 0, 2},
     {"CAMERA SHAKE", RowKind::Slider, 0, 2},
     {"HEAD AND GUN BOB", RowKind::Slider, 0, 2},
+    {"FIELD OF VIEW", RowKind::Slider, 0, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
@@ -2530,39 +2596,50 @@ double rowY(int i) {
 }
 
 double sliderMin(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_FLASH_STRENGTH ? Settings::kFlashMin : 0.0;
+    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_VERT ? Settings::kVertMin
+         : row == R_FLASH_STRENGTH ? Settings::kFlashMin : row == R_FOV ? Settings::kFovMin : 0.0;
 }
 double sliderMax(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMax : 1.0;
+    return row == R_SENS || row == R_AIM ? Settings::kSensMax : row == R_VERT ? Settings::kVertMax
+         : row == R_FOV ? Settings::kFovMax : 1.0;
+}
+// The sensitivities move in steps of 0.01 (fine enough to match another game); the field of view in whole degrees;
+// everything else in 0.05.
+double sliderStep(int row) {
+    return row == R_SENS || row == R_AIM || row == R_VERT ? 0.01 : row == R_FOV ? 1.0 : 0.05;
 }
 template <class S>
 auto& sliderRef(S& s, int row) {
     switch (row) {
         case R_SENS: return s.mouseSens;
         case R_AIM: return s.aimSens;
+        case R_VERT: return s.verticalSens;
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
         case R_FLINCH: return s.hitFlinch;
         case R_SHAKE: return s.cameraShake;
         case R_BOB: return s.viewBob;
+        case R_FOV: return s.fov;
         default: return s.flashStrength;
     }
 }
 double sliderNorm(const Settings& s, int row) {
     return (sliderRef(s, row) - sliderMin(row)) / (sliderMax(row) - sliderMin(row));
 }
-// Every slider snaps to steps of 0.05 (5 % for the volumes).
+// Every slider snaps to its step (sliderStep: 0.01 for the sensitivities, 5 % for the volumes).
 void setSliderNorm(Settings& s, int row, double t) {
     t = std::max(0.0, std::min(1.0, t));
     double v = sliderMin(row) + t * (sliderMax(row) - sliderMin(row));
-    sliderRef(s, row) = std::round(v / 0.05) * 0.05;
+    sliderRef(s, row) = std::round(v / sliderStep(row)) * sliderStep(row);
     s.clamp();
 }
 std::string sliderText(const Settings& s, int row) {
     char buf[16];
     double v = sliderRef(s, row);
-    if (row == R_SENS || row == R_AIM) {
+    if (row == R_SENS || row == R_AIM || row == R_VERT) {
         std::snprintf(buf, sizeof buf, "%.2fx", v);
+    } else if (row == R_FOV) {
+        std::snprintf(buf, sizeof buf, "%d DEG", static_cast<int>(std::lround(v)));
     } else {
         std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(std::lround(v * 100)));
     }
@@ -2649,6 +2726,12 @@ bool SettingsMenu::keyLayoutFits() {
         }
     }
     return true;
+}
+
+std::string keyShort(int code) {
+    static const char* const mouse[] = {"LMB", "RMB", "MMB"};
+    const int b = code - settings::kMouseBase;
+    return b >= 0 && b < 3 ? mouse[b] : keyName(code);
 }
 
 std::string keyName(int code) {
@@ -2740,7 +2823,10 @@ MenuAction SettingsMenu::update(Settings& s) {
                     (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) ? 1 : 0);
     if (dir != 0) {
         if (kRows[focus_].kind == RowKind::Slider) {
-            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * 0.05);
+            // One step per press (0.01 on a sensitivity); with Shift ten steps (#69).
+            const bool coarse = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+            const double step = sliderStep(focus_) * (coarse ? 10 : 1) / (sliderMax(focus_) - sliderMin(focus_));
+            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * step);
         } else {
             const int n = kRows[focus_].options;
             setChoice(s, focus_, (choiceValue(s, focus_) + dir + n) % n);
@@ -2756,6 +2842,10 @@ MenuAction SettingsMenu::update(Settings& s) {
             keysPage_ = true;
             keyFocus_ = 0;
             listening_ = -1;
+            if (s.keysChanged) {
+                s.keysChanged = false;   // the update notice has been followed (#79)
+                return MenuAction::SettingsChanged;   // (so the front end keeps the cleared flag)
+            }
             return MenuAction::None;
         }
         if (hoverButton_ == 1) {
