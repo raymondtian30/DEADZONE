@@ -14120,10 +14120,9 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
     t.setMap({}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
     t.archList().clear();
     const auto frame = t.openingMesh();
-    CHECK(frame.idx.size() == 36);
+    CHECK(frame.idx.size() == 36 * 2 + 30 * 3);   // the wall over the door and the head; jambs and threshold
     CHECK(std::all_of(frame.v.begin(), frame.v.end(), [](const w3d::Vert& v) {
-        return v.x >= 800 && v.x <= 900 && v.y >= 900 && v.y <= 920 &&
-               v.z > cfg::WALL_WORLD_HEIGHT / 2 && v.z <= cfg::WALL_WORLD_HEIGHT;
+        return v.x >= 797 && v.x <= 903 && v.y >= 899 && v.y <= 921 && v.z >= 0 && v.z <= cfg::WALL_WORLD_HEIGHT;
     }));
     const auto panel = t.ceilingLightFixture({});
     CHECK(panel.v.size() == 4 && panel.idx.size() == 6);
@@ -14134,9 +14133,10 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
 }
 
 // A facade along x at y 900-920, street on the low side: a doorway (800-900) and a doorless arch (1100-1200)
-// between three walls. One storey: the door frame, the wall over the arch from 0.78 storey to the roof, and a
-// gutter (two bars) carried across each gap on the street face, under the coping. Two storeys: the neighbouring
-// wall's storey is carried over the doorway, the arch wall and both gutters go up to the second roof.
+// between three walls. One storey: the wall over the door, its casing (two jambs, a head), threshold and street
+// lintel, the wall over the arch from 0.78 storey to the roof, and a gutter (two bars) carried across each gap on
+// the street face, under the coping. Two storeys: the neighbouring wall's storey is carried over the doorway, the
+// arch wall and both gutters go up to the second roof.
 TEST(world_mesh_openings_carry_the_storey_and_gutter) {
     using namespace w3d;
     GameTest t(0, 1);
@@ -14149,11 +14149,13 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
         for (size_t w = 4; w < 7; ++w) t.setTint(w, storey ? kTintStorey : 0);
         const auto mesh = t.openingMesh();
         const float top = storey ? 2 * H : H;
-        const size_t boxes = 1 + (storey ? 1 : 0) + 1 + 2 * 2;   // frame, storey over the door, arch wall, gutters
-        CHECK_MSG(mesh.idx.size() == 36 * boxes, "storey %d indices %zu", storey, mesh.idx.size());
+        // over the door, head, lintel, storey over the door, arch wall, gutters; then the jambs and threshold, which
+        // stand on the floor (no bottom face)
+        const size_t boxes = 1 + 1 + 1 + (storey ? 1 : 0) + 1 + 2 * 2, floorBoxes = 3;
+        CHECK_MSG(mesh.idx.size() == 36 * boxes + 30 * floorBoxes, "storey %d indices %zu", storey, mesh.idx.size());
         CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
         const MeshBox b = meshBounds(mesh);
-        CHECK_MSG(sameBounds(b, {800, 1200, 894, 920, H * 0.68f, top}),
+        CHECK_MSG(sameBounds(b, {792, 1200, 894, 921, 0, top}),
                   "storey %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", storey, b.x0, b.x1, b.y0, b.y1, b.z0, b.z1);
         size_t gutterDoor = 0, gutterArch = 0, overDoor = 0, archWall = 0;
         for (const Vert& v : mesh.v) {
@@ -14165,14 +14167,60 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
         }
         CHECK_MSG(gutterDoor == 2 * 24 && gutterArch == 2 * 24, "storey %d gutter vertices %zu %zu", storey, gutterDoor,
                   gutterArch);
-        CHECK_MSG(!storey || overDoor == 24, "storey over the door %zu", overDoor);
+        CHECK_MSG(!storey || overDoor == 24 + 12, "storey over the door %zu", overDoor);   // (+ the top of the wall under it)
         CHECK_MSG(archWall == 24, "storey %d arch wall vertices %zu", storey, archWall);
     }
     // Without a street face there is no gutter to carry.
     t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
              ZoneType::Interior);
     t.archList() = {{1100, 900, 100, 20}};
-    CHECK(t.openingMesh().idx.size() == 36 * 2);
+    CHECK(t.openingMesh().idx.size() == 36 * 3 + 30 * 3);   // (no lintel either)
+}
+
+// ---- #185: a doorway's wall over it matches the wall it is in; a casing frames it on both faces; the leaf has
+// raised panels and a lever handle
+TEST(doorways_are_framed_in_their_own_wall) {
+    using namespace w3d;
+    GameTest t(0, 1);
+    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT), doorH = H * 0.68f;
+    for (const WallMat wm : {WallMat::Brick, WallMat::Plaster}) {
+        t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
+        t.addZone({0, 0, cfg::MAP_W, 900}, ZoneType::Street);
+        t.setMaterial(wm);
+        Mat wallMat;
+        uint32_t wallRgb;
+        t.wallLookOf(4, wallMat, wallRgb);
+        const MeshData mesh = t.openingMesh();
+        size_t over = 0, wrongOver = 0, jambLow = 0, jambHigh = 0, lintel = 0;
+        const Mat trim = wm == WallMat::Brick ? kPlastic : kPlanks;
+        for (const Vert& v : mesh.v) {
+            const uint32_t rgb = uint32_t(v.r) << 16 | uint32_t(v.g) << 8 | v.b;
+            // The faces of the wall over the door, above the head (not the street gutter carried across it).
+            if (v.mat != kPlastic && std::fabs(v.ny) > 0.9f && v.x >= 800 && v.x <= 900 && v.z > doorH + 4 && (v.y == 900 || v.y == 920)) {
+                ++over;
+                wrongOver += v.mat != wallMat || rgb != wallRgb;
+            }
+            // The jambs: trim standing a unit proud of each face, beside the opening.
+            if (v.mat == trim && v.x >= 797 && v.x <= 800.5f && v.z < 1) {
+                jambLow += v.y == 899;
+                jambHigh += v.y == 921;
+            }
+            lintel += v.mat == kConcrete && v.y < 899 && v.z > doorH;
+        }
+        CHECK_MSG(over > 0 && wrongOver == 0, "wall %d: %zu over-door verts, %zu not the wall's look", int(wm), over, wrongOver);
+        CHECK_MSG(jambLow > 0 && jambHigh > 0, "wall %d: casing on both faces %zu %zu", int(wm), jambLow, jambHigh);
+        // A stone lintel on the street face of brick; plaster has none.
+        CHECK_MSG((lintel > 0) == (wm == WallMat::Brick), "wall %d: lintel verts %zu", int(wm), lintel);
+    }
+    // The leaf: raised panels proud of both faces, darker than the leaf, and a lever handle on both faces.
+    MeshData leaf;
+    worldsprites::doors(leaf, {Door(800, 900, 100, 20, 100, 0)}, 0);
+    size_t panels = 0, lever = 0;
+    for (const Vert& v : leaf.v) {
+        panels += v.mat == kPlanks && (v.y < 900.75f - 0.5f || v.y > 919.25f + 0.5f) && v.z > 5;
+        lever += v.mat == kPlastic && (v.y <= 897.76f || v.y >= 922.24f);
+    }
+    CHECK_MSG(panels >= 16 && lever >= 8, "leaf panels %zu, lever %zu", panels, lever);
 }
 
 TEST(gpu_world_mesh_is_a_valid_triangle_list) {

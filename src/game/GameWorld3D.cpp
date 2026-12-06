@@ -25,6 +25,7 @@ namespace {
 
 constexpr float kH = static_cast<float>(WALL_WORLD_HEIGHT);
 constexpr float kDoorH = kH * 0.68f;
+constexpr float kDoorCasingW = 3.0f, kDoorCasingProud = 1.0f;   // a door casing's width and how far it stands proud
 
 uint32_t mix32(uint32_t h) {
     h ^= h >> 16;
@@ -617,6 +618,19 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
         floorQuad(m, -pad, 0, 0, Hm, -0.5f, true, c, fm);
         floorQuad(m, W, 0, W + pad, Hm, -0.5f, true, c, fm);
     }
+}
+
+Game::DoorwayLook Game::doorwayLook(bool sealed, int wall) const {
+    using namespace w3d;
+    if (sealed) return {kDiamond, 0x6a6c70, kDiamond, 0x6a6c70};
+    DoorwayLook look{kPlaster, 0xd8d2c6, kPlanks, 0x8c6a48};
+    if (wall >= 0) wallLook(static_cast<size_t>(wall), look.mat, look.rgb);
+    // Stained wood against plaster, painted white trim against brick and concrete.
+    if (look.mat != kPlaster) {
+        look.trimMat = kPlastic;
+        look.trim = 0xece8e0;
+    }
+    return look;
 }
 
 void Game::wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const {
@@ -1614,24 +1628,55 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
         bar(top - 7, top - 5, 5, 6, 0x6a6e72);
     };
 
-    // ---- the frame over every doorway (the leaves move, see buildDynamicMesh)
+    // ---- every doorway (the leaves move, see buildDynamicMesh): the wall over it in the neighbouring wall's own
+    // material and colour, a stone lintel over it on a street face of brick or concrete, a threshold, and a casing
+    // round the opening (two jambs and a head standing proud of both faces, lining the reveals).
     for (const Door& d : doors) {
-        m.box(static_cast<float>(d.x), static_cast<float>(d.y), kDoorH, static_cast<float>(d.x + d.w),
-              static_cast<float>(d.y + d.h), kH, d.sealed ? 0x6a6c70 : 0xd8d2c6, d.sealed ? kDiamond : kPlaster);
-        // In a two-storey facade the storey above the doorway is the neighbouring wall's.
-        const IRect dr = d.rect();
+        const IRect dr{static_cast<int>(d.x), static_cast<int>(d.y), static_cast<int>(d.w), static_cast<int>(d.h)};   // (closed)
         const bool alongX = d.w > d.h;
         const int cx = dr.x + dr.width / 2, cy = dr.y + dr.height / 2;
         const int probe[2][2] = {{alongX ? dr.x - 6 : cx, alongX ? cy : dr.y - 6},
                                  {alongX ? dr.x + dr.width + 6 : cx, alongX ? cy : dr.y + dr.height + 6}};
+        int nb = -1;
+        for (const auto& pr : probe) {
+            const int wi = wallAt(pr[0], pr[1], 0.99);
+            if (wi >= 0 && (wallMat[static_cast<size_t>(wi)] == WallMat::Brick || wallMat[static_cast<size_t>(wi)] == WallMat::Concrete
+                            || wallMat[static_cast<size_t>(wi)] == WallMat::Plaster)) {
+                nb = wi;
+                break;
+            }
+        }
+        const DoorwayLook look = doorwayLook(d.sealed, nb);
+        const float x0 = static_cast<float>(d.x), y0 = static_cast<float>(d.y);
+        const float x1 = static_cast<float>(d.x + d.w), y1 = static_cast<float>(d.y + d.h);
+        m.box(x0, y0, kDoorH, x1, y1, kH, look.rgb, look.mat);
+        if (!d.sealed) {
+            // (along, across) to world: a box spanning a0..a1 along the doorway, e0..e1 across it.
+            auto put = [&](float a0, float a1, float e0, float e1, float z0, float z1, uint32_t c, Mat mt) {
+                if (alongX) m.box(a0, e0, z0, a1, e1, z1, c, mt);
+                else m.box(e0, a0, z0, e1, a1, z1, c, mt);
+            };
+            const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1, c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+            const float w = kDoorCasingW, p = kDoorCasingProud;
+            put(A0 - w, A0 + 0.5f, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);       // jambs
+            put(A1 - 0.5f, A1 + w, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);
+            put(A0 - w, A1 + w, c0 - p, c1 + p, kDoorH - 0.5f, kDoorH + w, look.trim, look.trimMat);   // head
+            put(A0 + 0.5f, A1 - 0.5f, c0 - p, c1 + p, 0, 0.6f, 0x8a8478, kConcrete);   // threshold
+            const int face = nb >= 0 && look.mat != kPlaster ? outdoorFace(static_cast<size_t>(nb)) : 0;
+            if (face != 0) {
+                const float f = face > 0 ? c1 + p : c0 - p - 1.5f;
+                put(A0 - w - 5, A1 + w + 5, f, f + 1.5f, kDoorH + w, kDoorH + w + 6,
+                    look.mat == kBrick ? 0xb8b0a2 : 0xd6d0c4, kConcrete);   // lintel
+            }
+        }
+        // In a two-storey facade the storey above the doorway is the neighbouring wall's.
         for (const auto& pr : probe) {
             const int wi = wallAt(pr[0], pr[1], 0.99);
             if (wi >= 0 && (wallTint[static_cast<size_t>(wi)] & kTintStorey)) {
                 Mat mat;
                 uint32_t rgb;
                 wallLook(static_cast<size_t>(wi), mat, rgb);
-                m.box(static_cast<float>(d.x), static_cast<float>(d.y), kH, static_cast<float>(d.x + d.w),
-                      static_cast<float>(d.y + d.h), 2 * kH, rgb, mat);
+                m.box(x0, y0, kH, x1, y1, 2 * kH, rgb, mat);
                 break;
             }
         }
@@ -1819,8 +1864,21 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
         if (d.sealed) {
             m.box(x0, y0, dz, x1, y1, dz + kDoorH, 0xa02a22, w3d::kDiamond);
         } else {
-            m.box(x0, y0, dz, x1, y1, dz + kDoorH, d.locked ? 0x7a4a2a : 0x96643a, w3d::kPlanks);
+            const uint32_t leaf = d.locked ? 0x7a4a2a : 0x96643a;
+            m.box(x0, y0, dz, x1, y1, dz + kDoorH, leaf, w3d::kPlanks);
             const bool alongX = r.width >= r.height;
+            // Two raised panels on both faces (one box through the leaf, standing 0.6 proud of each face).
+            {
+                const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1, c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+                const float in = std::min(9.0f, (A1 - A0) * 0.18f);
+                for (const auto& [z0, z1] : {std::pair{dz + 9, dz + kDoorH * 0.46f}, std::pair{dz + kDoorH * 0.54f, dz + kDoorH - 9}}) {
+                    if (alongX) {
+                        m.box(A0 + in, c0 - 0.6f, z0, A1 - in, c1 + 0.6f, z1, shade32(leaf, 0.86f), w3d::kPlanks);
+                    } else {
+                        m.box(c0 - 0.6f, A0 + in, z0, c1 + 0.6f, A1 - in, z1, shade32(leaf, 0.86f), w3d::kPlanks);
+                    }
+                }
+            }
             if (d.barricaded) {
                 // Three boards nailed across, standing proud of both faces.
                 for (const float f : {0.22f, 0.5f, 0.76f}) {
@@ -1832,12 +1890,14 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
                     }
                 }
             }
-            // A handle on both faces.
+            // A lever handle on both faces: a round rose on the stile and a lever reaching back toward the middle.
             const float hz = dz + kDoorH * 0.5f;
             if (alongX) {
-                m.box(x1 - 16, y0 - 2, hz - 2, x1 - 8, y1 + 2, hz + 2, 0xc8c8c0, w3d::kPlastic);
+                m.box(x1 - 9, y0 - 1.2f, hz - 2.5f, x1 - 5, y1 + 1.2f, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
+                m.box(x1 - 17, y0 - 3, hz - 0.8f, x1 - 6, y1 + 3, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
             } else {
-                m.box(x0 - 2, y1 - 16, hz - 2, x1 + 2, y1 - 8, hz + 2, 0xc8c8c0, w3d::kPlastic);
+                m.box(x0 - 1.2f, y1 - 9, hz - 2.5f, x1 + 1.2f, y1 - 5, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
+                m.box(x0 - 3, y1 - 17, hz - 0.8f, x1 + 3, y1 - 6, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
             }
         }
     }
