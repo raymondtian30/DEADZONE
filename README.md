@@ -526,6 +526,8 @@ Enemies move through four awareness states. Each step down takes time: they stay
 
 **Grenades have to be noticed.** A soldier runs from a frag only if he sees it land (in his view, or right beside him) or hears it bounce close by, and each takes his own moment (0.2 to 0.6 s) to react; a soldier with his back to a grenade that lands quietly, or one still blinded by a flashbang, does not run. He runs straight to a spot farther from it, out of its sight if he can, never past it; cornered with it between him and the way out, he holds where he is.
 
+**Soldiers throw grenades too.** A rifleman carries one frag. Once he has lost you for about 3 seconds behind something his rounds cannot pass (low cover, a corner, a room), about 5 to 25 m away and seen no longer than 10 s ago, he lobs it at where he last saw you: he shouts "Get down!", stands for 0.6 s and throws, and the grenade lands within about 3.5 m of that spot on the same flight a thrown grenade of yours takes. He only throws where none of his mates are (or are heading), only one soldier throws every 12 seconds across the squad, and a hit, a flashbang or running from a grenade puts the throw off. Move when you hear the shout. A soldier killed by his own side's grenade is nobody's kill. Tuning: `ENEMY_GRENADE_*` in [src/core/Balance.h](src/core/Balance.h).
+
 **They duck.** A soldier in cover behind something waist-high (sandbags, a car, a crate, a nest wall) ducks below it while he reloads, between bursts and with your rounds cracking past him, and rises to fire. Ducked, he is a smaller, lower target, his muzzle is lower, and he cannot see over the cover either.
 
 **Cover is cover.** A soldier taking cover picks a spot with the wall or prop between him and you, at its edge where he can lean out to fire, rather than a spot against the wrong side of a wall out in the open.
@@ -680,7 +682,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.50.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

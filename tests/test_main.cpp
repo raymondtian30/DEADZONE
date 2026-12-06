@@ -926,6 +926,69 @@ TEST(soldiers_run_from_a_grenade_they_notice_and_escape_corners) {
     CHECK(std::hypot(o.enemy(0).x - 1650, o.enemy(0).y - 1500) > 250);
 }
 
+// A rifleman who has lost you behind a wall his rounds cannot pass (chest-high, so a lob clears it) throws a frag at where he last saw you, after
+// the hidden time, landing near that spot; a second soldier does not throw within the squad cooldown; nobody throws
+// at a spot he can just shoot at, or with a squad mate near it (#95).
+TEST(a_soldier_throws_a_frag_at_a_player_hidden_behind_a_wall) {
+    struct Result {
+        int thrown = 0;
+        double landErr = 1e9;
+    };
+    auto scenario = [](bool wall, bool mateNear, bool second) {
+        GameTest t;
+        std::vector<IRect> walls;
+        if (wall) {
+            walls.push_back({1400, 1250, 20, 500});
+        }
+        t.setMap(walls, {}, ZoneType::Street, {0.7f});   // chest-high: he cannot shoot past it, but can lob over
+        t.clearAllSoldiers();
+        t.placePlayer(1700, 1500, cfg::kPi);
+        auto hunter = [&](double x, double y) {
+            Enemy& e = t.addEnemy(x, y, 0, bal::Personality::Cautious);
+            e.aw.alarm();
+            e.aw.state = AwareState::Combat;
+            e.tactic = Tactic::Assault;
+            e.hasLkp = true;
+            e.lkp = {1700, 1500};
+            e.lkpAge = 0;
+            e.lostSightT = bal::ENEMY_GRENADE_MIN_HIDDEN + 0.1;
+        };
+        hunter(1000, 1500);
+        if (second) {
+            hunter(1000, 1200);
+        }
+        if (mateNear) {
+            Enemy& m = t.addEnemy(1700, 1350, cfg::kPi, bal::Personality::Sentry);
+            m.blindT = 30;   // (he must not shoot the player dead before the others decide)
+        }
+        Result r;
+        Vec2 last{0, 0};
+        for (int i = 0; i < 60 * 4; ++i) {
+            t.player().health = 100;
+            t.run(1.0 / 60);
+            bool live = false;
+            for (const Grenade& g : t.grenades()) {
+                if (g.enemy) {
+                    live = true;
+                    last = {g.x, g.y};
+                }
+            }
+            if (!live && last.x != 0 && r.landErr > 1e8) {
+                r.landErr = std::hypot(last.x - 1700, last.y - 1500);
+            }
+        }
+        for (size_t i = 0; i < t.enemyCount(); ++i) {
+            r.thrown += bal::ENEMY_GRENADES - t.enemy(i).grenades;
+        }
+        return r;
+    };
+    const Result hidden = scenario(true, false, true);
+    CHECK_MSG(hidden.thrown == 1, "%d frags thrown (one, the cooldown holding the second man)", hidden.thrown);
+    CHECK_MSG(hidden.landErr < bal::ENEMY_GRENADE_LAND_TOL + 40, "went off %.0f units from where he saw you", hidden.landErr);
+    CHECK(scenario(false, false, false).thrown == 0);   // in the open he shoots, not throws
+    CHECK(scenario(true, true, false).thrown == 0);     // his mate is by the spot
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});
