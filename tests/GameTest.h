@@ -1190,6 +1190,10 @@ struct GameTest {
         }
         return n;
     }
+    gunmodel::GrenadeInWorld grenadeInWorld(double x, double y, double h, double depth, bool depthTest) {
+        game.pixDepth.assign(size_t(cfg::WIDTH) * cfg::HEIGHT, 1e9f);
+        return game.grenadeInWorld(x, y, h, depth, depthTest);
+    }
     size_t veilVerts() {
         w3d::MeshData m;
         game.addAtmosphere(m);

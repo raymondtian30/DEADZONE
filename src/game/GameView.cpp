@@ -174,6 +174,19 @@ bool Game::screenVignette(double& r0, double& r1, double& maxAlpha) const {
 
 // The depth buffer restoreNearer clips a sprite against: pixDepth, or pixDepth with the ground in front for a
 // soldier on another floor.
+gunmodel::GrenadeInWorld Game::grenadeInWorld(double x, double y, double h, double depth, bool depthTest) const {
+    gunmodel::GrenadeInWorld w;
+    const Vec2 e = eye();
+    const double dz = (h - eyeFrac()) * cfg::WALL_WORLD_HEIGHT;
+    const double dist = std::sqrt((x - e.x) * (x - e.x) + (y - e.y) * (y - e.y) + dz * dz);
+    // The same haze rule as a soldier (drawSoldier3D): the fog by distance, and mist between the eye and it.
+    w.haze = 1.0 - (1.0 - envLook.fogAmount(dist)) * (1.0 - bal::MIST_FADE * mistCover(e.x, e.y, x, y));
+    w.fog = envLook.fog;
+    w.depth = depth;
+    w.sceneDepth = depthTest && pixDepth.size() == static_cast<size_t>(cfg::WIDTH) * cfg::HEIGHT ? pixDepth.data() : nullptr;
+    return w;
+}
+
 const float* Game::depthFor(bool otherFloor) const {
     if (!otherFloor) {
         return pixDepth.data();
