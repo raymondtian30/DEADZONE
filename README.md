@@ -540,6 +540,7 @@ Enemies move through four awareness states. Each step down takes time: they stay
 
 **Grenades have to be noticed.** A soldier runs from a frag only if he sees it land (in his view, or right beside him) or hears it bounce close by, and each takes his own moment (0.2 to 0.6 s) to react; a soldier with his back to a grenade that lands quietly, or one still blinded by a flashbang, does not run. He runs straight to a spot farther from it, out of its sight if he can, never past it; cornered with it between him and the way out, he holds where he is.
 
+**They need a moment to react.** After a soldier makes you out, his first shot waits for his reaction time. It is longer the harder you were to see: far off (up to 2.5 times), at the edge of his view (up to 2.2 times), standing where the lights are out (unless your torch is on), and at dusk, at night or in fog. It is never under 0.12 s (scaled by difficulty).
 **Their aim settles in.** A rifleman or machine gunner who has just got you in view fires wide at first (his rounds crack past you: a warning), then tightens over about 1.2 seconds of tracking you, to about 40% of the first spread. Breaking his line of sight unsettles his aim again, though it fades at half the rate it built. Snipers keep their own aim build-up.
 
 **They duck.** A soldier in cover behind something waist-high (sandbags, a car, a crate, a nest wall) ducks below it while he reloads, between bursts and with your rounds cracking past him, and rises to fire. Ducked, he is a smaller, lower target, his muzzle is lower, and he cannot see over the cover either.
@@ -698,7 +699,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.44.0
+version 12.45.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

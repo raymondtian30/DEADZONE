@@ -200,6 +200,15 @@ inline constexpr double VIS_PERIPHERAL = 0.72;
 inline constexpr double REACTION_UNAWARE = 0.6;
 inline constexpr double REACTION_ALERT = 0.16;
 inline constexpr double REACTION_AMBUSH = 0.12;
+// The reaction grows with how hard you are to make out when he first sees you (#85): far off, at the edge of his
+// view, in the dark where the lights are out (not with your torch on), at dusk, night or in fog (envLook.detect).
+// Each term adds this share of the base at its worst. Never under the floor (scaled by the difficulty like the rest;
+// low enough that an ambush and the quick personalities keep their edge).
+inline constexpr double REACTION_FAR = 1.5;        // at the end of his sight range
+inline constexpr double REACTION_EDGE = 1.2;       // at the edge of his view cone
+inline constexpr double REACTION_DARK = 0.6;       // standing where the lights are out
+inline constexpr double REACTION_WEATHER = 0.6;    // per unit of lost detection (night 0.4, fog 0.2, dusk 0.15)
+inline constexpr double REACTION_FLOOR = 0.12;
 inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
 inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
