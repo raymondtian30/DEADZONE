@@ -829,9 +829,7 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
     BuildingKind use = BuildingKind::Office;
     if (forceLook_ > 0) {
         look = static_cast<uint8_t>(forceLook_);
-        if (forceKind_ != BuildingKind::Office) {
-            use = forceKind_;
-        }
+        use = forceKind_;
     } else if (zone == ZoneType::Interior && !noWindows_) {
         uint32_t h = static_cast<uint32_t>(r.x) * 73856093u ^ static_cast<uint32_t>(r.y) * 19349663u
                 ^ static_cast<uint32_t>(r.width) * 83492791u ^ static_cast<uint32_t>(r.height) * 2971215073u
@@ -912,7 +910,6 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
     officeRooms_ = false;
 }
 
-// BSP rooms. Every split wall gets one doorway, so the rooms form a
 // A generated building with a footprint of its own: a plain rectangle, or an L, a T or a U. The shape is a main
 // block with one or two wings on one long side, each wing a rectangle that shares the main block's wall and is
 // joined to it by a wide opening. Every piece is an ordinary rectangular building to the rest of the game (rooms,
@@ -941,7 +938,9 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
         building(b, outer, inner, ZoneType::Interior, minRoom, sidesMask, minOpenings);
         return;
     }
-    const int mainH = std::max(420, b.height * 54 / 100);
+    // The main block keeps the larger share, deep enough for a flight of stairs with a landing at each end
+    // (a block 420 deep often had no spot for one, so it lost the upper floor the whole building used to have).
+    const int mainH = std::max(520, b.height * 60 / 100);
     const int wingH = b.height - mainH;
     const IRect main{b.x, below ? b.y : b.y + wingH, b.width, mainH};
     building(main, outer, inner, ZoneType::Interior, minRoom, sidesMask, minOpenings);
@@ -968,6 +967,7 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
         building(wing, outer, inner, ZoneType::Interior, minRoom, sidesMask & ~(below ? kTop : kBottom), 1, true,
                  below ? kTop : kBottom);
         forceLook_ = 0;
+        forceKind_ = BuildingKind::Office;
         buildings_.back().wing = true;
         // The way through: a wide doorless opening in the shared wall, where both sides are open floor.
         const int ow = 150;
@@ -999,6 +999,7 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
     }
 }
 
+// BSP rooms. Every split wall gets one doorway, so the rooms form a
 // connected tree; splits avoid landing on an existing doorway.
 void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) {
     const bool canV = a.width >= 2 * minRoom + kInnerT;

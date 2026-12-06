@@ -6238,16 +6238,20 @@ TEST(stair_landings_are_never_blocked) {
 
 // Each building is its own: a look (one colour of its wall material for the whole shell) and a use. Every piece
 // of a building's outer wall carries that building's look, a floor above takes it too, the building generated
-// next never repeats both, and a map with several buildings shows several looks and several uses.
+// next never repeats both, and a map with several buildings shows several looks and several uses. A wing of an L,
+// T or U (MapLayout::buildingWing) is part of the building before it, so it wears that building's look and use.
 TEST(every_building_has_its_own_look_and_use) {
     int maps = 0, buildings = 0;
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
         for (uint64_t seed = 1; seed <= 6; seed++) {
             Rng rng(seed * 31 + layout);
             MapLayout m = MapGenerator::generate(rng, layout);
-            CHECK(m.buildingLook.size() == m.buildings.size() && m.buildingKind.size() == m.buildings.size());
+            CHECK(m.buildingLook.size() == m.buildings.size() && m.buildingKind.size() == m.buildings.size()
+                  && m.buildingWing.size() == m.buildings.size());
             std::set<int> looks, kinds;
+            size_t whole = 0;   // the building the current one is a wing of (itself, when it is not a wing)
             for (size_t b = 0; b < m.buildings.size(); b++) {
+                CHECK(b > 0 || !m.buildingWing[b]);
                 buildings++;
                 const int look = m.buildingLook[b];
                 CHECK_MSG(look >= 1 && look <= 7, "layout %d seed %d: building %zu has no look", layout,
@@ -6255,9 +6259,14 @@ TEST(every_building_has_its_own_look_and_use) {
                 CHECK(m.buildingKind[b] < static_cast<uint8_t>(BuildingKind::Count));
                 looks.insert(look);
                 kinds.insert(m.buildingKind[b]);
-                if (b > 0) {
-                    CHECK_MSG(look != m.buildingLook[b - 1], "layout %d seed %d: buildings %zu and %zu look the same",
-                              layout, static_cast<int>(seed), b - 1, b);
+                if (b > 0 && m.buildingWing[b]) {
+                    CHECK_MSG(look == m.buildingLook[whole] && m.buildingKind[b] == m.buildingKind[whole],
+                              "layout %d seed %d: wing %zu does not match its building %zu", layout,
+                              static_cast<int>(seed), b, whole);
+                } else if (b > 0) {
+                    CHECK_MSG(look != m.buildingLook[whole], "layout %d seed %d: buildings %zu and %zu look the same",
+                              layout, static_cast<int>(seed), whole, b);
+                    whole = b;
                 }
                 // The window walls of its shell all carry its look.
                 const IRect& r = m.buildings[b];
@@ -12856,6 +12865,20 @@ TEST(building_shells_are_closed) {
                 if (b.x == m.compound.x && b.y == m.compound.y && b.width == m.compound.width) continue;   // the compound's own ground
                 for (int side = 0; side < 4; side++) {
                     auto gaps = shellGaps(m, b, side);
+                    // A wing of an L, T or U stands against this side: the openings through to it are inside the
+                    // building, not holes in its shell.
+                    const bool horiz = side < 2;
+                    const IRect strip = horiz ? IRect{b.x, side == 0 ? b.y : b.y + b.height - 30, b.width, 30}
+                                              : IRect{side == 2 ? b.x : b.x + b.width - 30, b.y, 30, b.height};
+                    gaps.erase(std::remove_if(gaps.begin(), gaps.end(), [&](const std::pair<int, int>& g) {
+                        for (size_t k = 0; k < m.buildings.size(); k++) {
+                            const IRect& w = m.buildings[k];
+                            if (!m.buildingWing[k] || !w.intersects(strip) || (w.x == b.x && w.y == b.y)) continue;
+                            const int lo = horiz ? w.x : w.y, hi = lo + (horiz ? w.width : w.height);
+                            if (g.second >= lo && g.second + g.first <= hi) return true;
+                        }
+                        return false;
+                    }), gaps.end());
                     int big = 0;
                     for (auto& g : gaps) {
                         big += g.first > 245;
