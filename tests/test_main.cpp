@@ -1660,6 +1660,49 @@ TEST(test_shards_cover_every_test_once) {
     }
 }
 
+// Hills are smooth mounds, not terraces (#188): the drawn surface meets the ground at the foot, rises without a
+// step anywhere, and stays near the ground the rings give you to stand on.
+TEST(hills_are_drawn_as_smooth_mounds_that_follow_the_ground_you_stand_on) {
+    int hills = 0;
+    for (const auto& ls : {std::pair<int, int>{2, 3}, {2, 1}, {8, 1}, {4, 2}}) {
+        GameTest t(ls.first, static_cast<uint64_t>(ls.second));
+        for (size_t i = 0; i < t.walls().size(); i++) {
+            if (!t.hillBase(i)) continue;
+            hills++;
+            const IRect r = t.walls()[i];
+            const int n = bal::HILL_GRID;
+            const std::vector<float> z = t.hillField(i, n);
+            float peak = 0, worstStep = 0, worstOff = 0;
+            for (int j = 0; j <= n; j++) {
+                for (int k = 0; k <= n; k++) {
+                    const float h = z[static_cast<size_t>(j) * (n + 1) + k];
+                    peak = std::max(peak, h);
+                    if (j == 0 || k == 0 || j == n || k == n) CHECK(h == 0.0f);
+                    // Curvature (the change of slope from one cell to the next): a terrace edge is a sharp kink.
+                    if (k > 0 && k < n) worstStep = std::max(worstStep, std::fabs(z[static_cast<size_t>(j) * (n + 1) + k + 1] - 2 * h + z[static_cast<size_t>(j) * (n + 1) + k - 1]));
+                    if (j > 0 && j < n) worstStep = std::max(worstStep, std::fabs(z[static_cast<size_t>(j + 1) * (n + 1) + k] - 2 * h + z[static_cast<size_t>(j - 1) * (n + 1) + k]));
+                    const double x = r.x + 0.5 + (r.width - 1.0) * k / n, y = r.y + 0.5 + (r.height - 1.0) * j / n;
+                    if (j > 1 && k > 1 && j < n - 1 && k < n - 1)
+                        worstOff = std::max(worstOff, static_cast<float>(std::fabs(h - t.slopeHeightAt(x, y))));
+                }
+            }
+            // The rings rise 0.06 a step: smoothed, the slope bends gently (no kink of a ring step from one cell to the
+            // next), and the surface is never more than two ring steps from where you stand on it.
+            CHECK_MSG(peak > 0.2f, "layout %d seed %d: hill peak %.3f", ls.first, ls.second, peak);
+            CHECK_MSG(worstStep < 0.05f, "layout %d seed %d: a kink of %.3f", ls.first, ls.second, worstStep);
+            CHECK_MSG(worstOff < 0.12f, "layout %d seed %d: %.3f off the standing height", ls.first, ls.second, worstOff);
+            // Exactly one foot ring per hill draws.
+            int bases = 0;
+            for (size_t j = 0; j < t.walls().size(); j++) {
+                const IRect o = t.walls()[j];
+                if (t.isSlope(j) && r.contains(o.x + o.width / 2, o.y + o.height / 2)) bases += t.hillBase(j);
+            }
+            CHECK(bases == 1);
+        }
+    }
+    CHECK(hills >= 1);
+}
+
 TEST(no_shooting_through_walls) {
     GameTest t;
     t.setMap({{2600, 1500, 40, 600}});

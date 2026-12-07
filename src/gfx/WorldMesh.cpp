@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 
 #include "gfx/World3D.h"
@@ -131,6 +132,34 @@ void MeshData::limb(const float* p0, const float* p1, float r0, float r1, int n,
     for (int i = 0; i < n; i++) {
         const uint32_t q = base + static_cast<uint32_t>(i) * 2;
         idx.insert(idx.end(), {q, q + 2, q + 3, q, q + 3, q + 1});
+    }
+}
+
+void MeshData::heightfield(float x0, float y0, float x1, float y1, int nx, int ny, const float* z, uint32_t rgb, Mat m) {
+    if (nx < 1 || ny < 1) {
+        return;
+    }
+    const float dx = (x1 - x0) / nx, dy = (y1 - y0) / ny;
+    auto at = [&](int i, int j) { return z[std::clamp(j, 0, ny) * (nx + 1) + std::clamp(i, 0, nx)]; };
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    for (int j = 0; j <= ny; j++) {
+        for (int i = 0; i <= nx; i++) {
+            // The normal from the slope across the neighbours (central differences).
+            const float gx = (at(i + 1, j) - at(i - 1, j)) / (dx * (i > 0 && i < nx ? 2.0f : 1.0f));
+            const float gy = (at(i, j + 1) - at(i, j - 1)) / (dy * (j > 0 && j < ny ? 2.0f : 1.0f));
+            const float len = std::sqrt(gx * gx + gy * gy + 1.0f);
+            const float n[3] = {-gx / len, -gy / len, 1.0f / len};
+            v.push_back(makeVert(x0 + dx * i, y0 + dy * j, at(i, j), n, rgb, 255, m, 0));
+        }
+    }
+    for (int j = 0; j < ny; j++) {
+        for (int i = 0; i < nx; i++) {
+            const uint32_t a = base + static_cast<uint32_t>(j * (nx + 1) + i), b = a + 1;
+            const uint32_t c = a + static_cast<uint32_t>(nx + 1), d = c + 1;
+            for (uint32_t k : {a, b, d, a, d, c}) {
+                idx.push_back(k);
+            }
+        }
     }
 }
 

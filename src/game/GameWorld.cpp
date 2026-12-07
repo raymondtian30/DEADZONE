@@ -658,6 +658,60 @@ double Game::slopeHeightAt(double x, double y) const {
     return top;
 }
 
+bool Game::hillBase(size_t wall) const {
+    if (!isSlope(wall)) {
+        return false;
+    }
+    const IRect& r = walls[wall];
+    for (size_t j = 0; j < walls.size(); j++) {
+        const IRect& o = walls[j];
+        if (j != wall && isSlope(j) && o.x <= r.x && o.y <= r.y && o.x + o.width >= r.x + r.width
+            && o.y + o.height >= r.y + r.height && (o.width > r.width || o.height > r.height)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<float> Game::hillField(size_t baseWall, int n) const {
+    const IRect& r = walls[baseWall];
+    const int s = n + 1;
+    std::vector<float> z(static_cast<size_t>(s) * s, 0.0f), t(z.size());
+    for (int j = 0; j < s; j++) {
+        for (int i = 0; i < s; i++) {
+            // (inside the foot by a hair, so the edge samples read the ring they sit on)
+            const double x = r.x + 0.5 + (r.width - 1.0) * i / n, y = r.y + 0.5 + (r.height - 1.0) * j / n;
+            z[static_cast<size_t>(j) * s + i] = static_cast<float>(slopeHeightAt(x, y));
+        }
+    }
+    // A few 3x3 box blurs turn the terraces into a slope; the foot is held at the ground so the mound meets it.
+    for (int pass = 0; pass < bal::HILL_SMOOTH_PASSES; pass++) {
+        for (int j = 0; j < s; j++) {
+            for (int i = 0; i < s; i++) {
+                float sum = 0;
+                int cnt = 0;
+                for (int dj = -1; dj <= 1; dj++) {
+                    for (int di = -1; di <= 1; di++) {
+                        const int ii = i + di, jj = j + dj;
+                        if (ii >= 0 && jj >= 0 && ii < s && jj < s) {
+                            sum += z[static_cast<size_t>(jj) * s + ii];
+                            cnt++;
+                        }
+                    }
+                }
+                t[static_cast<size_t>(j) * s + i] = sum / cnt;
+            }
+        }
+        for (int j = 0; j < s; j++) {
+            for (int i = 0; i < s; i++) {
+                const bool edge = i == 0 || j == 0 || i == n || j == n;
+                z[static_cast<size_t>(j) * s + i] = edge ? 0.0f : t[static_cast<size_t>(j) * s + i];
+            }
+        }
+    }
+    return z;
+}
+
 std::vector<Vec2> Game::hilltops() const {
     std::vector<Vec2> tops;
     for (size_t i = 0; i < walls.size(); i++) {
