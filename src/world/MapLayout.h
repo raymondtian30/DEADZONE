@@ -8,6 +8,7 @@
 
 #include "core/Config.h"
 #include "core/MathUtil.h"
+#include "core/Objectives.h"
 #include "world/Door.h"
 #include "world/Geometry.h"
 
@@ -118,6 +119,7 @@ struct Stage {
     IRect area;
     std::string title;      // "CLEAR THE WAREHOUSES"
     int gate = -1;          // index of the door that opens when this stage is cleared (-1: none)
+    uint8_t goal = 0;       // objective::Goal: what else opens the gate (set in play from MapLayout::objectiveKey)
     IRect garrisonArea(const IRect& compound) const {
         IRect a = area;
         if (compound.width > 0) {
@@ -171,6 +173,22 @@ struct MapLayout {
     // ---- stages (the large maps) ----
     std::vector<Stage> stages;
     Vec2 extraction{0, 0};           // where to go when the last stage is clear (snapped to open floor in play)
+    // The key the section goals and optional objectives are picked from: the same map always gives the same ones.
+    uint64_t objectiveKey() const {
+        uint64_t key = 0x5eed;
+        auto fold = [&](double v) { key = objective::mix(key ^ static_cast<uint64_t>(static_cast<int64_t>(v))); };
+        for (const Stage& s : stages) {
+            fold(s.area.x);
+            fold(s.area.y);
+            fold(s.area.width);
+            fold(s.area.height);
+        }
+        fold(extraction.x);
+        fold(extraction.y);
+        fold(spawn.x);
+        fold(spawn.y);
+        return key;
+    }
 
     // ---- levels ----
     int level = 0;                   // 0 ground floor, +1 an upper floor, -1 a basement

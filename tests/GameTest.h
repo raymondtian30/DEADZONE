@@ -332,6 +332,7 @@ struct GameTest {
         g.enemies.clear();
         g.soundEvents.clear();
         g.radioQueue.clear();
+        g.upperFacadeRows_.clear();
         g.levels.assign(1, Game::LevelData{});   // a custom map has just the one floor
         g.curLevel = 0;
         g.levelKind = 0;
@@ -534,6 +535,9 @@ struct GameTest {
     int levelKind() { return game.levelKind; }
     // ---- upper-floor windows ----
     IRect footprint() { return game.levelFootprint; }
+    windows::Row upperFacadeAt(Vec2 glass, bool xFace) const {
+        return game.upperWindowRowAt(glass.x, glass.y, xFace);
+    }
     bool windowWall(int i) { return game.isWindowWall(i); }
     windows::Row windowRowOf(int i) { return game.windowRow(i); }
     std::vector<int> brokenHere() const { return std::vector<int>(game.brokenPanes.begin(), game.brokenPanes.end()); }
@@ -658,6 +662,11 @@ struct GameTest {
     void paintAt(double x, double y, Paint p) {
         game.paint[static_cast<size_t>(static_cast<int>(y) / PAINT_CELL) * (cfg::MAP_W / PAINT_CELL) + static_cast<size_t>(static_cast<int>(x) / PAINT_CELL)] = p;
     }
+    // ---- first-run tips (#94) ----
+    void setHints(bool on) { game.options.hints = on; }
+    int hintNow() const { return game.hintNow_; }
+    size_t hintsQueued() const { return game.hintQueue_.size(); }
+    uint32_t& hintsSeen() { return game.profile_.hintsSeen; }
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
@@ -666,6 +675,20 @@ struct GameTest {
     int objectivesDoneCount() const { return game.mission_.objectives; }
     std::string objectiveLine() const { return game.objectiveText(); }
     void clearEnemies() { game.enemies.clear(); }
+    // ---- section goals (#97) ----
+    int stageGoal(size_t i) const { return game.stages[i].goal; }
+    bool stageGoalMet(int s) const { return game.stageGoalMet(s); }
+    std::string stageLine(int s) const { return game.stageLine(s); }
+    const Enemy* officer(int s) const { return game.stageOfficer(s); }
+    int officerCount(int s) const {
+        int n = 0;
+        for (const Enemy& e : game.enemies) n += e.hvt && e.stage == s;
+        for (const auto& l : game.levels) for (const Enemy& e : l.enemies) n += e.hvt && e.stage == s;
+        return n;
+    }
+    void killOfficer(int s) {
+        for (Enemy& e : game.enemies) if (e.hvt && e.stage == s && !e.dead) game.killEnemy(e, false);
+    }
     // ---- stages ----
     size_t stageCount() { return game.stages.size(); }
     bool stageDone(size_t i) { return game.stageDone[i] != 0; }
@@ -757,6 +780,11 @@ struct GameTest {
         game.player.laserOn = true;
         game.player.flashOn = true;
     }
+    uint32_t classicGroundPixel(double pitch) {
+        game.player.pitch = pitch;
+        game.renderGroundAndCeiling(cfg::HEIGHT / 2, 2000, 2000);
+        return game.worldPx[(cfg::HEIGHT - 10) * cfg::WIDTH + cfg::WIDTH / 2];
+    }
     bool flashlightOn() { return game.flashlightOn(); }
     static double cone(double a) { return Game::flashlightCone(a); }
     static double fall(double d) { return Game::flashlightFall(d); }
@@ -837,10 +865,23 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    // Fake audio: give every gun class a distant recording, so a shot's environment tail can be queued (#78).
+    void fakeGunTails() {
+        for (auto& set : game.sfx.guns) set.far = {audio.loadSample("sounds/real/fake_far", 1)};
+    }
+    size_t pendingSounds() const { return game.pendingSounds_.size(); }
+    double pendingTailDelay() const { return game.pendingSounds_.empty() ? -1 : game.pendingSounds_.front().t; }
+    shotspace::Space shotSpace() const { return game.shotSpace(); }
+    void gunSoundForTest() { game.gunSound(); }
     int reloadStage() const { return game.reloadStage; }      // staged reload sounds (#93): next event due
     int reloadEvents() const { return game.reloadEvents; }    // ... bits of the events played this reload
     void stepReload(double dt) { game.updateReload(dt); }
     // Fake audio: give the pistol reload a clip (the headless Audio has no assets folder, so the optional file is absent).
+    // Volume channels (#98): the channel a loaded sample was tagged with.
+    int voiceLineChannel() const { return game.sfx.voice.empty() || game.sfx.voice[0].empty() ? -1 : audio.sampleChannel(game.sfx.voice[0][0]); }
+    int painChannel() const { return game.sfx.pain.empty() ? -1 : audio.sampleChannel(game.sfx.pain[0]); }
+    int thunderChannel() const { return audio.sampleChannel(game.sfx.thunderFar); }
+    int rifleChannel() const { return audio.sampleChannel(game.sfx.rifle); }
     void fakePistolReloadClip() { game.sfx.reloadPistol = audio.loadSample("sounds/real/reload_pistol", 2); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
@@ -959,6 +1000,8 @@ struct GameTest {
     WallMat wallMatOf(size_t i) { return game.wallMat[i]; }
     uint8_t wallTintOf(size_t i) { return game.wallTint[i]; }
     int outdoorFace(size_t i) { return game.outdoorFace(i); }
+    int wallAtForTest(int x, int y) { return game.wallAt(x, y, 0.99); }
+    WallMat wallMatAt(int i) const { return game.wallMat[static_cast<size_t>(i)]; }
     ZoneType zoneAt(double x, double y) { return game.zoneAt(x, y); }
     bool navWalkable(double x, double y) { return game.nav.walkableAt(x, y); }
     // Every wall added by setMap() (all but the four border walls) gets this material.
@@ -1207,6 +1250,11 @@ struct GameTest {
     std::vector<Enemy>& enemies() { return game.enemies; }
     std::vector<Door>& doors() { return game.doors; }
     std::vector<IRect>& walls() { return game.walls; }
+    bool isSlope(size_t i) const { return game.isSlope(i); }
+    bool hillBase(size_t i) const { return game.hillBase(i); }
+    std::vector<float> hillField(size_t i, int n) const { return game.hillField(i, n); }
+    double slopeHeightAt(double x, double y) const { return game.slopeHeightAt(x, y); }
+    const std::vector<Zone>& zones() const { return game.zones; }
     double meter() { return game.meterDb; }
     double verticalBob() const { return game.bobY; }
     double planarSpeed() { return std::hypot(game.velX, game.velY); }

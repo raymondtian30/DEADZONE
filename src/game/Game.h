@@ -14,6 +14,7 @@
 #include "ai/NavGrid.h"
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
+#include "core/ShotSpace.h"
 #include "core/AmbientBeds.h"
 #include "core/Balance.h"
 #include "core/Config.h"
@@ -69,6 +70,7 @@ struct GameOptions {
     bool freeRoam = false;          // the standard maps as an open sandbox: no objective, no extraction (--free-roam; tests)
     bool locks = false;             // rank locks (core/Progression.h): on for real play; off for tests, screenshots, --unlock-all
     bool profileReadOnly = false;   // --unlock-all: the profile is read but never written (nothing bought there is kept)
+    bool hints = false;             // first-run tips (core/Hints.h, #94): on for real play; off for tests and screenshots
 };
 
 // Enemy voice lines (Kenney voiceover pack); each also has a radio version.
@@ -162,6 +164,9 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 // `detail`: 0 far (plain), 1 middle distance, 2 close up (six times the sides on every round part, bevelled edges,
 // fingers, laces, straps). soldierDetailFor picks it from the figure's height on screen in pixels.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
+// One limb of that figure on its own (a leg, or with arm set an arm): the closed lofted mesh from root through the
+// knee or elbow to the end, bending toward bendHint when straight. For tests.
+m3::Model buildSoldierLimb(bool arm, m3::V3 root, m3::V3 joint, m3::V3 end, m3::V3 bendHint, int detail);
 // The small moving weapon attachment for a GPU-skinned soldier (same rifle styles as the procedural figure).
 m3::Model buildSoldierWeapon(const SoldierPose& pose, int detail);
 // The same weapon model without the rifle cache (the rifle is memoised per muzzle/detail/kind), the number of rifles
@@ -425,6 +430,7 @@ public:
     // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
     enum class UiSound { Hover, Click, Tab, Buy };
     void uiSound(UiSound s);
+    void previewChannel(int ch);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
     const difficulty::Scales& diff() const { return difficulty::scales(difficulty_); }
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
@@ -503,7 +509,8 @@ public:
     void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
     std::string objectiveText() const;   // the line the objective panel / the GPS shows
     std::string insertionObjective() const;
-    void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
+    void drawBanner(Canvas& g) const;
+    void drawHint(Canvas& g) const;      // the first-run tip on screen, if any (GameStagesRender.cpp, #94)    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
     bool compassUp = false;
     double compassRaise = 0;   // 0 down .. 1 in front of you
     double gpsRaise = 0;
@@ -760,6 +767,11 @@ private:
     };
     std::vector<LastMark> lastEnemyMarks(int stage) const;   // where the section's soldiers are (drawLastEnemies)
     void setupStages(const MapLayout& layout);
+    // Section goals (#97): the officer of each Goal::Hvt section is picked from its garrison once it is in place.
+    void assignStageOfficers();
+    bool stageGoalMet(int stage) const;          // the section's goal (not Clear) is done: its gate opens
+    const Enemy* stageOfficer(int stage) const;  // the living officer of a Goal::Hvt section, or null
+    std::string stageLine(int stage) const;      // the section's objective: its title, or its goal there
     // ---- optional objectives (GameObjectives.cpp) ----
     void setupObjectives(const MapLayout& layout);
     void updateObjectives(double dt);
@@ -788,6 +800,7 @@ private:
 
     // ---- GameFx.cpp: audio ----
     void loadSounds();
+    void tagSoundChannels();   // the volume channel of each sample (#98)
     bool searchSpotTaken(const Enemy& enemy, Vec2 p) const;   // a mate is heading there or checked it lately (#180)
     struct HoleLook { uint32_t rim, pit; w3d::Mat surface; };
     static HoleLook holeLook(WallMat m);   // a bullet hole's colours by what it is in (#126)
@@ -850,9 +863,9 @@ private:
     void applyAimFocus();   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
-    int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
+    int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow = nullptr) const;
     static bool rackOpen(double along, double v01);   // a see-through spot on a shelving rack's face
-    int materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
+    int materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow = nullptr) const;
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
     // ---- GameWorld.cpp ----
@@ -980,6 +993,11 @@ private:
     }
     bool isSlope(size_t wall) const { return wallMat[wall] == WallMat::Rock && (wallTint[wall] & kTintSlope); }
     double slopeHeightAt(double x, double y) const;   // the hill ground under a point (wall heights; 0 off a hill)
+    // A hill is drawn as one smooth mound over its base ring (#188); its stepped rings stay for collision and standing.
+    bool hillBase(size_t wall) const;   // a slope ring no other slope ring contains: the hill's foot
+    // The mound's heights (wall heights) at (n + 1) x (n + 1) points over the base ring: the rings' steps blurred
+    // into a slope, 0 along the foot.
+    std::vector<float> hillField(size_t baseWall, int n) const;
     std::vector<Vec2> hilltops() const;               // the middle of each hill's top ring (a place to watch from)
     double standZ(const Enemy& e) const { return slopeHeightAt(e.x, e.y); }   // how high a soldier stands (on a hill)
     // Where you stand after taking stair s off this floor... and the free spot nearest p (for arrivals).
@@ -1371,6 +1389,7 @@ private:
     void breachBlast(const Grenade& gr);     // the charge goes off: the door is blown off, soldiers behind it stunned
     void updateFlashEffects(double dt);
     void applyAudioSettings();
+    double rainLevel() const;   // RAIN AND THUNDER x AMBIENCE
     void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
     void updatePlayerMovement(double moved, double dt);
     void updateGrenades(double dt);
@@ -1382,7 +1401,8 @@ private:
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
     // soldiers inside it) that also makes the player easier to spot.
     bool flashlightOn() const { return wdef().light && player.flashOn && !player.holstered && player.health > 0; }
-    static double flashlightCone(double relAngle);                    // 0..1 across the beam
+    static double flashlightCone(double relAngle) { return flashlightConeCos(std::cos(relAngle)); }
+    static double flashlightConeCos(double c);                    // 0..1 across the beam
     static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
         return flashlightOn() ? 1.5 * flashlightCone(relAngle) * flashlightFall(dist) : 0.0;
@@ -1440,11 +1460,12 @@ private:
     struct DoorwayLook { w3d::Mat mat; uint32_t rgb; w3d::Mat trimMat; uint32_t trim; };
     DoorwayLook doorwayLook(bool sealed, int neighbourWall) const;
     void appendWorldWall(w3d::MeshData& m, size_t i) const;
-    void appendWorldOpenings(w3d::MeshData& m) const;
+    void appendWorldOpenings(w3d::MeshData& m, int hiddenUpper = -1) const;
     void appendDecor(w3d::MeshData& m) const;
     void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
+    void appendWarehouseRoofs(w3d::MeshData& m) const;   // trusses, purlins and skylights under a hall's roof (#192)
     void appendAdjacentFloors(w3d::MeshData& m) const;
-    void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
+    void buildWorldMesh(w3d::MeshData& m, int hiddenUpper = -1) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
     void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
     int outdoorFace(size_t wall) const;   // which face is out of doors: +1 the high side, -1 the low side, 0 neither or both
@@ -1816,6 +1837,14 @@ private:
         return (ambientSeed >> 8) / 16777216.0;
     }
     void updateAmbient(double dt);
+    // Gunshot environment tails (#78): the space round the player and the tails waiting to play.
+    shotspace::Space shotSpace() const;
+    struct PendingSound {
+        SampleId id;
+        double t, volume, pitch;
+    };
+    std::vector<PendingSound> pendingSounds_;
+    void updatePendingSounds(double dt);
     std::array<float, ambient::BED_COUNT> ambientBedLevels() const;   // the ambient beds for here and now (#169)
     const char* ambientEventName() const;
     // Total rise of the noise floor outdoors right now, dB: weather, ambient events and rolling thunder.
@@ -2001,7 +2030,6 @@ private:
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray
-    std::vector<double> flashCone;    // per screen column: flashlight beam strength
     std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
     std::vector<double> viewDirY;
     PixelImage wallTexture;
@@ -2082,6 +2110,13 @@ private:
         bool solid;
     };
     std::vector<DoorBox> doorBoxes;
+    struct UpperFacadeRow {
+        IRect wall;
+        windows::Row row;
+        int level;
+    };
+    std::vector<UpperFacadeRow> upperFacadeRows_;
+    const windows::Row& upperWindowRowAt(double x, double y, bool xFace) const;
     std::vector<IRect> upperBuildings;   // ground floor: buildings with an upper floor (their doors get a second storey too)
 
     // ---- levels (GameLevels.cpp) ----
@@ -2142,6 +2177,12 @@ private:
     std::vector<uint8_t> stageDone;
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
+    // ---- first-run tips (#94, GameStages.cpp) ----
+    std::vector<int> hintQueue_;   // hints::Hint ids waiting to be shown, oldest first
+    int hintNow_ = -1;             // the tip on screen (-1: none)
+    double hintT_ = 0;             // ...seconds it stays
+    void queueHint(int hint);      // once ever: skipped when the profile has seen it (marked seen once shown)
+    void updateHints(double dt);
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
     struct Checkpoint {
         int stage = 0;               // the section it is in (0: none)

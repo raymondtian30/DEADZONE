@@ -6,7 +6,10 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/Hints.h"
 #include "core/Objectives.h"
+#include "core/FontFiles.h"
+#include "core/ToneMap.h"
 #include <iterator>
 #include <regex>
 #include <algorithm>
@@ -15,7 +18,9 @@
 #include <chrono>
 #include <cstring>
 #include <cmath>
+#include <map>
 #include <set>
+#include <tuple>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -83,6 +88,7 @@
 #include "world/MapGenerator.h"
 
 #include "TestRunner.h"
+#include "world/WarehouseRoof.h"
 #include "GameTest.h"
 #include "MeshHash.h"
 
@@ -106,6 +112,28 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // ============================================================
 // SOUND MODEL
 // ============================================================
+
+TEST(the_bundled_typeface_loads_before_system_fonts) {
+    for (bool bold : {false, true}) {
+        std::vector<std::string> c = fontfiles::candidates("assets", bold);
+        CHECK(c.size() > 2);
+        CHECK(c[0] == std::string(bold ? "assets/fonts/bold.ttf" : "assets/fonts/regular.ttf"));  // player override
+        CHECK(c[1] == std::string("assets/") + (bold ? fontfiles::kBundledBold : fontfiles::kBundledRegular));
+        for (size_t i = 2; i < c.size(); ++i) {
+            CHECK(c[i].rfind("assets/", 0) != 0);  // only system fallbacks after the bundled face
+        }
+        // The bundled file is in the repo and is a TrueType font.
+        std::ifstream f(c[1], std::ios::binary);
+        unsigned char magic[4] = {};
+        f.read(reinterpret_cast<char*>(magic), 4);
+        CHECK(f.good());
+        CHECK(magic[0] == 0 && magic[1] == 1 && magic[2] == 0 && magic[3] == 0);
+    }
+    std::ifstream licence("assets/fonts/OFL.txt");
+    std::string first;
+    std::getline(licence, first);
+    CHECK(first.find("Barlow") != std::string::npos);
+}
 
 TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
     w3d::View v;
@@ -1642,6 +1670,197 @@ TEST(enemy_aim_settles_in_over_the_first_second_of_tracking) {
     CHECK(std::fabs(GameTest::aimWarmup(probe) - (1.0 + bal::AIM_WARMUP_MULT)) < 1e-9);
     probe.aimSettle = bal::AIM_WARMUP_TIME;
     CHECK(GameTest::aimWarmup(probe) == 1.0);
+}
+
+// CI splits the suite with TEST_SHARD=i/N: every test lands in exactly one shard, and bad specs are refused.
+TEST(test_shards_cover_every_test_once) {
+    int i, n;
+    CHECK(test::parseShard(nullptr, i, n) && i == 0 && n == 1);
+    CHECK(test::parseShard("3/16", i, n) && i == 3 && n == 16);
+    CHECK(!test::parseShard("16/16", i, n) && !test::parseShard("x", i, n) && !test::parseShard("1/0", i, n));
+    const int total = static_cast<int>(test::registry().size());
+    for (int shards : {1, 4, 16}) {
+        int covered = 0;
+        for (int s = 0; s < shards; s++) {
+            for (int k = 0; k < total; k++) covered += k % shards == s;
+        }
+        CHECK(covered == total);
+    }
+}
+
+// Hills are smooth mounds, not terraces (#188): the drawn surface meets the ground at the foot, rises without a
+// step anywhere, and stays near the ground the rings give you to stand on.
+TEST(hills_are_drawn_as_smooth_mounds_that_follow_the_ground_you_stand_on) {
+    int hills = 0;
+    for (const auto& ls : {std::pair<int, int>{2, 3}, {2, 1}, {8, 1}, {4, 2}}) {
+        GameTest t(ls.first, static_cast<uint64_t>(ls.second));
+        for (size_t i = 0; i < t.walls().size(); i++) {
+            if (!t.hillBase(i)) continue;
+            hills++;
+            const IRect r = t.walls()[i];
+            const int n = bal::HILL_GRID;
+            const std::vector<float> z = t.hillField(i, n);
+            float peak = 0, worstStep = 0, worstOff = 0;
+            for (int j = 0; j <= n; j++) {
+                for (int k = 0; k <= n; k++) {
+                    const float h = z[static_cast<size_t>(j) * (n + 1) + k];
+                    peak = std::max(peak, h);
+                    if (j == 0 || k == 0 || j == n || k == n) CHECK(h == 0.0f);
+                    // Curvature (the change of slope from one cell to the next): a terrace edge is a sharp kink.
+                    if (k > 0 && k < n) worstStep = std::max(worstStep, std::fabs(z[static_cast<size_t>(j) * (n + 1) + k + 1] - 2 * h + z[static_cast<size_t>(j) * (n + 1) + k - 1]));
+                    if (j > 0 && j < n) worstStep = std::max(worstStep, std::fabs(z[static_cast<size_t>(j + 1) * (n + 1) + k] - 2 * h + z[static_cast<size_t>(j - 1) * (n + 1) + k]));
+                    const double x = r.x + 0.5 + (r.width - 1.0) * k / n, y = r.y + 0.5 + (r.height - 1.0) * j / n;
+                    if (j > 1 && k > 1 && j < n - 1 && k < n - 1)
+                        worstOff = std::max(worstOff, static_cast<float>(std::fabs(h - t.slopeHeightAt(x, y))));
+                }
+            }
+            // The rings rise 0.06 a step: smoothed, the slope bends gently (no kink of a ring step from one cell to the
+            // next), and the surface is never more than two ring steps from where you stand on it.
+            CHECK_MSG(peak > 0.2f, "layout %d seed %d: hill peak %.3f", ls.first, ls.second, peak);
+            CHECK_MSG(worstStep < 0.05f, "layout %d seed %d: a kink of %.3f", ls.first, ls.second, worstStep);
+            CHECK_MSG(worstOff < 0.12f, "layout %d seed %d: %.3f off the standing height", ls.first, ls.second, worstOff);
+            // Exactly one foot ring per hill draws.
+            int bases = 0;
+            for (size_t j = 0; j < t.walls().size(); j++) {
+                const IRect o = t.walls()[j];
+                if (t.isSlope(j) && r.contains(o.x + o.width / 2, o.y + o.height / 2)) bases += t.hillBase(j);
+            }
+            CHECK(bases == 1);
+        }
+    }
+    CHECK(hills >= 1);
+}
+
+// A warehouse hall shows its roof structure (#192): trusses evenly across the long side, purlins across them, and
+// skylights between every other pair; small rooms get none.
+TEST(warehouse_halls_get_trusses_purlins_and_skylights) {
+    for (const IRect hall : {IRect{1000, 1000, 1800, 900}, IRect{500, 400, 700, 1600}}) {
+        const roof::Layout L = roof::layout(hall);
+        const bool alongX = hall.width >= hall.height;
+        CHECK(L.alongX == alongX);
+        const int longLen = alongX ? hall.width : hall.height, long0 = alongX ? hall.x : hall.y;
+        CHECK(L.trusses.size() >= 1);
+        int prev = long0;
+        for (int t : L.trusses) {
+            CHECK(t > long0 + roof::kTrussEvery / 3 && t < long0 + longLen - roof::kTrussEvery / 3);
+            if (prev != long0) CHECK(std::abs((t - prev) - roof::kTrussEvery) <= roof::kTrussEvery / 2);
+            prev = t;
+        }
+        CHECK(L.purlins.size() >= 2);
+        for (const roof::Span& sp : L.skylights) {
+            CHECK(sp.a1 - sp.a0 == roof::kSkylightWidth);
+            bool between = false;
+            for (size_t k = 0; k + 1 < L.trusses.size(); k++) between = between || (sp.a0 > L.trusses[k] && sp.a1 < L.trusses[k + 1]);
+            CHECK(between);
+        }
+    }
+    CHECK(roof::layout({0, 0, 300, 900}).trusses.empty());   // an office-sized room has a plain ceiling
+    // On a warehouse map the world mesh carries the structure (and the level still meets the triangle budget, see
+    // mesh_reference).
+    GameTest t(1, 4);
+    bool hall = false;
+    for (const Zone& z : t.zones()) hall = hall || (z.type == ZoneType::Warehouse && !roof::layout(z.r).trusses.empty());
+    CHECK(hall);
+}
+
+// Every wing of an L, T or U building opens into its main block (#412): through the wide opening cut in the
+// shared wall, or through a door of the main block on that wall inside the wing's span.
+TEST(every_building_wing_opens_into_its_main_block) {
+    int wings = 0, shut = 0;
+    for (int layout : {0, 3, 7}) {
+        for (uint64_t seed = 1; seed <= 8; seed++) {
+            Rng rng(seed);
+            const MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t b = 0; b < m.buildings.size(); b++) {
+                if (b >= m.buildingWing.size() || !m.buildingWing[b]) continue;
+                wings++;
+                const IRect& w = m.buildings[b];
+                // An opening cut through the shared wall, or a door of the main block on it, inside the wing's span.
+                bool open = false;
+                for (const IRect& a : m.arches) open = open || a.intersects(w);
+                for (const Door& d : m.doors) open = open || d.rect().intersects(w);
+                if (!open) {
+                    shut++;
+                    std::printf("    layout %d seed %d: wing %d,%d %dx%d has no way into its main block\n", layout,
+                                static_cast<int>(seed), w.x, w.y, w.width, w.height);
+                }
+            }
+        }
+    }
+    CHECK(wings > 0);
+    CHECK_MSG(shut == 0, "%d of %d wings shut off", shut, wings);
+}
+
+// The panel over a door in an outside wall is plastered on the room side, like the rest of that wall's inside, not
+// left in facade brick (#412).
+TEST(the_wall_over_a_door_is_plastered_on_the_room_side) {
+    int checked = 0;
+    for (uint64_t seed : {1, 2}) {
+        GameTest t(3, seed);   // the town: brick buildings with rooms
+        const w3d::MeshData m = t.worldMesh();
+        for (const Door& d : t.doors()) {
+            const bool alongX = d.w > d.h;
+            const int cx = static_cast<int>(d.x + d.w / 2), cy = static_cast<int>(d.y + d.h / 2);
+            const int nb = t.wallAtForTest(alongX ? static_cast<int>(d.x) - 6 : cx, alongX ? cy : static_cast<int>(d.y) - 6);
+            if (nb < 0 || t.wallMatAt(nb) != WallMat::Brick) continue;
+            const int face = t.outdoorFace(static_cast<size_t>(nb));
+            if (face == 0) continue;
+            const double c0 = alongX ? d.y : d.x, c1 = alongX ? d.y + d.h : d.x + d.w;
+            const double room = face > 0 ? c0 - 24 : c1 + 24;
+            const ZoneType z = t.zoneAt(alongX ? cx : room, alongX ? room : cy);
+            if (outdoor(z) || z == ZoneType::Warehouse) continue;
+            const double face0 = face > 0 ? c0 - 0.31 : c1 + 0.29;   // the skin's room-side face, a hair either way
+            bool plaster = false;
+            for (const w3d::Vert& v : m.v) {
+                // The patch's lower edge at the door head: the neighbouring wall's own skin runs floor to ceiling and
+                // has no corner there.
+                if (static_cast<int>(v.mat + 0.5f) != w3d::kPlaster || std::fabs(v.z - cfg::WALL_WORLD_HEIGHT * 0.68) > 0.5) continue;
+                const double along = alongX ? v.x : v.y, across = alongX ? v.y : v.x;
+                const double a0 = alongX ? d.x : d.y, a1 = alongX ? d.x + d.w : d.y + d.h;
+                if (along >= a0 - 0.5 && along <= a1 + 0.5 && std::fabs(across - face0) < 0.35) {
+                    plaster = true;
+                    break;
+                }
+            }
+            CHECK_MSG(plaster, "seed %d: door at %.0f,%.0f has facade brick over it indoors", static_cast<int>(seed), d.x, d.y);
+            checked++;
+        }
+    }
+    CHECK(checked > 0);
+}
+
+// A shot answers from the space round you (#78): the eight-ray classifier, and the tail the player's own shot queues.
+TEST(a_shot_gets_the_environment_tail_of_the_space_round_you) {
+    using namespace shotspace;
+    CHECK(classify({150, 160, 170, 180, 190, 200, 210, 220}, false) == Space::Tight);
+    CHECK(classify({300, 350, 400, 450, 500, 520, 560, 590}, false) == Space::Room);
+    CHECK(classify({700, 900, 1100, 1300, 1500, 1600, 1600, 1600}, false) == Space::Hall);
+    CHECK(classify({1600, 1600, 1600, 1600, 1600, 1600, 1600, 1600}, true) == Space::Open);
+    CHECK(classify({120, 130, 1600, 1600, 140, 150, 1600, 900}, true) == Space::Canyon);
+    CHECK(tail(Space::Tight).volume == 0);
+    CHECK(tail(Space::Hall).volume > tail(Space::Room).volume && tail(Space::Hall).delay > tail(Space::Room).delay);
+    // In the game: a closet gets no tail, a hall one that plays a moment after the report.
+    auto shoot = [](const std::vector<IRect>& walls, ZoneType z, size_t& queued, double& delay, Space& space) {
+        GameTest t(-1, 1, false, true);
+        t.setMap(walls, {}, z);
+        t.placePlayer(2000, 2000, 0);
+        t.fakeGunTails();
+        space = t.shotSpace();
+        t.gunSoundForTest();
+        queued = t.pendingSounds();
+        delay = t.pendingTailDelay();
+        t.run(0.2);
+        CHECK(t.pendingSounds() == 0);   // played and gone
+    };
+    size_t q;
+    double d;
+    Space sp;
+    // A 300 x 300 closet round the player.
+    shoot({{1840, 1840, 320, 10}, {1840, 2150, 320, 10}, {1840, 1840, 10, 320}, {2150, 1840, 10, 320}}, ZoneType::Interior, q, d, sp);
+    CHECK(sp == Space::Tight && q == 0);
+    // A 2000 x 1600 hall.
+    shoot({{1000, 1200, 2000, 10}, {1000, 2800, 2000, 10}, {1000, 1200, 10, 1600}, {3000, 1200, 10, 1600}}, ZoneType::Warehouse, q, d, sp);
+    CHECK(sp == Space::Hall && q == 1 && std::fabs(d - tail(Space::Hall).delay) < 1e-9);
 }
 
 TEST(no_shooting_through_walls) {
@@ -4590,6 +4809,60 @@ TEST(helmets_cost_money_and_absorb_damage) {
     CHECK(std::fabs((100 - armoured.player().health) - 20 * (1 - cosmetics::helmet(5).armor)) < 0.01);
 }
 
+// ---- #94: first-run tips, each shown once and remembered in the profile ----
+TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
+    auto key = [](int action) { return "<" + std::to_string(action) + ">"; };
+    for (int h = 0; h < hints::COUNT; h++) {
+        const std::string s = hints::text(static_cast<hints::Hint>(h), key);
+        CHECK_MSG(s.rfind("TIP: ", 0) == 0, "hint %d: %s", h, s.c_str());
+    }
+    CHECK(hints::text(hints::EMPTY, key).find("<" + std::to_string(settings::ACT_CHECK_AMMO) + ">") != std::string::npos);
+    CHECK(hints::text(hints::GPS, key).find("<" + std::to_string(settings::ACT_BIG_MAP) + ">") != std::string::npos);
+    CHECK(hints::allBits() == (1u << hints::COUNT) - 1u);
+
+    const std::string path = "build/test_profile_hints.txt";
+    Profile fresh;
+    CHECK(fresh.hintsSeen == 0);
+    fresh.hintsSeen = hints::bit(hints::START) | hints::bit(hints::GATE);
+    CHECK(fresh.save(path));
+    Profile back;
+    CHECK(back.load(path));
+    CHECK(back.hintsSeen == (hints::bit(hints::START) | hints::bit(hints::GATE)));
+    {
+        std::ofstream out(path);
+        out << "money 100\n";   // a new player's file from before tips: still to be shown
+    }
+    Profile newbie;
+    CHECK(newbie.load(path) && newbie.hintsSeen == 0);
+    {
+        std::ofstream out(path);
+        out << "money 100\nxp 5000\n";   // a veteran's file from before tips: none
+    }
+    Profile veteran;
+    CHECK(veteran.load(path) && veteran.hintsSeen == hints::allBits());
+    std::remove(path.c_str());
+
+    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is marked seen.
+    GameTest off(0, 1, false);
+    off.run(bal::HINT_FIRST_AT + 0.5);
+    CHECK(off.hintNow() < 0 && off.hintsSeen() == 0);
+    GameTest t(0, 1, false);
+    t.setHints(true);
+    t.run(bal::HINT_FIRST_AT - 1.0);
+    CHECK(t.hintNow() < 0);
+    t.run(1.5);
+    CHECK(t.hintNow() == hints::START && (t.hintsSeen() & hints::bit(hints::START)));
+    CHECK(t.hintsQueued() >= 1);   // the GPS tip waits its turn
+    t.run(bal::HINT_TIME + 0.2);
+    CHECK(t.hintNow() == hints::GPS);
+    // A profile that has seen them all shows none.
+    GameTest seen(0, 1, false);
+    seen.setHints(true);
+    seen.hintsSeen() = hints::allBits();
+    seen.run(bal::HINT_FIRST_AT + 0.5);
+    CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
+}
+
 TEST(profile_saves_and_loads_what_you_own) {
     const std::string path = "build/test_profile.txt";
     Profile a;
@@ -5558,6 +5831,31 @@ static std::function<bool(GameTest&)> windowOverStreet(double out) {
         int key = -1;
         return t.outerWindow(glass, outside, key, out, true);
     };
+}
+
+TEST(distant_upper_windows_match_the_upstairs_wall_and_its_partition_mask) {
+    GameTest* raw = nullptr;
+    Stair up;
+    CHECK(findUpperWithWindows(raw, up, windowOverStreet(1)));
+    std::unique_ptr<GameTest> t(raw);
+    if (!t) return;
+    const auto facade = t->openingMesh();
+    t->climb(up);
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 1, true));
+    if (key < 0) return;
+    const bool xFace = outside.x != glass.x;
+    const auto upstairs = t->windowRowOf(key / 64);
+    const auto distant = t->upperFacadeAt(glass, xFace);
+    CHECK(distant.start == upstairs.start && distant.count == upstairs.count && distant.blocked == upstairs.blocked);
+    // The cached row drives the classic wall slice and the 3D facade must place glass there too.
+    const double start = upstairs.windowStart((key % 64) / 2) + windows::kFrame;
+    CHECK(std::any_of(facade.v.begin(), facade.v.end(), [&](const w3d::Vert& v) {
+        return v.mat == w3d::kGlass && v.z > cfg::WALL_WORLD_HEIGHT
+            && std::abs((xFace ? v.y : v.x) - start) < 0.01
+            && std::abs((xFace ? v.x - glass.x : v.y - glass.y)) < 30;
+    }));
 }
 
 static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
@@ -7709,6 +8007,31 @@ TEST(rail_parts_go_on_the_rails_each_gun_has) {
     std::remove(path.c_str());
 }
 
+TEST(old_profile_with_overlapping_rail_parts_reloads_into_stable_free_positions) {
+    using namespace attach;
+    const int w = loadout::AK;
+    const std::string path = "build/test_profile_short_rail.txt";
+    {
+        std::ofstream out(path);
+        out << "att_owned " << ((uint64_t{1} << RAIL_KIT) | (uint64_t{1} << LASER_GREEN)
+                             | (uint64_t{1} << FLASHLIGHT)) << "\n";
+        for (int id : {RAIL_KIT, LASER_GREEN, FLASHLIGHT})
+            out << "fit_" << w << "_" << def(id).slot << " " << id << "\n";
+        out << "mount_" << w << "_1 90\nmount_" << w << "_4 90\n"
+            << "mount_" << w << "_2 0\nmount_" << w << "_5 0\n";
+    }
+    Profile first, next;
+    CHECK(first.load(path));
+    const Fit& f = first.fit[w];
+    CHECK(f[LASER] == LASER_GREEN && f[LIGHT] == FLASHLIGHT);
+    CHECK(f.spotFree(w, LASER, f.laserSide, f.laserSlide));
+    CHECK(f.spotFree(w, LIGHT, f.lightSide, f.lightSlide));
+    CHECK(first.save(path) && next.load(path));
+    CHECK(next.fit[w].laserSide == f.laserSide && next.fit[w].laserSlide == f.laserSlide);
+    CHECK(next.fit[w].lightSide == f.lightSide && next.fit[w].lightSlide == f.lightSlide);
+    std::remove(path.c_str());
+}
+
 TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     using namespace loadout;
     attach::Fit f;
@@ -8062,14 +8385,14 @@ TEST(intel_pays_only_when_you_extract_and_only_once) {
     uint64_t seed = 1;
     auto has = [](uint64_t sd, int kind) {
         GameTest g(7, sd, true);
-        for (const Objective& o : g.objectivesList()) if (o.kind == kind) return true;
+        for (const Objective& o : g.objectivesList()) if (o.kind == kind && !o.primary) return true;
         return false;
     };
     while (seed < 40 && !has(seed, 1)) seed++;
     CHECK(has(seed, 1));
     GameTest t(7, seed, true);
     size_t i = 0;
-    while (i < t.objectivesList().size() && t.objectivesList()[i].kind != 1) i++;
+    while (i < t.objectivesList().size() && (t.objectivesList()[i].kind != 1 || t.objectivesList()[i].primary)) i++;
     if (i == t.objectivesList().size()) { return; }
     t.clearEnemies();
     t.placeAtObjective(i);
@@ -8093,14 +8416,14 @@ TEST(a_planted_cache_charge_blows_after_its_fuse_and_pays_once) {
     uint64_t seed = 1;
     auto has = [](uint64_t sd, int kind) {
         GameTest g(7, sd, true);
-        for (const Objective& o : g.objectivesList()) if (o.kind == kind) return true;
+        for (const Objective& o : g.objectivesList()) if (o.kind == kind && !o.primary) return true;
         return false;
     };
     while (seed < 40 && !has(seed, 2)) seed++;
     CHECK(has(seed, 2));
     GameTest t(7, seed, true);
     size_t i = 0;
-    while (i < t.objectivesList().size() && t.objectivesList()[i].kind != 2) i++;
+    while (i < t.objectivesList().size() && (t.objectivesList()[i].kind != 2 || t.objectivesList()[i].primary)) i++;
     if (i == t.objectivesList().size()) { return; }
     t.clearEnemies();
     t.placeAtObjective(i);
@@ -8116,6 +8439,136 @@ TEST(a_planted_cache_charge_blows_after_its_fuse_and_pays_once) {
     CHECK(t.objectiveMoney() == bal::OBJ_CACHE_REWARD);
     t.run(1.0);
     CHECK(t.objectiveMoney() == bal::OBJ_CACHE_REWARD);
+}
+
+// ---- #97: a section can have a goal of its own besides "clear it": an officer, a laptop or a radio relay ----
+
+// The first map (large layouts 4..7, seeds 1..) whose section `s` has goal g; false when none is found.
+static bool findGoal(objective::Goal g, int& layout, uint64_t& seed, int& stage) {
+    for (uint64_t sd = 1; sd <= 12; sd++) {
+        for (int l = 4; l <= 7; l++) {
+            GameTest t(l, sd, true);
+            for (size_t i = 0; i < t.stageCount(); i++) {
+                if (t.stageGoal(i) == static_cast<int>(g)) {
+                    layout = l;
+                    seed = sd;
+                    stage = static_cast<int>(i);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
+    CHECK(objective::pickGoals(9, 3) == objective::pickGoals(9, 3));
+    CHECK(objective::pickGoals(9, 0).empty());
+    CHECK(objective::pickGoals(9, 1) == std::vector<objective::Goal>{objective::Goal::Clear});
+    for (uint64_t k = 0; k < 200; k++) {
+        const auto g = objective::pickGoals(k, 3);
+        CHECK(g[0] == objective::Goal::Clear);   // the way in is always a clear
+        CHECK(g[1] != objective::Goal::Clear || g[2] != objective::Goal::Clear);
+    }
+    CHECK(objective::placeOf("CLEAR THE WAREHOUSES") == "WAREHOUSES");
+    CHECK(objective::goalLine(objective::Goal::Hvt, "TAKE THE MANOR") == "TAKE OUT THE OFFICER IN THE MANOR");
+    CHECK(objective::goalLine(objective::Goal::Clear, "TAKE THE MANOR") == "TAKE THE MANOR");
+    bool seen[4] = {};
+    for (int layout = 4; layout <= 7; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            GameTest t(layout, seed, true), u(layout, seed, true);
+            for (size_t i = 0; i < t.stageCount(); i++) {
+                CHECK(t.stageGoal(i) == u.stageGoal(i));   // the same map, the same goals
+                seen[t.stageGoal(i)] = true;
+                const int officers = t.officerCount(static_cast<int>(i));
+                CHECK_MSG(officers == (t.stageGoal(i) == static_cast<int>(objective::Goal::Hvt) ? 1 : 0),
+                          "layout %d seed %llu stage %zu: %d officers", layout, static_cast<unsigned long long>(seed), i, officers);
+                CHECK(!t.stageGoalMet(static_cast<int>(i)) && !t.stageDone(i));
+            }
+            int primaries = 0;
+            for (size_t i = 0; i < t.objectivesList().size(); i++) {
+                const Objective& o = t.objectivesList()[i];
+                if (!o.primary) continue;
+                primaries++;
+                const int g = t.stageGoal(static_cast<size_t>(o.stage));
+                CHECK(g == static_cast<int>(objective::Goal::Data) || g == static_cast<int>(objective::Goal::Destroy));
+                CHECK(o.kind == (g == static_cast<int>(objective::Goal::Data) ? 3 : 2));
+                CHECK(t.stageOf(o.x, o.y) == o.stage);   // in its own section...
+                CHECK(t.objectiveReachable(i));          // ...on floor the gate leads to
+            }
+            int wanted = 0;
+            for (size_t i = 0; i < t.stageCount(); i++)
+                wanted += t.stageGoal(i) == static_cast<int>(objective::Goal::Data) || t.stageGoal(i) == static_cast<int>(objective::Goal::Destroy);
+            CHECK(primaries == wanted);
+        }
+    }
+    CHECK(seen[1] && seen[2] && seen[3]);   // every kind turns up somewhere
+}
+
+TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
+    int layout = 0, stage = 0;
+    uint64_t seed = 0;
+    CHECK(findGoal(objective::Goal::Hvt, layout, seed, stage));
+    if (layout == 0) return;
+    GameTest t(layout, seed, true);
+    for (int s = 0; s < stage; s++) t.killStage(s);
+    t.run(0.2);
+    CHECK(t.objectiveLine().find("TAKE OUT THE OFFICER") != std::string::npos);
+    const Enemy* o = t.officer(stage);
+    CHECK(o != nullptr && o->maxHealth > 60);
+    CHECK(!t.stageDone(static_cast<size_t>(stage)));
+    t.killOfficer(stage);
+    t.run(0.2);
+    CHECK(t.stageDone(static_cast<size_t>(stage)) && t.stageLeft(stage) > 0);   // his men are still there
+    if (static_cast<size_t>(stage) + 1 < t.stageCount()) CHECK(!t.gateSealed(static_cast<size_t>(stage)));
+}
+
+TEST(a_data_section_opens_when_its_download_finishes_and_progress_is_kept) {
+    int layout = 0, stage = 0;
+    uint64_t seed = 0;
+    CHECK(findGoal(objective::Goal::Data, layout, seed, stage));
+    if (layout == 0) return;
+    GameTest t(layout, seed, true);
+    size_t i = 0;
+    while (i < t.objectivesList().size() && !t.objectivesList()[i].primary) i++;
+    CHECK(i < t.objectivesList().size());
+    if (i == t.objectivesList().size()) return;
+    // (its garrison stays: a later section's soldiers are dormant until the sections before it are done)
+    t.placeAtObjective(i);
+    InputState hold;
+    hold.interact = true;
+    t.run(bal::OBJ_DOWNLOAD_TIME * 0.5, hold);
+    const double half = t.objectivesList()[i].plant;
+    CHECK(half > 0 && !t.objectivesList()[i].done && !t.stageGoalMet(stage));
+    CHECK(t.stageLine(stage).find("DOWNLOAD THE DATA") == 0 && t.stageLine(stage).find("%") != std::string::npos);
+    t.run(1.0);   // let go: kept, not reset
+    CHECK(t.objectivesList()[i].plant == half);
+    t.run(bal::OBJ_DOWNLOAD_TIME * 0.6, hold);
+    CHECK(t.objectivesList()[i].done);
+    t.run(0.1);
+    CHECK(t.stageDone(static_cast<size_t>(stage)));
+    CHECK(t.objectiveMoney() == 0);   // paid as the stage, not as an optional job
+}
+
+TEST(a_relay_section_opens_when_its_charge_goes_off) {
+    int layout = 0, stage = 0;
+    uint64_t seed = 0;
+    CHECK(findGoal(objective::Goal::Destroy, layout, seed, stage));
+    if (layout == 0) return;
+    GameTest t(layout, seed, true);
+    size_t i = 0;
+    while (i < t.objectivesList().size() && !t.objectivesList()[i].primary) i++;
+    CHECK(i < t.objectivesList().size());
+    if (i == t.objectivesList().size()) return;
+    t.placeAtObjective(i);
+    InputState hold;
+    hold.interact = true;
+    t.run(bal::OBJ_PLANT_TIME + 0.2, hold);
+    CHECK(t.objectivesList()[i].fuse >= 0 && !t.stageGoalMet(stage));
+    t.placePlayer(t.objectivesList()[i].x + 1500, t.objectivesList()[i].y, 0);
+    t.run(bal::OBJ_FUSE + 0.5);
+    CHECK(t.objectivesList()[i].done && t.stageGoalMet(stage) && t.stageDone(static_cast<size_t>(stage)));
+    CHECK(t.objectiveMoney() == 0);
 }
 
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
@@ -9506,10 +9959,73 @@ TEST(close_soldiers_are_far_more_detailed_and_far_ones_cheap) {
     const size_t mid = buildSoldierModel(pose, look, 1).polys.size();
     const size_t near = buildSoldierModel(pose, look, 2).polys.size();
     std::printf("    soldier polys: far %zu, mid %zu, near %zu\n", far, mid, near);
-    CHECK(near >= mid * 5);        // the MPFB face raised the middle LOD; close still has five times its detail
+    CHECK(near >= mid * 4);        // the MPFB face raised the middle LOD and the lofted limbs (#411) cost little up
+                                   // close; close still has four times its detail
     CHECK(mid > far && far < near / 10);   // and the far one stays cheap
     // The level is picked by size on screen.
     CHECK(soldierDetailFor(40) == 0 && soldierDetailFor(100) == 1 && soldierDetailFor(220) == 1 && soldierDetailFor(420) == 2);
+}
+
+// Soldier limbs are lofted meshes, not pipes (#411): closed and outward-facing in every pose, the knee and elbow
+// sharing one ring so a bent joint has no gap, and cheap at every distance.
+TEST(soldier_limbs_are_closed_shaped_meshes_within_budget) {
+    using m3::V3;
+    struct Pose {
+        V3 root, joint, end;
+    };
+    const double l = 0.222;
+    // Straight, bent at a right angle, and folded deep as in a crouch.
+    const Pose poses[] = {{{0, 0.5, 0}, {0, 0.5 - l, 0}, {0, 0.5 - 2 * l, 0}},
+                          {{0, 0.5, 0}, {0, 0.5 - l * 0.7, l * 0.7}, {0, 0.5 - l * 1.4, 0}},
+                          {{0, 0.3, 0}, {0, 0.3 + l * 0.17, l * 0.98}, {0, 0.3 - l * 0.17, 0.1}}};
+    const size_t budget[3] = {36, 64, 168};
+    for (int arm = 0; arm < 2; arm++) {
+        for (int detail = 0; detail <= 2; detail++) {
+            for (const Pose& p : poses) {
+                const m3::Model m = buildSoldierLimb(arm != 0, p.root, p.joint, p.end, V3{0, 0, 1}, detail);
+                CHECK_MSG(m.polys.size() <= budget[detail], "arm %d detail %d: %zu faces", arm, detail, m.polys.size());
+                // Every directed edge once, its reverse once: closed, no boundary, consistently wound.
+                auto key = [](V3 a) {
+                    return std::make_tuple(std::llround(a.x * 1e7), std::llround(a.y * 1e7), std::llround(a.z * 1e7));
+                };
+                std::map<std::pair<decltype(key(V3{})), decltype(key(V3{}))>, int> edges;
+                double volume = 0;
+                for (const m3::Poly3& f : m.polys) {
+                    for (int i = 0; i < f.n; i++) {
+                        edges[{key(f.p[i]), key(f.p[(i + 1) % f.n])}]++;
+                    }
+                    for (int i = 1; i + 1 < f.n; i++) {
+                        volume += m3::dot(f.p[0], m3::cross(f.p[i], f.p[i + 1])) / 6;
+                    }
+                }
+                int open = 0;
+                for (const auto& e : edges) {
+                    const auto back = edges.find({e.first.second, e.first.first});
+                    open += e.second != 1 || back == edges.end() || back->second != 1;
+                }
+                CHECK_MSG(open == 0, "arm %d detail %d: %d open or doubled edges", arm, detail, open);
+                CHECK_MSG(volume > 0.0005, "arm %d detail %d: volume %.5f (inside out?)", arm, detail, volume);
+                // Shaped, not a pipe: the straight limb is a quarter again as wide somewhere as at its far end (ankle,
+                // wrist).
+                if (&p != &poses[0]) {
+                    continue;
+                }
+                const V3 d2 = m3::normalized(p.end - p.joint);
+                const double lower = m3::length(p.end - p.joint);
+                double minR = 0, maxR = 0;
+                for (const m3::Poly3& f : m.polys) {
+                    for (int i = 0; i < f.n; i++) {
+                        const double r = std::fabs(f.p[i].x - p.root.x);   // half width across the hinge (x)
+                        maxR = std::max(maxR, r);
+                        if (m3::dot(f.p[i] - p.joint, d2) >= lower - 1e-9) {
+                            minR = std::max(minR, r);
+                        }
+                    }
+                }
+                CHECK_MSG(maxR > minR * 1.25 && minR > 0.01, "arm %d detail %d: widths %.3f..%.3f", arm, detail, minR, maxR);
+            }
+        }
+    }
 }
 
 TEST(the_outside_has_ground_detail_clutter_and_lamps) {
@@ -10349,6 +10865,49 @@ TEST(shooting_through_the_cabin_shoots_out_a_driving_cars_windows) {
     CHECK(t.car(0).hp < 500);
     t.run(3.0);
     CHECK(t.carGlassOut(0));                                  // and it stays out
+}
+
+// Cars have rounded bodywork with wheel arches, not a slab on a slab (#194): the shell is smoothly shaded, its corners
+// are rounded in plan, the body rises over each wheel, and it all stays inside the car's footprint and height.
+TEST(cars_have_rounded_bodywork_and_wheel_arches) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    t.carRef(ci).paint = 0;
+    w3d::MeshData mesh;
+    t.syncDynamicMeshInto(mesh);
+    const Car& c = t.car(ci);
+    const float L = static_cast<float>(bal::CAR_LEN / 2), W = static_cast<float>(bal::CAR_WID / 2);
+    const float top = static_cast<float>(cfg::WALL_WORLD_HEIGHT * 0.36), wheelR = std::min(top * 0.22f, W * 0.4f);
+    const float ch = static_cast<float>(std::cos(c.heading)), sh = static_cast<float>(std::sin(c.heading));
+    std::vector<uint32_t> near(mesh.v.size(), 0);
+    float archMin = 1e9f, endMaxY = 0;
+    std::set<std::tuple<int, int, int>> normals;
+    bool inside = true;
+    int verts = 0;
+    for (size_t i = 0; i < mesh.v.size(); i++) {
+        const w3d::Vert& v = mesh.v[i];
+        const float dx = v.x - static_cast<float>(c.x), dy = v.y - static_cast<float>(c.y);
+        if (dx * dx + dy * dy > 140 * 140) continue;
+        near[i] = 1;
+        verts++;
+        const float x = dx * ch + dy * sh, y = -dx * sh + dy * ch;   // along the car, across it
+        inside = inside && std::fabs(x) <= L + 6 && std::fabs(y) <= W + 7 && v.z >= -0.1f && v.z <= top + 11;
+        if (v.r != 0xc0 || v.g != 0x26 || v.b != 0x2a) continue;   // the red paint
+        normals.insert({static_cast<int>(std::lround(v.nx * 20)), static_cast<int>(std::lround(v.ny * 20)),
+                        static_cast<int>(std::lround(v.nz * 20))});
+        if (std::fabs(std::fabs(x) - 53.7f) < 1.5f && std::fabs(y) > W - 8) archMin = std::min(archMin, v.z);
+        if (std::fabs(x) > L - 0.5f && v.z < top * 0.4f) endMaxY = std::max(endMaxY, std::fabs(y));
+    }
+    size_t tris = 0;
+    for (size_t k = 0; k + 2 < mesh.idx.size(); k += 3) tris += near[mesh.idx[k]];
+    std::printf("    car: %d verts, %zu triangles, %zu paint normals, arch bottom %.1f, end half width %.1f\n", verts, tris,
+                normals.size(), archMin, endMaxY);
+    CHECK(inside);                                   // inside its footprint (mirrors and bumpers a touch out) and height
+    CHECK(normals.size() > 60);                      // smoothly rounded, not six flat faces
+    CHECK(archMin > wheelR * 1.5f && archMin < 1e8f);   // over the wheels the body is cut up into an arch
+    CHECK(endMaxY > 0 && endMaxY < W - 5);           // the corners are rounded off in plan
+    CHECK(tris < 2400);                              // and it stays cheap
 }
 
 TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
@@ -11883,6 +12442,18 @@ TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
     CHECK(lob < 3200);                  // but it is still a throw, not artillery
 }
 
+TEST(classic_flashlight_reaches_the_near_floor_only_when_aimed_down) {
+    GameTest t(0, 1);
+    t.setMap({});
+    t.setEnvironment(env::NIGHT, env::CLEAR);
+    t.fitLaserKind(4);
+    const auto down = t.classicGroundPixel(-0.5);
+    const auto up = t.classicGroundPixel(0.5);
+    t.toggleFlash();
+    CHECK(t.classicGroundPixel(0.5) == up);
+    CHECK(down > t.classicGroundPixel(-0.5));
+}
+
 TEST(a_flashlight_lights_a_cone_toggles_with_the_laser_key_and_reveals_the_player) {
     CHECK(attach::def(attach::FLASHLIGHT).laser == 4 && attach::def(attach::FLASHLIGHT).slot == attach::LIGHT);
     {   // the flashlight and a laser can be worn together, each in its own slot
@@ -12163,6 +12734,65 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
 // ============================================================
 // ASSETS
 // ============================================================
+
+TEST(volume_channels_scale_by_master_save_and_reach_the_audio) {
+    // (#98) EFFECTS, AMBIENCE, VOICES and MENU SOUNDS sliders: master x channel, saved, clamped.
+    settings::Settings s;
+    CHECK(s.effectsVolume == 1.0 && s.ambienceVolume == 1.0 && s.voiceVolume == 1.0 && s.uiVolume == 1.0);
+    s.masterVolume = 0.8;
+    s.effectsVolume = 0.5;
+    CHECK(std::fabs(s.channelGain(audiomix::CH_EFFECTS) - 0.4) < 1e-12);   // a gunshot at effects 0.5, master 0.8
+    CHECK(std::fabs(s.channelGain(audiomix::CH_VOICE) - 0.8) < 1e-12 && s.channelVolume(99) == 0.0);
+    s.voiceVolume = 7;
+    s.uiVolume = -1;
+    s.ambienceVolume = std::nan("");
+    s.clamp();
+    CHECK(s.voiceVolume == 1.0 && s.uiVolume == 0.0 && s.ambienceVolume == 1.0);
+
+    settings::Settings a;
+    a.effectsVolume = 0.25;
+    a.ambienceVolume = 0.5;
+    a.voiceVolume = 0.75;
+    a.uiVolume = 0.0;
+    const std::string path = "build/test_settings_channels.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path));
+    std::remove(path.c_str());
+    CHECK(b.effectsVolume == 0.25 && b.ambienceVolume == 0.5 && b.voiceVolume == 0.75 && b.uiVolume == 0.0);
+
+    // A moved slider is previewed on its own channel; RAIN AND THUNDER on ambience, MASTER with a menu click.
+    settings::Settings c = b;
+    CHECK(settings::volumePreviewChannel(b, c) == -1);
+    c.voiceVolume = 0.5;
+    CHECK(settings::volumePreviewChannel(b, c) == audiomix::CH_VOICE);
+    c = b;
+    c.weatherVolume = 0.3;
+    CHECK(settings::volumePreviewChannel(b, c) == audiomix::CH_AMBIENCE);
+    c = b;
+    c.masterVolume = 0.3;
+    CHECK(settings::volumePreviewChannel(b, c) == audiomix::CH_UI);
+
+    // The audio scales a sample by its channel: untagged samples are EFFECTS.
+    Audio au;
+    au.simulateLoadedForTest();
+    const SampleId id = au.loadSample("x", 1);
+    CHECK(au.sampleChannel(id) == audiomix::CH_EFFECTS && au.sampleChannel(-1) == audiomix::CH_EFFECTS);
+    au.setSampleChannel(id, audiomix::CH_UI);
+    au.setChannelVolume(audiomix::CH_UI, 2.0f);
+    CHECK(au.sampleChannel(id) == audiomix::CH_UI && au.channelVolume(audiomix::CH_UI) == 1.0f);
+
+    // In the game: callouts and cries are VOICES, thunder AMBIENCE, guns EFFECTS, and the sliders reach the mixer.
+    GameTest t(0, 1, false, true);
+    CHECK(t.voiceLineChannel() == audiomix::CH_VOICE && t.painChannel() == audiomix::CH_VOICE);
+    CHECK(t.thunderChannel() == audiomix::CH_AMBIENCE && t.rifleChannel() == audiomix::CH_EFFECTS);
+    settings::Settings g = t.game.settings();
+    g.effectsVolume = 0.0;
+    g.voiceVolume = 0.6;
+    t.game.setSettings(g);
+    CHECK(t.audio.channelVolume(audiomix::CH_EFFECTS) == 0.0f);
+    CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_VOICE) - 0.6) < 1e-6 && t.audio.channelVolume(audiomix::CH_UI) == 1.0f);
+}
 
 TEST(settings_clamp_roundtrip_and_defaults) {
     settings::Settings s;
@@ -14044,7 +14674,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
         {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
-        {WallMat::Car, 1520, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Car, 2076, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
@@ -14149,6 +14779,35 @@ TEST(world_mesh_material_helpers_use_scanned_models_up_close) {
         CHECK_MSG(scanned > 0, "material %d has no scanned vertices", kind);
         CHECK_MSG(plastic && inRange, "material %d scanned vertex attributes", kind);
         CHECK_MSG((cut > 0) == ex.cut, "material %d cutout vertices %zu", kind, cut);
+    }
+}
+
+TEST(long_racks_repeat_scanned_bays_and_cargo_in_both_directions) {
+    GameTest t(0, 1);
+    for (IRect r : {IRect{2000, 2000, 465, 45}, IRect{2000, 2000, 45, 465}}) {
+        t.setMap({r}, {}, ZoneType::Warehouse);
+        t.player().x = t.player().y = 2100;
+        t.setWallMat(4, WallMat::Rack);
+        std::vector<w3d::ModelPlacement> models;
+        {
+            worldmodel::Recorder record(&models);
+            t.wallMesh(4);
+        }
+        CHECK(models.size() == 9);
+        int shelves = 0;
+        for (const auto& model : models) {
+            CHECK(model.x0 >= r.x && model.x1 <= r.x + r.width);
+            CHECK(model.y0 >= r.y && model.y1 <= r.y + r.height);
+            if (model.file.find("steel_frame_shelves") != std::string::npos) ++shelves;
+            else CHECK(model.z0 > 0);
+        }
+        CHECK(shelves == 3);
+        t.setMap({r}, {}, ZoneType::Yard, {0.55f}); // The refinery represents outdoor pipes as low racks.
+        t.setWallMat(4, WallMat::Rack);
+        models.clear();
+        worldmodel::Recorder record(&models);
+        t.wallMesh(4);
+        CHECK(models.empty());
     }
 }
 
@@ -17110,6 +17769,54 @@ TEST(ogre_cluster_lamps_use_game_positions_positive_reach_and_separate_room_and_
         CHECK(lamp.reach == 160 && lamp.indoor == (radius < 0));
     }
     CHECK(worldlighting::kMaxLamps == 32);
+}
+
+TEST(the_tone_curve_rolls_off_highlights_instead_of_clipping) {
+    const float knee = static_cast<float>(bal::TONE_KNEE);
+    CHECK(tonemap::apply(0.0f) == 0.0f);
+    CHECK(tonemap::apply(-1.0f) == 0.0f);
+    for (float x : {0.05f, 0.2f, 0.5f, knee}) {
+        CHECK(std::abs(tonemap::apply(x) - x) < 1e-6f);   // the picture below the knee is unchanged
+    }
+    float prev = 0;
+    for (int i = 1; i <= 4000; ++i) {
+        const float x = i * 0.01f;
+        const float y = tonemap::apply(x);
+        CHECK(x < 3.0f ? y > prev : y >= prev);   // monotonic (strictly while float precision can show it)
+        CHECK(x < 4.0f ? y < 1.0f : y <= 1.0f);    // approaches white, never past it
+        prev = y;
+    }
+    // Continuous with the same slope at the knee.
+    CHECK(std::abs((tonemap::apply(knee + 1e-3f) - tonemap::apply(knee)) / 1e-3f - 1.0f) < 0.01f);
+    // Sunlit pale concrete (linear 1.0 to 2.0, all one white before) keeps visible steps between its shades.
+    CHECK(tonemap::apply(1.5f) - tonemap::apply(1.0f) > 0.04f);
+    CHECK(tonemap::apply(2.0f) - tonemap::apply(1.5f) > 0.01f);
+    // Exposure scales the light before the curve.
+    CHECK(std::abs(tonemap::apply(0.3f, 2.0f) - 0.6f) < 1e-6f);
+    // The shader carries the same curve and knee.
+    const std::string g = tonemap::glsl();
+    CHECK(g.find("#define TONE_KNEE " + std::to_string(knee)) == 0);
+    CHECK(g.find("uniform float uExposure;") != std::string::npos);
+    CHECK(g.find("vec3 toneMap(vec3 c)") != std::string::npos);
+    CHECK(g.find("exp(-(c - TONE_KNEE) / w)") != std::string::npos);
+}
+
+TEST(world_exposure_follows_the_time_of_day) {
+    float exposure[3] = {};
+    for (int time : {0, 1, 2}) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = time;
+        o.env.weather = env::CLEAR;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        exposure[time] = v.exposure;
+        CHECK(v.exposure == tonemap::exposureFor(time));
+    }
+    CHECK(exposure[0] == static_cast<float>(bal::EXPOSURE_DAY));
+    CHECK(exposure[2] == static_cast<float>(bal::EXPOSURE_NIGHT));
+    CHECK(exposure[2] > exposure[0]);   // night is lifted a little so it does not crush to black
 }
 
 TEST(ogre_world_light_follows_the_games_time_of_day) {

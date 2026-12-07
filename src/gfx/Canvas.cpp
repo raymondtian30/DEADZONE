@@ -1,5 +1,6 @@
 #include "gfx/Canvas.h"
 #include "core/Config.h"
+#include "core/FontFiles.h"
 #include "gfx/LensPass.h"
 
 #include <algorithm>
@@ -9,22 +10,6 @@
 #include "rlgl.h"
 
 namespace {
-
-// System fonts that look close to Java's logical "SansSerif" font.
-const char* const kRegularFonts[] = {
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
-        "/Library/Fonts/Arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-};
-const char* const kBoldFonts[] = {
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        "/Library/Fonts/Arial Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-};
 
 Color toColor(RGBA c) { return Color{c.r, c.g, c.b, c.a}; }
 
@@ -157,11 +142,8 @@ Canvas::FontSlot& Canvas::currentFont() {
     auto slot = std::make_unique<FontSlot>();
     slot->size = static_cast<float>(size);
 
-    std::vector<std::string> candidates;
-    candidates.push_back(assetsDir_ + (bold ? "/fonts/bold.ttf" : "/fonts/regular.ttf"));
-    for (const char* path : bold ? kBoldFonts : kRegularFonts) {
-        candidates.emplace_back(path);
-    }
+    // An override in assets/fonts, then the bundled typeface, then system fonts.
+    const std::vector<std::string> candidates = fontfiles::candidates(assetsDir_, bold);
 
     bool loaded = false;
     for (const std::string& path : candidates) {

@@ -478,7 +478,7 @@ void Game::drawArchLintels(int i, int horizon, double ex, double ey, double rayA
         const int floorY = horizon + static_cast<int>(wallPx * classicEyeHeight_);
         const int archTop = floorY - static_cast<int>(wallPx * kArchOpen);
         RayHit h{t, wi, -1, ex + ca * t, ey + sa * t};
-        drawWallSlice(i, horizon, ex, ey, rayAngle, h, 0, archTop, 0, LowHits(), alongX ? 0 : 1);
+        drawWallSlice(i, horizon, ex, ey, rayAngle, h, 0, std::min(HEIGHT, archTop), 0, LowHits(), alongX ? 0 : 1);
     }
 }
 
@@ -671,6 +671,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     // the first, with its own windows and cornice, so the floor you can walk on up there is not invisible from
     // outside. Indoors the wall still stops at the ceiling.
     const bool twoStorey = fromOutside && (wallTint[hit.idx] & kTintStorey) && this->wallHeight[hit.idx] > 0.99f;
+    const windows::Row* upperRow = twoStorey ? &upperWindowRowAt(hit.hx, hit.hy, xFace) : nullptr;
     const int upperTop = twoStorey ? sy - wallHeight : sy;
 
     int hlEnd = sy + hlH;
@@ -730,11 +731,11 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         if (!textured && plainConcrete) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
         } else {
-            // Each storey is textured over its own height, so the upper one repeats the window row.
+            // Each storey uses its own window positions.
             const int base = y < sy ? upperTop : sy;
             int texV = textured ? static_cast<int>(static_cast<long long>(y - base) * wallTexture.height / wallHeight) : 0;
             double v01 = (y - base) / static_cast<double>(wallHeight);
-            int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV);
+            int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV, y < sy ? upperRow : nullptr);
             c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
         }
         int row = y * WIDTH;

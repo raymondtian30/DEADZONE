@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Hints.h"
 #include "game/Game.h"
 #include "gfx/Canvas.h"
 #include "game/TiltScope.h"
@@ -52,12 +53,30 @@ void Game::drawObjectiveProps(Canvas& g) const {
         }
         g.setColor(RGBA(0, 0, 0, 80));
         g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
-        const bool intel = o.kind == 1;
-        const double w = intel ? r * 1.2 : r * 1.8, h = intel ? r * 0.7 : r * 1.1;
-        g.setColor(intel ? RGBA(42, 44, 48) : RGBA(74, 90, 52));
-        g.fillRect(sx - w / 2, floorY - h, w, h);
-        g.setColor(RGBA(200, 160, 64));
-        g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
+        if (o.kind == 3) {
+            // A section's laptop (#97): a dark base with its screen up, lit green.
+            const double w = r * 1.3, h = r * 0.9;
+            g.setColor(RGBA(36, 38, 42));
+            g.fillRect(sx - w / 2, floorY - h * 0.2, w, h * 0.2);
+            g.fillRect(sx - w / 2, floorY - h, w, h * 0.8);
+            g.setColor(RGBA(90, 220, 130));
+            g.fillRect(sx - w / 2 + w * 0.1, floorY - h * 0.9, w * 0.8, h * 0.6);
+        } else if (o.primary) {
+            // A section's radio relay (#97): a grey cabinet with a mast.
+            const double w = r * 1.2, h = r * 1.8;
+            g.setColor(RGBA(96, 100, 104));
+            g.fillRect(sx - w / 2, floorY - h, w, h);
+            g.fillRect(sx - std::max(1.0, r * 0.06), floorY - h * 2.2, std::max(2.0, r * 0.12), h * 1.2);
+            g.setColor(RGBA(255, 60, 40));
+            g.fillRect(sx - w / 2 + w * 0.15, floorY - h * 0.85, w * 0.2, std::max(1.0, h * 0.06));
+        } else {
+            const bool intel = o.kind == 1;
+            const double w = intel ? r * 1.2 : r * 1.8, h = intel ? r * 0.7 : r * 1.1;
+            g.setColor(intel ? RGBA(42, 44, 48) : RGBA(74, 90, 52));
+            g.fillRect(sx - w / 2, floorY - h, w, h);
+            g.setColor(RGBA(200, 160, 64));
+            g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
+        }
         if (static_cast<int>(i) == near) {
             g.setFont(15, true);
             const std::string hint = objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT]));
@@ -67,6 +86,43 @@ void Game::drawObjectiveProps(Canvas& g) const {
             g.fillRoundRect(sx - hw / 2 - 14, y, hw + 28, 28, 14, 14);
             g.setColor(RGBA(255, 214, 90));
             g.drawString(hint, sx - hw / 2, y + 19);
+        }
+    }
+}
+
+// The first-run tip (#94): a dark box high in the middle, "TIP" in amber, wrapped onto two lines when long.
+void Game::drawHint(Canvas& g) const {
+    if (hintNow_ < 0 || hintT_ <= 0 || player.health <= 0) {
+        return;
+    }
+    const std::string text = hints::text(static_cast<hints::Hint>(hintNow_),
+                                         [&](int action) { return keyName(settings_.keys[action]); });
+    const double a = std::min({1.0, hintT_ / 0.6, (bal::HINT_TIME - hintT_) / 0.3 + 0.2});
+    g.setFont(14, true);
+    std::vector<std::string> lines{text};
+    if (g.stringWidth(text) > WIDTH - 120) {
+        size_t cut = text.rfind(' ', text.size() / 2);
+        if (cut == std::string::npos) cut = text.find(' ');
+        if (cut != std::string::npos) lines = {text.substr(0, cut), text.substr(cut + 1)};
+    }
+    int w = 0;
+    for (const std::string& l : lines) w = std::max(w, g.stringWidth(l));
+    const int h = 14 + 20 * static_cast<int>(lines.size());
+    const int y = 186;   // under the insertion card (120..176) and the classic objective line
+    g.setColor(RGBA(6, 8, 10, static_cast<int>(200 * a)));
+    g.fillRoundRect(WIDTH / 2.0 - w / 2.0 - 18, y, w + 36, h, 10, 10);
+    for (size_t i = 0; i < lines.size(); i++) {
+        const std::string& l = lines[i];
+        const int x = static_cast<int>(WIDTH / 2.0 - g.stringWidth(l) / 2.0);
+        const int ly = y + 24 + 20 * static_cast<int>(i);
+        if (i == 0 && l.rfind("TIP:", 0) == 0) {
+            g.setColor(RGBA(255, 196, 70, static_cast<int>(255 * a)));
+            g.drawString("TIP:", x, ly);
+            g.setColor(RGBA(240, 240, 235, static_cast<int>(255 * a)));
+            g.drawString(l.substr(4), x + g.stringWidth("TIP:"), ly);
+        } else {
+            g.setColor(RGBA(240, 240, 235, static_cast<int>(255 * a)));
+            g.drawString(l, x, ly);
         }
     }
 }

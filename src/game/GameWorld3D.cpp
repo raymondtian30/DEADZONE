@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <map>
 #include <functional>
 #include <cmath>
@@ -6,10 +7,12 @@
 
 #include "core/PerfStats.h"
 #include "effects/Blast.h"
+#include "world/WarehouseRoof.h"
 #include "game/Game.h"
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
 #include "core/DustMotes.h"
+#include "core/ToneMap.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/SoldierGpu.h"
 #include "gfx/WorldProjection.h"
@@ -24,7 +27,13 @@ using namespace cfg;
 namespace {
 
 constexpr float kH = static_cast<float>(WALL_WORLD_HEIGHT);
-constexpr float kDoorH = kH * 0.55f;   // 2.18 m (was 2.7 m)
+constexpr float kDoorH = kH * 0.68f;
+
+// The paint on the room side of an outside wall (its plaster skin), by the wall's look: off-white, grey, cream, sage.
+uint32_t roomPaint(uint8_t tint) {
+    static const uint32_t kPaints[] = {0xebe6dc, 0xe4e6e2, 0xece3d2, 0xe2e6dc};
+    return kPaints[(tint & kTintLook) % 4];
+}
 constexpr float kDoorCasingW = 3.0f, kDoorCasingProud = 1.0f;   // a door casing's width and how far it stands proud
 
 uint32_t mix32(uint32_t h) {
@@ -141,29 +150,146 @@ uint32_t shade32(uint32_t c, float k) {
 }
 
 // A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
+// A car's lower body as one rounded, smoothly shaded shell (#194): cross-sections along its length with rounded
+// shoulders and a slight tumblehome, the corners rounded in plan, the bonnet sloping to a rounded nose and the boot
+// deck to a rounded tail, the cabin's waist flat between c0 and c1, and the sill rising over each axle into a wheel
+// arch. About 500 triangles.
+void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float c0, float c1, float wheelR,
+              const float (&axles)[2], float archR, uint32_t paint) {
+    using namespace w3d;
+    constexpr float kRound = 6.0f, kPlan = 9.0f;
+    auto topAt = [&](float x) {
+        if (x >= c1) {   // bonnet: down from the windscreen's foot, then round over the nose
+            const float k = L - kRound;
+            if (x <= k) return belt - 1 - 5 * (x - c1) / std::max(1.0f, k - c1);
+            const float d = std::min(kRound, x - k);
+            return belt - 6 - kRound + std::sqrt(kRound * kRound - d * d);
+        }
+        if (x <= c0) {   // boot deck, rounded over the tail
+            const float k = -L + kRound;
+            if (x >= k) return belt - 2 - (c0 - x) / std::max(1.0f, c0 - k);
+            const float d = std::min(kRound, k - x);
+            return belt - 3 - kRound + std::sqrt(kRound * kRound - d * d);
+        }
+        return belt - 1;
+    };
+    auto halfWidth = [&](float x) {
+        const float d = std::min(kPlan, std::max(0.0f, std::fabs(x) - (L - kPlan)));
+        return W - kPlan + std::sqrt(kPlan * kPlan - d * d);
+    };
+    auto bottomAt = [&](float x, float zt) {
+        float zb = sill;
+        for (float ax : axles) {
+            const float dx = std::fabs(x - ax);
+            if (dx <= archR) {
+                zb = std::max(zb, std::min(wheelR + std::sqrt(archR * archR - dx * dx), zt - 4.5f));
+            }
+        }
+        return zb;
+    };
+    // Stations: close together at the rounded ends and round each arch, which gets a near-vertical front and back.
+    std::vector<float> xs = {-L, -L + 1.6f, -L + 3.5f, -L + kRound, c0, 0, c1, L - kRound, L - 3.5f, L - 1.6f, L};
+    for (float ax : axles) {
+        for (int k = -3; k <= 3; k++) xs.push_back(ax + archR * k / 3.0f);
+        xs.push_back(ax - archR - 0.4f);
+        xs.push_back(ax + archR + 0.4f);
+    }
+    std::sort(xs.begin(), xs.end());
+    std::vector<float> st;
+    for (float x : xs) {
+        if (x >= -L && x <= L && (st.empty() || x - st.back() > 0.3f)) st.push_back(x);
+    }
+    if (st.back() < L) st.back() = L;
+    // The ring round each station (y, z), counter-clockwise seen from the front: bottom chamfers, sides, shoulders.
+    constexpr int kRing = 10;
+    const size_t ns = st.size();
+    std::vector<std::array<float, 3>> p(ns * kRing);
+    std::vector<float> midZ(ns);
+    for (size_t k = 0; k < ns; k++) {
+        const float x = st[k], zt = topAt(x), zb = bottomAt(x, zt), w = halfWidth(x), h = zt - zb;
+        const float cb = std::min(2.5f, h * 0.2f), rs = std::min(7.0f, h * 0.35f), ws = w - 0.6f;   // tumblehome
+        const float half[5][2] = {{w - cb, zb}, {w, zb + cb}, {ws, zt - rs}, {ws - rs + rs * 0.7071f, zt - rs + rs * 0.7071f}, {ws - rs, zt}};
+        for (int i = 0; i < 5; i++) {
+            p[k * kRing + i] = {x, half[i][0], half[i][1]};
+            p[k * kRing + kRing - 1 - i] = {x, -half[i][0], half[i][1]};
+        }
+        midZ[k] = (zb + zt) * 0.5f;
+    }
+    // Smooth normals from the neighbours along and round, turned outward.
+    const uint32_t base = static_cast<uint32_t>(m.v.size());
+    auto at = [&](size_t k, int i) { return p[k * kRing + static_cast<size_t>((i + kRing) % kRing)]; };
+    for (size_t k = 0; k < ns; k++) {
+        for (int i = 0; i < kRing; i++) {
+            const auto a0 = at(k > 0 ? k - 1 : k, i), a1 = at(k + 1 < ns ? k + 1 : k, i), r0 = at(k, i - 1), r1 = at(k, i + 1);
+            const float ta[3] = {a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]}, tr[3] = {r1[0] - r0[0], r1[1] - r0[1], r1[2] - r0[2]};
+            float n[3] = {ta[1] * tr[2] - ta[2] * tr[1], ta[2] * tr[0] - ta[0] * tr[2], ta[0] * tr[1] - ta[1] * tr[0]};
+            const auto q = at(k, i);
+            const float out = n[1] * q[1] + n[2] * (q[2] - midZ[k]);
+            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            for (float& c : n) c = len < 1e-6f ? 0.0f : c / (out < 0 ? -len : len);
+            Vert v;
+            v.x = q[0];
+            v.y = q[1];
+            v.z = q[2];
+            v.nx = n[0];
+            v.ny = n[1];
+            v.nz = n[2];
+            v.r = static_cast<uint8_t>((paint >> 16) & 255);
+            v.g = static_cast<uint8_t>((paint >> 8) & 255);
+            v.b = static_cast<uint8_t>(paint & 255);
+            v.a = 255;
+            v.mat = static_cast<float>(kPlastic);
+            v.glow = 0;
+            m.v.push_back(v);
+        }
+    }
+    for (size_t k = 0; k + 1 < ns; k++) {
+        for (int i = 0; i < kRing; i++) {
+            const uint32_t a = base + static_cast<uint32_t>(k * kRing + i), b = base + static_cast<uint32_t>(k * kRing + (i + 1) % kRing);
+            m.idx.insert(m.idx.end(), {a, a + kRing, b + kRing, a, b + kRing, b});
+        }
+    }
+    // Flat nose and tail faces (the bumpers and lights sit on them).
+    for (int e = 0; e < 2; e++) {
+        const size_t k = e == 0 ? 0 : ns - 1;
+        std::vector<std::array<float, 3>> ring(kRing);
+        for (int i = 0; i < kRing; i++) ring[static_cast<size_t>(i)] = at(k, i);
+        const float n[3] = {e == 0 ? -1.0f : 1.0f, 0, 0};
+        for (int i = 1; i + 1 < kRing; i++) {
+            const float* a = ring[0].data();
+            const float* b = ring[static_cast<size_t>(i)].data();
+            const float* c = ring[static_cast<size_t>(i + 1)].data();
+            m.quad(a, b, c, c, n, paint, kPlastic);
+        }
+    }
+}
+
 void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut = false) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
-    const float wheelR = std::min(top * 0.25f, wid * 0.23f);
+    const float wheelR = std::min(top * 0.22f, wid * 0.2f);
     const float sill = wheelR * 0.5f, belt = top * 0.52f;
-    // Lower body: the bonnet and boot slope down a little at the ends.
-    const float body[8][3] = {{-L, -W, sill}, {L, -W, sill}, {L, W, sill}, {-L, W, sill},
-                              {-L + 3, -W, belt - 3}, {L - 6, -W, belt - 4}, {L - 6, W, belt - 4}, {-L + 3, W, belt - 3}};
-    hexa(m, body, paint, kPlastic);
-    m.box(-L + 2, -W + 3, sill - 2, L - 2, W - 3, sill + 0.5f, 0x1a1b1e, kRubber);   // sills and floor pan
+    const float c0 = -L + len * 0.18f, c1 = L - len * 0.22f;
+    const float axles[2] = {-L + len * 0.19f, L - len * 0.2f}, archR = wheelR + 2.2f;
+    // Lower body: one rounded shell with wheel arches; dark wheel wells behind the wheels and a floor pan between.
+    carShell(m, L, W, sill, belt, c0, c1, wheelR, axles, archR, paint);
+    for (float ax : axles) {
+        m.box(ax - archR + 0.6f, -W + 12, sill - 1, ax + archR - 0.6f, W - 12, belt - 6, 0x121314, kRubber);
+    }
+    m.box(axles[0] + archR, -W + 3, sill - 2, axles[1] - archR, W - 3, sill + 0.5f, 0x1a1b1e, kRubber);
     // Bumpers, grille, number plates.
-    m.box(L - 3, -W + 1, sill + 1, L + 2, W - 1, sill + 9, 0x2a2b2e, kPlastic, 0, false);
-    m.box(-L - 2, -W + 1, sill + 1, -L + 3, W - 1, sill + 9, 0x2a2b2e, kPlastic, 0, false);
-    m.box(L - 2, -W * 0.45f, sill + 11, L + 0.6f, W * 0.45f, belt - 9, 0x16171a, kDiamond, 0, false);
+    m.box(L - 3, -W + 6, sill + 1, L + 2, W - 6, sill + 9, 0x2a2b2e, kPlastic, 0, false);
+    m.box(-L - 2, -W + 6, sill + 1, -L + 3, W - 6, sill + 9, 0x2a2b2e, kPlastic, 0, false);
+    m.box(L - 2, -W * 0.45f, sill + 10, L + 0.6f, W * 0.45f, belt - 12, 0x16171a, kDiamond, 0, false);
     m.box(L + 0.5f, -9, sill + 2, L + 2.6f, 9, sill + 8, 0xf2f0e6, kPlastic, 0, false);
     m.box(-L - 2.6f, -9, sill + 10, -L - 0.5f, 9, sill + 16, 0xf2f0e6, kPlastic, 0, false);
     // Lights: white at the front, red at the back.
     for (float sy : {-1.0f, 1.0f}) {
-        m.box(L - 4, sy * W * 0.62f - 6, belt - 12, L + 0.8f, sy * W * 0.62f + 6, belt - 6, 0xfff4d0, kGlass, 0.6f, false);
-        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 13, -L + 3, sy * W * 0.66f + 6, belt - 6, 0xd02020, kGlass, 0.4f, false);
+        m.box(L - 5, sy * W * 0.62f - 6, belt - 14, L + 0.6f, sy * W * 0.62f + 6, belt - 9, 0xfff4d0, kGlass, 0.6f, false);
+        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 14, -L + 3, sy * W * 0.66f + 6, belt - 9, 0xd02020, kGlass, 0.4f, false);
     }
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
-    const float c0 = -L + len * 0.18f, c1 = L - len * 0.22f, inset = wid * 0.07f, roof = top - 3;
+    const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
     const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
                                {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
@@ -181,7 +307,13 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     } else {
         hexa(m, glass, 0x24303c, kGlass);
     }
-    m.box(c0 + rake * 0.7f - 1, -W + inset + 3, roof, c1 - rake + 1, W - inset - 3, top, paint, kPlastic, 0, false);
+    // Roof: a painted panel over the glass with its edges rounded off (chamfered toward the crown), not a flat slab.
+    {
+        const float r0 = c0 + rake * 0.7f - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
+        const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
+                                   {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
+        hexa(m, roofC, paint, kPlastic);
+    }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
         const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
@@ -192,10 +324,9 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
         m.box(len * 0.06f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, len * 0.06f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
               belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, front
     }
-    // Wheels in their arches: tyre, then a pale hub, with a dark arch behind each, a painted flare over it, a hub
-    // cap and a ring of wheel nuts.
+    // Wheels in their arches: tyre, then a pale hub, a hub cap and a ring of wheel nuts.
     for (int w = 0; w < 4; w++) {
-        const float along = w < 2 ? -L + len * 0.19f : L - len * 0.2f;
+        const float along = axles[w < 2 ? 0 : 1];
         const float acr = (w % 2 == 0) ? -W + 5 : W - 5;
         const float side = (w % 2 == 0) ? -1.0f : 1.0f;
         m.wheel(along, acr, wheelR, wheelR, 6, true, 20, 0x18181a, kRubber);
@@ -206,12 +337,10 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
             m.wheel(along + std::cos(a) * wheelR * 0.3f, acr + side * 6.4f, wheelR + std::sin(a) * wheelR * 0.3f, wheelR * 0.05f, 0.7f, true, 6,
                     0x303236, kPlastic);   // wheel nuts
         }
-        m.box(along - wheelR - 2, side * (W - 0.6f) - 0.6f, sill + 1, along + wheelR + 2, side * (W - 0.6f) + 0.6f, wheelR * 2 + 2, shade32(paint, 0.6f),
-              kPlastic, 0, false);   // arch lip
     }
     // Exhaust tail pipe, number-plate light and a roof aerial.
     m.box(-L - 5, W * 0.55f - 1.6f, sill + 1.4f, -L - 1, W * 0.55f + 1.6f, sill + 4.6f, 0x7c8084, kPlastic, 0, false);
-    m.box(-L - 3.2f, -3, sill + 17, -L - 0.5f, 3, sill + 18.4f, 0x2a2b2e, kPlastic, 0, false);
+    m.box(-L - 3.2f, -3, sill + 16, -L - 0.5f, 3, sill + 16.8f, 0x2a2b2e, kPlastic, 0, false);
     m.box(-L + len * 0.3f, -0.6f, top, -L + len * 0.3f + 1.2f, 0.6f, top + 10, 0x1e1f22, kPlastic, 0, false);
 }
 
@@ -563,8 +692,10 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
                 // Cells are marked by any room that touches them, so the ceiling follows the rooms themselves
                 // and does not hang out over the street.
                 const bool shed = z == ZoneType::Warehouse;
-                const uint32_t rgb = shed ? 0x5a5e66 : 0xe4e2dc;
-                const Mat mat = shed ? kCorrugated : kCeiling;
+                // A hall's roof sheeting is matte dark steel: the fine corrugated photo shimmered into stripes seen
+                // at a grazing angle from below (#192). Its trusses and purlins carry the structure (appendWarehouseRoofs).
+                const uint32_t rgb = shed ? 0x4c5058 : 0xe4e2dc;
+                const Mat mat = shed ? kPlastic : kCeiling;
                 bool clipped = false;
                 for (const Zone& zn : zones) {
                     if (zn.type != z) {
@@ -723,8 +854,7 @@ struct Game::WallMeshBuilder {
         const float across = outFace > 0 ? (alongX ? y0 : x0) - 24 : (alongX ? y1 : x1) + 24;
         const float mid = (A0 + A1) * 0.5f;
         const bool hall = game.zoneAt(alongX ? mid : across, alongX ? across : mid) == ZoneType::Warehouse;
-        static const uint32_t kPaints[] = {0xebe6dc, 0xe4e6e2, 0xece3d2, 0xe2e6dc};   // off-white, grey, cream, sage
-        const uint32_t c = hall ? shade32(rgb, 0.8f) : kPaints[(tint & kTintLook) % 4];
+        const uint32_t c = hall ? shade32(rgb, 0.8f) : roomPaint(tint);
         const Mat mt = hall ? mat : kPlaster;
         const float zTop = std::min(top, kH);
         float cursor = A0;
@@ -832,16 +962,6 @@ struct Game::WallMeshBuilder {
                     } else {
                         m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
                     }
-                }
-                // The upper storey: windows set into the wall face above (no opening behind them).
-                if (storey) {
-                    const float u0 = kH + zLow, u1 = kH + zHigh;
-                    clipSeg(ws - 4, we + 4, u0 - 5, u0, 0xd6d0c4, kConcrete, 4);
-                    const float lit = game.envLook.lampsOn && (hash2(k, idx) % 2 == 0) ? 0.5f : 0.0f;
-                    clipSeg(ws + fr, we - fr, u0, u1, lit > 0 ? 0xffd28a : 0x7d9ab4, kGlass, 1.0f, lit);
-                    clipSeg(ws, ws + fr, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                    clipSeg(we - fr, we, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                    clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, u0, u1, 0xece8e0, kPlastic, 1.5f);
                 }
                 cursor = std::min(we, A1);
             }
@@ -1380,6 +1500,18 @@ struct Game::WallMeshBuilder {
 
     void appendRock() const {
         using namespace w3d;
+        if (game.isSlope(i)) {
+            // A hill (#188): one smooth mound over its foot, from the foot ring; the inner rings draw nothing.
+            if (game.hillBase(i)) {
+                const int n = bal::HILL_GRID;
+                std::vector<float> z = game.hillField(i, n);
+                for (float& h : z) {
+                    h *= kH;
+                }
+                m.heightfield(x0, y0, x1, y1, n, n, z.data(), 0x8c7a5e, kRockSoil);
+            }
+            return;
+        }
         if (hgt >= 1.4f && top > 130 && std::max(x1 - x0, y1 - y0) > 250) {
             // The map's solid outer wall stays authoritative for collision. Its
             // visible cliff face uses a photographed, irregular rock mesh.
@@ -1530,26 +1662,56 @@ struct Game::WallMeshBuilder {
                     cr * 1.1f, 150.0f);
     }
 
+    bool appendWarehouseBays() const {
+        // Repeated bays share a low-detail shelf model to limit geometry along a whole aisle.
+        const float run = A1 - A0;
+        const int bays = std::max(1, static_cast<int>(std::round(run / 155)));
+        const std::string dir = game.assetsDir + "/models/world/";
+        const std::string shelf = dir + "steel_frame_shelves_01.mdl";
+        for (int bay = 0; bay < bays; ++bay) {
+            const float a = A0 + run * bay / bays, b = A0 + run * (bay + 1) / bays;
+            auto model = [&](const std::string& path, float start, float end, float inset, float z, float height) {
+                return worldmodel::append(m, path, alongX ? start : x0 + inset, alongX ? y0 + inset : start, z,
+                                          alongX ? end : x1 - inset, alongX ? y1 - inset : end, z + height, true);
+            };
+            if (!model(shelf, a, b, 0, 0, top)) return false;
+            // Deck heights measured from the shelf model. Leave at least two levels open per bay.
+            const uint32_t h = hash2(idx, bay);
+            const char* cargo[] = {"cardboard_box_01.mdl", "plastic_crate_01.mdl", "wooden_crate_01.mdl"};
+            for (int slot = 0; slot < 2; ++slot) {
+                const int deck = slot * 2 + ((h >> slot) & 1);
+                const float left = a + (b - a) * (0.10f + 0.32f * ((h >> (slot + 2)) & 1));
+                model(dir + cargo[(h / (slot + 1)) % 3], left, left + (b - a) * 0.34f,
+                      (alongX ? y1 - y0 : x1 - x0) * 0.12f, top * (0.05f + deck * 0.238f), top * 0.16f);
+            }
+        }
+        return true;
+    }
+
     void appendRack() const {
         using namespace w3d;
         if (std::max(x1 - x0, y1 - y0) < 200 &&
             scanned((idx & 3) == 0 ? "steel_frame_shelves_01" :
                     (idx & 1) ? "steel_frame_shelves_02" : "worn_metal_rack",
                     x0, y0, 0, x1, y1, top)) return;
+        const bool warehouseRow = A1 - A0 >= 200 && game.zoneAt(cxw, cyw) == ZoneType::Warehouse;
+        const float dx = cxw - static_cast<float>(game.player.x), dy = cyw - static_cast<float>(game.player.y);
+        if (warehouseRow && dx * dx + dy * dy < 700 * 700 && appendWarehouseBays()) return;
         const float post = 6;
-        const uint32_t orange = 0xd8781e, blue = 0x2c56a6;
+        const uint32_t postColor = warehouseRow ? 0x89674a : 0xd8781e;
+        const uint32_t beamColor = warehouseRow ? 0x546372 : 0x2c56a6;
         for (int c = 0; c < 4; c++) {
             const float px = (c & 1) ? x1 - post : x0, py = (c & 2) ? y1 - post : y0;
-            m.box(px, py, 0, px + post, py + post, top, orange, kPlastic);
+            m.box(px, py, 0, px + post, py + post, top, postColor, kPlastic);
         }
         // Middle uprights every 170 units along.
         for (float a = A0 + 170; a < A1 - 40; a += 170) {
-            seg(a, a + post, 0, top, orange, kPlastic, 0);
+            seg(a, a + post, 0, top, postColor, kPlastic, 0);
         }
         const int levels = 4;
         for (int lv = 0; lv < levels; lv++) {
             const float z = lv * top / levels + 8;
-            seg(A0, A1, z - 4, z, blue, kPlastic);
+            seg(A0, A1, z - 4, z, beamColor, kPlastic);
             seg(A0 + 2, A1 - 2, z, z + 1, 0x9a7a52, kPlanks, -1);
             // Cartons on the shelf.
             for (float a = A0 + 8; a < A1 - 50; a += 52) {
@@ -1558,7 +1720,10 @@ struct Game::WallMeshBuilder {
                     continue;
                 }
                 const float bh = (top / levels - 14) * (0.55f + 0.4f * ((hb >> 4) & 7) / 7.0f);
-                seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -3 - static_cast<float>((hb >> 8) & 3));
+                const float inset = 3 + static_cast<float>((hb >> 8) & 3);
+                seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -inset);
+                if (warehouseRow)
+                    seg(a + 19, a + 25, z + 1, z + 1.3f + bh, 0xd9c08a, kPlastic, 0.3f - inset);
             }
         }
     }
@@ -1602,8 +1767,32 @@ void Game::appendWorldWall(w3d::MeshData& m, size_t i) const {
         for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
 }
 
-void Game::appendWorldOpenings(w3d::MeshData& m) const {
+void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
     using namespace w3d;
+    // Paint distant windows from the upstairs walls, including those spanning a ground-floor doorway.
+    if (curLevel == 0 && levelKind == 0) {
+        for (const UpperFacadeRow& facade : upperFacadeRows_) {
+            if (facade.level == hiddenUpper || (otherDz > 0 && facade.level == otherLevel)) continue;
+            const IRect& w = facade.wall;
+            if (upperDrawnOver(w.x + w.width * 0.5, w.y + w.height * 0.5)) continue;
+            const bool alongX = w.width >= w.height;
+            auto strip = [&](float a, float b, float z0, float z1, float grow, uint32_t color, Mat mat, float glow = 0) {
+                m.box(alongX ? a : w.x - grow, alongX ? w.y - grow : a, z0,
+                      alongX ? b : w.x + w.width + grow, alongX ? w.y + w.height + grow : b, z1, color, mat, glow);
+            };
+            const float bottom = kH * (1 + windows::kLow), top = kH * (1 + windows::kHigh);
+            for (int k = 0; k < facade.row.count; ++k) {
+                if (!facade.row.has(k)) continue;
+                const float a = facade.row.windowStart(k), b = a + windows::kWidth, mid = (a + b) / 2;
+                const float glow = envLook.lampsOn && (hash2(k, w.x + w.y) & 1) ? 0.5f : 0;
+                strip(a - 4, b + 4, bottom - 5, bottom, 4, 0xd6d0c4, kConcrete);
+                strip(a + windows::kFrame, b - windows::kFrame, bottom, top, 1, glow ? 0xffd28a : 0x7d9ab4, kGlass, glow);
+                strip(a, a + windows::kFrame, bottom, top, 1.5f, 0xece8e0, kPlastic);
+                strip(b - windows::kFrame, b, bottom, top, 1.5f, 0xece8e0, kPlastic);
+                strip(mid - 3, mid + 3, bottom, top, 1.5f, 0xece8e0, kPlastic);
+            }
+        }
+    }
     // The gutter carried across a doorway or an opening in a building's facade: on the open-air face of the
     // neighbouring wall, under its coping, so the gutter does not stop either side of the gap.
     auto gutterAcross = [&](const IRect& gap, bool alongX, size_t wi) {
@@ -1650,6 +1839,21 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
         const float x0 = static_cast<float>(d.x), y0 = static_cast<float>(d.y);
         const float x1 = static_cast<float>(d.x + d.w), y1 = static_cast<float>(d.y + d.h);
         m.box(x0, y0, kDoorH, x1, y1, kH, look.rgb, look.mat);
+        // In an outside wall the panel over the door is plastered on the room side like the rest of that wall's
+        // inside (its skin stops at the doorway), not left in the street's brick (#412).
+        if (nb >= 0 && look.mat != kPlaster) {
+            const int face = outdoorFace(static_cast<size_t>(nb));
+            if (face != 0) {
+                const float c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+                const float room = face > 0 ? c0 - 24 : c1 + 24;   // a point in the room beside the doorway
+                const float ax = alongX ? (x0 + x1) * 0.5f : room, ay = alongX ? room : (y0 + y1) * 0.5f;
+                if (zoneAt(ax, ay) != ZoneType::Warehouse && !outdoor(zoneAt(ax, ay))) {
+                    const float s0 = face > 0 ? c0 - 0.3f : c1, s1 = face > 0 ? c0 : c1 + 0.3f;
+                    if (alongX) m.box(x0, s0, kDoorH, x1, s1, kH, roomPaint(wallTint[static_cast<size_t>(nb)]), kPlaster);
+                    else m.box(s0, y0, kDoorH, s1, y1, kH, roomPaint(wallTint[static_cast<size_t>(nb)]), kPlaster);
+                }
+            }
+        }
         if (!d.sealed) {
             // (along, across) to world: a box spanning a0..a1 along the doorway, e0..e1 across it.
             auto put = [&](float a0, float a1, float e0, float e1, float z0, float z1, uint32_t c, Mat mt) {
@@ -1672,7 +1876,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
         // In a two-storey facade the storey above the doorway is the neighbouring wall's.
         for (const auto& pr : probe) {
             const int wi = wallAt(pr[0], pr[1], 0.99);
-            if (wi >= 0 && (wallTint[static_cast<size_t>(wi)] & kTintStorey)) {
+            if (wi >= 0 && WallMeshBuilder{*this, m, static_cast<size_t>(wi)}.storey) {
                 Mat mat;
                 uint32_t rgb;
                 wallLook(static_cast<size_t>(wi), mat, rgb);
@@ -1705,7 +1909,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
             Mat mat;
             uint32_t rgb;
             wallLook(static_cast<size_t>(wi), mat, rgb);
-            const float top = (wallTint[static_cast<size_t>(wi)] & kTintStorey) ? 2 * kH : kH;
+            const float top = WallMeshBuilder{*this, m, static_cast<size_t>(wi)}.storey ? 2 * kH : kH;
             m.box(static_cast<float>(r.x), static_cast<float>(r.y), kH * 0.78f, static_cast<float>(r.x + r.width),
                   static_cast<float>(r.y + r.height), top, rgb, mat);
             gutterAcross(r, alongX, static_cast<size_t>(wi));
@@ -1833,7 +2037,52 @@ void Game::appendDecor(w3d::MeshData& m) const {
     }
 }
 
-void Game::buildWorldMesh(w3d::MeshData& m) const {
+// The exposed roof of each warehouse hall (#192): steel trusses (a top and a bottom chord with posts between) across
+// the short span, purlins along the long one just under the sheeting, and skylight strips between every other pair
+// of trusses that glow with the daylight (dark at night).
+void Game::appendWarehouseRoofs(w3d::MeshData& m) const {
+    using namespace w3d;
+    if (levelKind != 0) {
+        return;   // halls are single-storey ground buildings
+    }
+    constexpr uint32_t steel = 0x6c7078, purlin = 0x5e6268;
+    const float day = envLook.lampsOn ? 0.0f : static_cast<float>(std::min(1.0, envLook.ambient));
+    for (const Zone& zn : zones) {
+        if (zn.type != ZoneType::Warehouse) {
+            continue;
+        }
+        const IRect& h = zn.r;
+        const roof::Layout L = roof::layout(h);
+        const float sx0 = static_cast<float>(L.alongX ? h.y : h.x), sx1 = static_cast<float>(L.alongX ? h.y + h.height : h.x + h.width);
+        // A box from a..b along the long axis and c..d across it.
+        auto bar = [&](float a, float b, float c, float d, float z0, float z1, uint32_t rgb, Mat mat, float glow = 0) {
+            if (L.alongX) {
+                m.box(a, c, z0, b, d, z1, rgb, mat, glow);
+            } else {
+                m.box(c, a, z0, d, b, z1, rgb, mat, glow);
+            }
+        };
+        const float top = kH - 1, bottom = kH - roof::kTrussDepth;
+        for (int t : L.trusses) {
+            const float a = t - roof::kTrussWidth / 2.0f, b = t + roof::kTrussWidth / 2.0f;
+            bar(a, b, sx0, sx1, top - 4, top, steel, kPlastic);         // top chord
+            bar(a, b, sx0, sx1, bottom, bottom + 4, steel, kPlastic);   // bottom chord
+            for (float c = sx0 + 60; c < sx1 - 30; c += 90) {           // posts between them
+                bar(a + 2, b - 2, c, c + 3, bottom + 4, top - 4, steel, kPlastic);
+            }
+        }
+        const float p0 = static_cast<float>(L.alongX ? h.x : h.y), p1 = static_cast<float>(L.alongX ? h.x + h.width : h.y + h.height);
+        for (int p : L.purlins) {
+            bar(p0, p1, p - roof::kPurlinWidth / 2.0f, p + roof::kPurlinWidth / 2.0f, top - 9, top - 4, purlin, kPlastic);
+        }
+        for (const roof::Span& s : L.skylights) {
+            bar(static_cast<float>(s.a0), static_cast<float>(s.a1), sx0 + 20, sx1 - 20, kH - 0.6f, kH - 0.2f,
+                day > 0 ? 0xdfe6ea : 0x2a2e34, kGlass, 0.55f * day);
+        }
+    }
+}
+
+void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
     m.clear();
     std::vector<IRect> floorHoles, ceilHoles;
     for (const Stair& st : stairs) {
@@ -1843,9 +2092,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     for (size_t i = 0; i < walls.size(); ++i) {
         appendWorldWall(m, i);
     }
-    appendWorldOpenings(m);
+    appendWorldOpenings(m, hiddenUpper);
     appendDecor(m);
     appendCeilingLights(m, ceilHoles);
+    appendWarehouseRoofs(m);
     appendAdjacentFloors(m);
 }
 
@@ -2122,7 +2372,7 @@ void Game::buildBelowMesh() {
     uppers_.clear();
     curLevel = there;
     w3d::MeshData other;
-    buildWorldMesh(other);
+    buildWorldMesh(other, upperHere ? here : -1);
     curLevel = here;
     uppers_ = std::move(keepUppers);
     otherLevel = keepOther;
@@ -3014,6 +3264,7 @@ void Game::fillWorldView(w3d::View& v) const {
     toLinear3(sky * tr * 0.95f, sky * tg, sky * tb * 1.08f, v.ambOut);
     const float in = static_cast<float>(lightAt(ZoneType::Interior)) * 0.62f;
     toLinear3(in, in, in * 1.02f, v.ambIn);
+    v.exposure = tonemap::exposureFor(envResolved.time);
     toLinear(E.skyTop, v.skyTop);
     toLinear(E.skyHorizon, v.skyHorizon);
     toLinear(E.fog, v.fog);

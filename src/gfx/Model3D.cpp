@@ -391,6 +391,22 @@ void Model::quad(V3 a, V3 b, V3 c, V3 d, RGBA col, int layer, bool twoSided, boo
     add(p);
 }
 
+void Model::face(int n, const V3* p, const V3* vn, RGBA col, int layer) {
+    Poly3 q;
+    q.n = std::max(3, std::min(6, n));
+    V3 sum{0, 0, 0};
+    for (int i = 0; i < q.n; i++) {
+        q.p[i] = p[i];
+        q.vn[i] = vn[i];
+        sum = sum + vn[i];
+    }
+    q.normal = normalized(sum);
+    q.smooth = true;
+    q.color = col;
+    q.layer = layer;
+    add(q);
+}
+
 void Model::append(const Model& other) {
     polys.insert(polys.end(), other.polys.begin(), other.polys.end());
 }

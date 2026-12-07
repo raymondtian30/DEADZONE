@@ -3,6 +3,7 @@
 #include <string>
 
 #include "core/Lens.h"
+#include "core/Mix.h"
 #include "core/Rgba.h"
 
 // Player preferences: controls, audio and comfort options. Stored as a tiny
@@ -82,7 +83,11 @@ struct Settings {
     int aimMode = MODE_HOLD;
     bool mouseSmoothing = false;
     double masterVolume = 1.0;  // everything
-    double weatherVolume = 1.0; // rain and thunder
+    double weatherVolume = 1.0; // rain and thunder (on top of ambience)
+    double effectsVolume = 1.0;  // the volume channels (core/Mix.h, #98): gunfire, footsteps, impacts, doors
+    double ambienceVolume = 1.0; // rain, thunder, wind and the other beds
+    double voiceVolume = 1.0;    // enemy callouts, radio, pain and death cries
+    double uiVolume = 1.0;       // menu clicks, purchase chimes, the stage jingle
     int flashColor = FLASH_WHITE;
     double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
     double cameraShake = 1.0;   // 0..1: how far blasts, falls and vehicles shake the picture (cosmetic; #105)
@@ -117,6 +122,10 @@ struct Settings {
     // Binds `code` to action `a`; whichever action had it swaps to a's old key. kKeyNone unbinds `a`.
     void rebind(int a, int code);
     void resetKeys();
+    // The slider of volume channel `ch` (audiomix::Channel; 0 for an unknown channel).
+    double channelVolume(int ch) const;
+    // How loud a sound on channel `ch` plays: master x that channel (#98).
+    double channelGain(int ch) const { return masterVolume * channelVolume(ch); }
     // Scale applied to the lightning's visual flash: 1, 0.35 or 0.
     double lightningScale() const;
 
@@ -124,6 +133,10 @@ struct Settings {
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };
+
+// The volume channel to play a sample on after a volume slider moved from `before` to `after` (#98), or -1 when no
+// volume changed: MASTER plays a UI click, RAIN AND THUNDER a thunder clap (ambience).
+int volumePreviewChannel(const Settings& before, const Settings& after);
 
 // ~/.fpsgame_settings.txt (falls back to the working directory).
 std::string defaultSettingsPath();

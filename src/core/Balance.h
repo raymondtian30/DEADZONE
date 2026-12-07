@@ -88,6 +88,8 @@ inline constexpr double COVER_EXPOSED_PENALTY = 120; // ...and off for a spot wi
 // The gun at a sprint (#132): canted this many radians and carried low. (Pitching it foreshortens the model badly,
 // since it turns about a point far from the grip: checked in --sprint captures.)
 inline constexpr double SPRINT_GUN_ROLL = 0.35;
+inline constexpr int HILL_GRID = 20;           // a hill's smooth mound: this many cells a side (#188)
+inline constexpr int HILL_SMOOTH_PASSES = 4;   // ...its ring terraces blurred this many times
 // The held gun's weight (#164): it trails a turn by GUN_SWAY_LAG of the look change (capped at GUN_SWAY_MAX rad) and
 // springs back (GUN_SWAY_SPRING 1/s^2, damping ratio GUN_SWAY_DAMP), tilts up to GUN_STRAFE_ROLL rad stepping
 // sideways, and drifts a little at rest (GUN_IDLE_X / _Y in view units).
@@ -811,6 +813,11 @@ inline constexpr double OBJ_PLANT_TIME = 3.0;     // seconds holding interact to
 inline constexpr double OBJ_FUSE = 6.0;           // seconds from planting to the blast
 inline constexpr double OBJ_BLAST_RADIUS = 520, OBJ_BLAST_DAMAGE = 140;
 inline constexpr double OBJ_NOISE_PLANT = 30;     // dB: quiet fiddling
+// Section goals (#97): the laptop's download is held like the charge, the officer is a little tougher than his men.
+inline constexpr double OBJ_DOWNLOAD_TIME = 8.0;  // seconds holding interact at the laptop (kept if you let go)
+inline constexpr double HVT_HEALTH_MULT = 1.5;    // the officer's health over a rifleman's
+// First-run tips (#94): how long one stays on screen, when the first one comes, how near a sealed gate shows its tip.
+inline constexpr double HINT_TIME = 8.0, HINT_FIRST_AT = 4.5, HINT_GATE_RANGE = 260;
 // ---- the mission grade (prog::gradeMission): points out of 100, S to D ----
 inline constexpr int GRADE_BASE = 40;              // mission complete (a failed mission is always a D)
 inline constexpr int GRADE_STEALTH_MAX = 30;       // never detected; each detection costs GRADE_DETECTION_COST, the raid alarm voids it
@@ -913,5 +920,13 @@ inline constexpr double AMB_URBAN_RURAL = 0.10;     // the same far off on the o
 inline constexpr double AMB_ROOM = 0.30;            // room tone indoors (ventilation, the hum of the lights)
 inline constexpr double AMB_INDOOR_OUTSIDE = 0.30;  // indoors, the outdoor beds are heard at this share (through walls)
 inline constexpr double AMB_RAMP_S = 1.0;           // seconds a bed takes to reach a new level
+
+// ---- tone mapping (core/ToneMap.h, the GPU world and sky shaders; #190) ----
+// Linear light is scaled by the exposure for the time of day, then kept as it is up to the knee and rolled off
+// smoothly toward white above it, so sunlit pale concrete keeps its texture instead of clipping flat.
+inline constexpr double TONE_KNEE = 0.75;           // linear level where the highlight shoulder starts (0..1)
+inline constexpr double EXPOSURE_DAY = 1.0;
+inline constexpr double EXPOSURE_DUSK = 1.0;
+inline constexpr double EXPOSURE_NIGHT = 1.1;       // a touch more so night does not crush to black
 
 } // namespace bal

@@ -98,6 +98,9 @@ public:
     void prism(const std::vector<std::pair<double, double>>& pts, double x0, double x1, RGBA c, int layer = 0);
     // One flat face, optionally lit from both sides.
     void quad(V3 a, V3 b, V3 c, V3 d, RGBA col, int layer = 0, bool twoSided = false, bool emissive = false);
+    // One smoothly shaded face of 3 to 6 corners with a normal per corner (for meshes built point by point), the
+    // corners counter-clockwise seen from outside like the box faces.
+    void face(int n, const V3* p, const V3* vn, RGBA col, int layer = 0);
     void append(const Model& other);
     // Appends other moved by r then t (normals turned too; the pattern coordinates stay with the part).
     void appendXf(const Model& other, const Mat3& r, V3 t);

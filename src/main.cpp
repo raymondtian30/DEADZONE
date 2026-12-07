@@ -194,6 +194,7 @@ int main(int argc, char** argv) {
             }
         };
         SettingsMenu settingsMenu;
+        int volumePreview = -1;   // the channel of a moved volume slider, heard once it is let go (#98)
         InventoryScreen inventoryScreen;
         inv::Bag bag;
         Screen settingsFrom = Screen::Menu;   // where BACK returns to
@@ -395,6 +396,10 @@ int main(int argc, char** argv) {
                     settings::Settings edited = game.settings();
                     MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited);
                     if (a == MenuAction::SettingsChanged) {
+                        const int ch = settings::volumePreviewChannel(game.settings(), edited);
+                        if (ch >= 0) {
+                            volumePreview = ch;
+                        }
                         if (settingsFrom == Screen::Paused && platform::settingsChangePicture(game.settings(), edited)) {
                             dropStill();   // the paused picture is drawn again with the new look
                         }
@@ -405,6 +410,10 @@ int main(int argc, char** argv) {
                     } else if (a == MenuAction::Back) {
                         game.saveSettings();
                         enterMenu(settingsFrom);
+                    }
+                    if (volumePreview >= 0 && !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                        game.previewChannel(volumePreview);   // a step of the arrow keys, or the end of a drag
+                        volumePreview = -1;
                     }
                     break;
                 }

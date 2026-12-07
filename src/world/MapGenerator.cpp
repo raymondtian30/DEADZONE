@@ -52,9 +52,8 @@ static uint64_t ownSeed(const IRect& r) {
 }
 constexpr int kOuterT = 30;
 constexpr int kInnerT = 22;
-constexpr int kDoorW = 50;       // standard single door (~1.16 m)
-constexpr int kDoubleDoorW = 90; // double door for entrances (~2.1 m)
-constexpr int kOpenW = 170;      // warehouse/garage bays only
+constexpr int kDoorW = 135;
+constexpr int kOpenW = 170;
 constexpr int kTintCount = 5;
 
 const char* const kLayoutNames[MapGenerator::kLayoutCount] = {
@@ -797,7 +796,7 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
         if (b - a < 360 || gaps[s].size() >= 2) {
             return false;
         }
-        int width = rand_.nextDouble() < 0.7 ? kDoorW : kDoubleDoorW;
+        int width = rand_.nextDouble() < 0.55 ? kDoorW : kOpenW;
         for (int tries = 0; tries < 8; tries++) {
             Gap g = randomGap(a, b, width);
             bool clash = std::any_of(gaps[s].begin(), gaps[s].end(),
@@ -1010,7 +1009,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         return;
     }
     bool vertical = canV && (!canH || (a.width >= a.height ? rand_.nextDouble() < 0.8 : rand_.nextDouble() < 0.2));
-    int width = rand_.nextDouble() < 0.7 ? kDoorW : kDoubleDoorW;
+    int width = rand_.nextDouble() < 0.45 ? kDoorW : 150;
 
     for (int tries = 0; tries < 14; tries++) {
         if (vertical) {
@@ -1622,7 +1621,7 @@ void MapGenerator::furnishRoom(const Room& room) {
 
 MapGenerator::Gap MapGenerator::randomGap(int a, int b, int width) {
     if (width < 0) {
-        width = rand_.nextDouble() < 0.7 ? kDoorW : kDoubleDoorW;
+        width = rand_.nextDouble() < 0.5 ? kDoorW : kOpenW;
     }
     int margin = width / 2 + 90;
     int lo = a + margin;

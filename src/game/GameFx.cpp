@@ -140,6 +140,42 @@ void Game::loadSounds() {
         SampleId radioId = audio.loadSample(std::string("sounds/radio_") + kVoiceFiles[i], 2);
         if (radioId >= 0) sfx.radio[i].push_back(radioId);
     }
+    tagSoundChannels();
+}
+
+// Which volume slider each sample answers to (#98); everything not named here is EFFECTS.
+void Game::tagSoundChannels() {
+    auto tag = [&](const std::vector<SampleId>& ids, int ch) {
+        for (SampleId id : ids) audio.setSampleChannel(id, ch);
+    };
+    for (const auto& takes : sfx.voice) tag(takes, audiomix::CH_VOICE);
+    for (const auto& takes : sfx.radio) tag(takes, audiomix::CH_VOICE);
+    tag(sfx.pain, audiomix::CH_VOICE);
+    tag(sfx.death, audiomix::CH_VOICE);
+    tag({sfx.thunderFar, sfx.thunderClose}, audiomix::CH_AMBIENCE);
+    tag({sfx.uiClick, sfx.stageClear}, audiomix::CH_UI);
+}
+
+// A short sample on volume channel `ch`, so a moved slider is heard at its new level (#98).
+void Game::previewChannel(int ch) {
+    switch (ch) {
+        case audiomix::CH_EFFECTS:
+            playLocal(audio.valid(sfx.pistol) ? sfx.pistol : pick(sfx.steps), 0.5);
+            break;
+        case audiomix::CH_AMBIENCE:
+            playLocal(sfx.thunderFar, 0.6);
+            break;
+        case audiomix::CH_VOICE:
+            if (static_cast<int>(sfx.voice.size()) > static_cast<int>(Voice::Hold)) {
+                playLocal(pick(sfx.voice[static_cast<int>(Voice::Hold)]), 0.7);
+            }
+            break;
+        case audiomix::CH_UI:
+            uiSound(UiSound::Click);
+            break;
+        default:
+            break;
+    }
 }
 
 SampleId Game::pick(const std::vector<SampleId>& ids) {
@@ -255,6 +291,16 @@ void Game::gunSound() {
     const GunClass cls = gunClassFor(wd.report, wd.style, suppressedNow());
     const double classVol = cls == GunClass::Pistol || cls == GunClass::Smg ? 0.85 : cls == GunClass::SuppRifle || cls == GunClass::SuppPistol ? 0.9 : 1.0;
     if (gunReport(cls, player.x, player.y, false, classVol * gain, 0.97 + jitter, false)) {
+        // The space answers (#78): the distant recording of the shot, a moment later and quieter, as the tail of a
+        // room, a hall, open ground or a street. Its loudness follows the report's (suppressed shots are quiet too).
+        const Sfx::GunSet& set = sfx.guns[static_cast<int>(cls)];
+        const shotspace::Tail tl = shotspace::tail(shotSpace());
+        if (tl.volume > 0 && !set.far.empty()) {
+            const SampleId tailId = pick(set.far);
+            if (audio.valid(tailId)) {
+                pendingSounds_.push_back({tailId, tl.delay, classVol * gain * tl.volume, tl.pitch * (0.97 + jitter)});
+            }
+        }
         return;
     }
     if (suppressedNow() && audio.valid(sfx.suppressed)) {
@@ -398,7 +444,7 @@ void Game::clickSound() {
         playLocal(sfx.uiClick, 0.5);
         return;
     }
-    audio.playTone(1200, 25, 0.18);
+    audio.playTone(1200, 25, 0.18, 0, audiomix::CH_UI);
 }
 
 void Game::uiSound(UiSound s) {
@@ -408,11 +454,11 @@ void Game::uiSound(UiSound s) {
     if (audio.valid(sfx.uiClick)) {
         audio.play(sfx.uiClick, static_cast<float>(vol), 0.0f, static_cast<float>(pitch));
     } else {
-        audio.playTone(1200 * pitch, 25, vol * 0.4);
+        audio.playTone(1200 * pitch, 25, vol * 0.4, 0, audiomix::CH_UI);
     }
     if (s == UiSound::Buy) {
-        audio.playTone(1320, 60, 0.12, 40);
-        audio.playTone(1760, 110, 0.12, 110);
+        audio.playTone(1320, 60, 0.12, 40, audiomix::CH_UI);
+        audio.playTone(1760, 110, 0.12, 110, audiomix::CH_UI);
     }
 }
 
@@ -597,12 +643,12 @@ void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
         } else {
             // Track last take used per enemy per line (simple: use enemy.id as seed)
             int lastTake = (enemy.id / 7 + lineIdx) % takes.size(); // pseudo-random per enemy/line
-            int pickIdx = (lastTake + 1 + rand.nextInt(static_cast<int>(takes.size()) - 1)) % takes.size();
+            int pickIdx = (lastTake + 1 + fxRand.nextInt(static_cast<int>(takes.size()) - 1)) % takes.size();   // (fxRand: sound never moves the game, #220)
             chosen = takes[pickIdx];
         }
     }
     // Reduced pitch variation: ±3% instead of ±6%
-    const double pitch = 0.97 + 0.06 * rand.nextDouble();
+    const double pitch = 0.97 + 0.06 * fxRand.nextDouble();
     if (chosen >= 0 && playAt(chosen, enemy.x, enemy.y, 0.95, 1800, pitch)) {
         mixer.duckWeapons(0.6);
     }
@@ -699,8 +745,8 @@ bool Game::rackOpen(double along, double v01) {
 // photo's luminance as grit so they do not look flat.
 // Walls of a building with an upper floor get a cornice, a belt course under the window storey and a darker
 // plinth below it, so from outside it reads as a two-storey building.
-int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
-    const int c = materialRgbBase(wallIdx, xFace, along, v01, texU, texV);
+int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow) const {
+    const int c = materialRgbBase(wallIdx, xFace, along, v01, texU, texV, upperRow);
     if (!(wallTint[wallIdx] & kTintStorey) || wallHeight[wallIdx] <= 0.99f || (c & 0x1000000)) {
         return c;
     }
@@ -717,7 +763,7 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
     return c;
 }
 
-int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
+int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow) const {
     const bool textured = !wallTexture.empty();
     uint32_t src = textured ? wallTexture.px[static_cast<size_t>(texV) * wallTexture.width + texU] : 0x7d6952;
     const WallMat mat = wallMat[wallIdx];
@@ -725,12 +771,12 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
     // Windows on exterior walls: dark glass reflecting a bit of sky, in a
     // light frame with a sill. Two panes per window, whole windows centred on
     // each wall (world/Windows.h, which the bullet code shares).
-    if ((wallTint[wallIdx] & kTintWindows) && wallHeight[wallIdx] > 0.99f && v01 > windows::kTop - 0.04
+    if ((upperRow || (wallTint[wallIdx] & kTintWindows)) && wallHeight[wallIdx] > 0.99f && v01 > windows::kTop - 0.04
         && v01 < windows::kSill + 0.06) {
         const bool longFace = xFace != (wr.width >= wr.height);   // an x face runs along y
         int winK = 0;
         double u = 0;
-        if (longFace && windows::windowAt(windowRow(wallIdx), along, winK, u)) {
+        if ((upperRow || longFace) && windows::windowAt(upperRow ? *upperRow : windowRow(wallIdx), along, winK, u)) {
             bool frame = u < windows::kFrame || u > windows::kWidth - windows::kFrame || v01 < windows::kTop
                     || (v01 > windows::kBottom && v01 < windows::kSill) || std::fabs(u - windows::kWidth / 2) < 3;
             if (v01 >= windows::kSill) {
@@ -1102,7 +1148,7 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
 // over every outdoor zone. Rows are independent, so they run in parallel.
 void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const bool flash = flashlightOn();
-    flashCone.resize(WIDTH);
+    const double aimForward = std::cos(player.pitch), aimUp = std::sin(player.pitch);
     viewAngle.resize(WIDTH);
     for (int x = 0; x < WIDTH; x++) {
         double a = player.angle + columnAngle(x + 0.5);
@@ -1110,7 +1156,6 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         viewDirX[x] = std::cos(a);
         viewDirY[x] = std::sin(a);
         viewInvCos[x] = 1.0 / std::max(0.2, std::cos(a - player.angle));
-        flashCone[static_cast<size_t>(x)] = flash ? flashlightCone(a - player.angle) : 0.0;
     }
 
     // On a stair flight the eye can be below this floor or above its ceiling (the GPU view shows the well); this old
@@ -1147,7 +1192,6 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const uint8_t* darkCells = darkGrid.data();
     const bool lampsOn = E.lampsOn;
     const bool shadeOn = !shadeGrid.empty();
-    const double* flashCols = flashCone.data();
     const uint8_t* shadeCells = shadeGrid.data();
     const int shCols = shadeW;
     const int shRows = shadeH;
@@ -1159,6 +1203,9 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
             bool floor = dy >= 0;
             double distance = (floor ? projection : ceilProjection) / std::max(1.0, static_cast<double>(std::abs(dy)));
             distance = std::min(9000.0, distance);
+            // All floor samples in this row have the same height / forward-distance ratio.
+            const double slope = flash && floor ? -eyeCast * cfg::WALL_WORLD_HEIGHT / distance : 0;
+            const double beamDot = aimForward + slope * aimUp;
             int fog = static_cast<int>(std::min(fogMax, distance * fogK));
             // Sky colour for this row (only used over outdoor zones).
             double skyT = std::max(0.0, std::min(1.0, (horizon - y) / (HEIGHT * 0.6)));
@@ -1490,12 +1537,13 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     g = (g * ambIn >> 8) * lit >> 8;
                     b = (b * ambIn >> 8) * lit >> 8;
                 }
-                if (flash && floor && flashCols[x] > 0) {
+                if (flash && floor && along < 1200 && beamDot > 0) {
                     // The torch beam on the ground: bright in the cone, fading with distance.
                     const double fall = flashlightFall(along);
                     if (fall > 0) {
                         // The beam lights the ground itself, so it shows at night when the ambient is nearly black.
-                        const int k = static_cast<int>(flashCols[x] * fall * 256);
+                        const double length = std::sqrt(viewInvCos[x] * viewInvCos[x] + slope * slope);
+                        const int k = static_cast<int>(flashlightConeCos(beamDot / length) * fall * 256);
                         r += std::max(0, (texR * 215 >> 8) - r) * k >> 8;
                         g += std::max(0, (texG * 205 >> 8) - g) * k >> 8;
                         b += std::max(0, (texB * 185 >> 8) - b) * k >> 8;
@@ -1593,4 +1641,28 @@ void Game::rainRings(std::vector<RainRing>& out) const {
             out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
         }
     }
+}
+
+// Eight short rays from the eye (#78): how open the space round the player is.
+shotspace::Space Game::shotSpace() const {
+    const Vec2 e = eye();
+    std::array<double, 8> reach{};
+    for (int k = 0; k < 8; k++) {
+        const RayHit h = raycast(e.x, e.y, player.angle + k * kPi / 4, shotspace::kReach, 0.6);
+        reach[static_cast<size_t>(k)] = h.idx >= 0 || h.door >= 0 ? h.dist : shotspace::kReach;
+    }
+    return shotspace::classify(reach, levelKind == 0 && outdoor(zoneAt(player.x, player.y)));
+}
+
+// Sounds held back a moment (a shot's environment tail) play when their time comes.
+void Game::updatePendingSounds(double dt) {
+    for (PendingSound& p : pendingSounds_) {
+        p.t -= dt;
+        if (p.t <= 0) {
+            playLocal(p.id, p.volume, p.pitch);
+        }
+    }
+    pendingSounds_.erase(std::remove_if(pendingSounds_.begin(), pendingSounds_.end(),
+                                        [](const PendingSound& p) { return p.t <= 0; }),
+                         pendingSounds_.end());
 }

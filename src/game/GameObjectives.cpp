@@ -7,12 +7,13 @@
 using namespace cfg;
 
 // ============================================================
-// OPTIONAL STAGE OBJECTIVES
+// STAGE OBJECTIVES
 // ============================================================
 //
 // Some sections of a staged map hold an optional job besides clearing it: a briefcase of INTEL to pick up (it counts
 // only if you carry it out through the extraction) or a weapons CACHE to blow up (hold interact to plant a charge,
 // get clear, and it goes off loudly after a fuse). Each pays money and experience once and is listed in the debrief.
+// A section's own goal (#97) uses the same props: a laptop to download from, or a radio relay to blow like a cache.
 
 void Game::setupObjectives(const MapLayout& layout) {
     objectives_.clear();
@@ -20,24 +21,10 @@ void Game::setupObjectives(const MapLayout& layout) {
         return;
     }
     // The key comes from the map itself, so one seed always gives the same objectives in the same places.
-    uint64_t key = 0x5eed;
-    auto fold = [&](double v) { key = objective::mix(key ^ static_cast<uint64_t>(static_cast<int64_t>(v))); };
-    for (const Stage& s : layout.stages) {
-        fold(s.area.x);
-        fold(s.area.y);
-        fold(s.area.width);
-        fold(s.area.height);
-    }
-    fold(layout.extraction.x);
-    fold(layout.extraction.y);
-    fold(layout.spawn.x);
-    fold(layout.spawn.y);
-    const std::vector<objective::Kind> kinds = objective::pick(key, static_cast<int>(layout.stages.size()));
+    const uint64_t key = layout.objectiveKey();
+    std::vector<objective::Kind> kinds = objective::pick(key, static_cast<int>(layout.stages.size()));
     Rng r(key);
-    for (size_t i = 0; i < kinds.size(); i++) {
-        if (kinds[i] == objective::Kind::None) {
-            continue;
-        }
+    auto place = [&](Objective& o, size_t i) {
         IRect a = layout.stages[i].area;
         if (compound.width > 0) {
             const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
@@ -46,11 +33,7 @@ void Game::setupObjectives(const MapLayout& layout) {
                 a = {x0, y0, x1 - x0, y1 - y0};
             }
         }
-        Objective o;
-        o.kind = static_cast<int>(kinds[i]);
-        o.stage = static_cast<int>(i);
-        bool placed = false;
-        for (int tries = 0; tries < 80 && !placed; tries++) {
+        for (int tries = 0; tries < 80; tries++) {
             const double x = a.x + 150 + r.nextDouble() * std::max(1, a.width - 300);
             const double y = a.y + 150 + r.nextDouble() * std::max(1, a.height - 300);
             int cx, cy;
@@ -60,24 +43,54 @@ void Game::setupObjectives(const MapLayout& layout) {
                 && std::hypot(x - levelSpawn.x, y - levelSpawn.y) > 500) {
                 o.x = x;
                 o.y = y;
-                placed = true;
+                return true;
             }
         }
         int cx, cy;
-        if (!placed && nav.nearestWalkable(a.x + a.width / 2.0, a.y + a.height / 2.0, 30, cx, cy)
+        if (nav.nearestWalkable(a.x + a.width / 2.0, a.y + a.height / 2.0, 30, cx, cy)
             && nav.component(cx, cy) == nav.largestComponent()) {
             const Vec2 c = nav.center(cx, cy);
             o.x = c.x;
             o.y = c.y;
-            placed = true;
+            return true;
         }
-        if (placed) {
+        return false;
+    };
+    for (size_t i = 0; i < kinds.size(); i++) {
+        if (kinds[i] == objective::Kind::None) {
+            continue;
+        }
+        if (kinds[i] == objective::Kind::Cache && i < stages.size() && stages[i].goal == static_cast<uint8_t>(objective::Goal::Destroy)) {
+            kinds[i] = objective::Kind::Intel;   // (one thing to blow up per section: its goal)
+        }
+        Objective o;
+        o.kind = static_cast<int>(kinds[i]);
+        o.stage = static_cast<int>(i);
+        if (place(o, i)) {
             objectives_.push_back(o);
         }
     }
-    if (!objectives_.empty()) {
-        banner = "OPTIONAL OBJECTIVE: " + std::string(objective::name(static_cast<objective::Kind>(objectives_[0].kind)));
-        bannerRadio = std::string("RADIO: ") + (objectives_[0].kind == static_cast<int>(objective::Kind::Intel)
+    // A section's own goal (#97): the laptop to download from, or the radio relay to blow (a primary charge). One
+    // that finds no place goes back to a plain clear.
+    for (size_t i = 0; i < stages.size() && i < layout.stages.size(); i++) {
+        const objective::Goal g = static_cast<objective::Goal>(stages[i].goal);
+        if (g != objective::Goal::Data && g != objective::Goal::Destroy) {
+            continue;
+        }
+        Objective o;
+        o.kind = static_cast<int>(g == objective::Goal::Data ? objective::Kind::Data : objective::Kind::Cache);
+        o.stage = static_cast<int>(i);
+        o.primary = true;
+        if (place(o, i)) {
+            objectives_.push_back(o);
+        } else {
+            stages[i].goal = static_cast<uint8_t>(objective::Goal::Clear);
+        }
+    }
+    const auto first = std::find_if(objectives_.begin(), objectives_.end(), [](const Objective& o) { return !o.primary; });
+    if (first != objectives_.end()) {
+        banner = "OPTIONAL OBJECTIVE: " + std::string(objective::name(static_cast<objective::Kind>(first->kind)));
+        bannerRadio = std::string("RADIO: ") + (first->kind == static_cast<int>(objective::Kind::Intel)
                           ? "INTEL IS SOMEWHERE IN THE FIRST SECTIONS. BRING IT OUT."
                           : "THERE IS A WEAPONS CACHE ON SITE. BLOW IT.");
         bannerT = 6.0;
@@ -140,7 +153,11 @@ void Game::detonateCache(Objective& o) {
         explosionSound(o.x, o.y);
         emitSound(o.x, o.y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.6);
         alertNoise(o.x, o.y, bal::ALERT_BLAST, bal::ALERT_BLAST_RADIUS * 1.3);
-        blast(o.x, o.y, bal::OBJ_BLAST_RADIUS, bal::OBJ_BLAST_DAMAGE, "CAUGHT IN THE CACHE BLAST");
+        blast(o.x, o.y, bal::OBJ_BLAST_RADIUS, bal::OBJ_BLAST_DAMAGE, o.primary ? "CAUGHT IN THE RELAY BLAST" : "CAUGHT IN THE CACHE BLAST");
+    }
+    if (o.primary) {
+        o.done = true;   // a section's goal: updateStages opens its gate (and pays it as the stage)
+        return;
     }
     completeObjective(o, bal::OBJ_CACHE_REWARD, "RADIO: CACHE DESTROYED. NICE WORK.");
 }
@@ -161,7 +178,24 @@ void Game::updateObjectives(double dt) {
     const int near = objectiveInReach();
     for (size_t i = 0; i < objectives_.size(); i++) {
         Objective& o = objectives_[i];
-        if (o.done || o.kind != static_cast<int>(objective::Kind::Cache)) {
+        if (o.done) {
+            continue;
+        }
+        if (o.kind == static_cast<int>(objective::Kind::Data)) {
+            // A section's laptop (#97): hold interact to download; what is done stays done when you let go.
+            if (curLevel == 0 && static_cast<int>(i) == near && input.interact && player.health > 0 && doorInFront() < 0) {
+                const double before = o.plant;
+                o.plant = std::min(bal::OBJ_DOWNLOAD_TIME, o.plant + dt);
+                if (static_cast<int>(before) != static_cast<int>(o.plant)) {
+                    audio.playTone(1800, 30, 0.08);
+                }
+                if (o.plant >= bal::OBJ_DOWNLOAD_TIME) {
+                    o.done = true;   // updateStages opens the gate
+                }
+            }
+            continue;
+        }
+        if (o.kind != static_cast<int>(objective::Kind::Cache)) {
             continue;
         }
         if (o.fuse >= 0) {   // charge planted: it burns down whether or not you stay
@@ -195,6 +229,10 @@ std::string Game::objectiveHint(const Objective& o, const std::string& key) cons
     if (o.kind == static_cast<int>(objective::Kind::Intel)) {
         return key + "  TAKE INTEL";
     }
+    if (o.kind == static_cast<int>(objective::Kind::Data)) {
+        return o.plant > 0 ? "HOLD " + key + "  DOWNLOADING  " + std::to_string(static_cast<int>(100 * o.plant / bal::OBJ_DOWNLOAD_TIME)) + "%"
+                           : "HOLD " + key + "  DOWNLOAD DATA";
+    }
     if (o.fuse >= 0) {
         return "CHARGE SET  " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, o.fuse)))) + " s";
     }
@@ -207,8 +245,8 @@ std::string Game::objectiveHint(const Objective& o, const std::string& key) cons
 std::string Game::objectiveSuffix() const {
     std::string s;
     for (const Objective& o : objectives_) {
-        if (o.done) {
-            continue;
+        if (o.done || o.primary) {
+            continue;   // (a section's goal is on the line already)
         }
         s += s.empty() ? "   |   OPTIONAL: " : ", ";
         if (o.kind == static_cast<int>(objective::Kind::Intel)) {

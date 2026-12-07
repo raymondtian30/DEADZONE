@@ -1737,6 +1737,7 @@ void Game::updateGame(double dt) {
     updateCars(dt);
     updateStages(dt);
     updateObjectives(dt);
+    updateHints(dt);
     updateProjectiles(dt);
     if (navDirty) {
         navDirty = false;

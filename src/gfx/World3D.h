@@ -51,6 +51,9 @@ struct MeshData {
               bool flatTop = false);
     // Upright cylinder (n sides) with a top cap.
     void cylinder(float cx, float cy, float z0, float z1, float r, int n, uint32_t rgb, Mat m, float glow = 0);
+    // A smooth ground surface over x0..x1, y0..y1: (nx + 1) x (ny + 1) heights z (row by row from y0), shaded with
+    // per-corner normals from the slope (a hill, #188).
+    void heightfield(float x0, float y0, float x1, float y1, int nx, int ny, const float* z, uint32_t rgb, Mat m);
     // Ellipsoid (smooth normals), radii rx, ry, rz, `seg` slices round and `rings` from pole to pole.
     void ellipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int seg, int rings, uint32_t rgb, Mat m,
                    float glow = 0);
@@ -104,6 +107,7 @@ struct View {
     float sunDir[3] = {0.4f, 0.3f, 0.85f};   // towards the sun (or moon)
     float sunCol[3] = {1, 0.95f, 0.85f};
     float sunShadow = 1;                      // 0 no cast shadows .. 1 hard
+    float exposure = 1;                       // scales the linear light before the tone curve (core/ToneMap.h)
     float ambOut[3] = {0.55f, 0.6f, 0.7f};    // sky light out of doors
     float ambIn[3] = {0.8f, 0.8f, 0.8f};      // room light inside
     float skyTop[3] = {0.38f, 0.54f, 0.78f};

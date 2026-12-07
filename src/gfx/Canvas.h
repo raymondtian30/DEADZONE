@@ -39,8 +39,8 @@ public:
     Canvas(const Canvas&) = delete;
     Canvas& operator=(const Canvas&) = delete;
 
-    // Call after the window exists. assetsDir is searched for optional
-    // fonts/regular.ttf and fonts/bold.ttf overrides.
+    // Call after the window exists. assetsDir holds the bundled typeface
+    // and optional fonts/regular.ttf and fonts/bold.ttf overrides.
     void init(const std::string& assetsDir, float dpiScale);
     void shutdown();
 

@@ -3,6 +3,8 @@
 #include <memory>
 #include <string>
 
+#include "core/Mix.h"
+
 // Handle to a loaded sample; -1 means "missing" and plays nothing.
 using SampleId = int;
 
@@ -39,7 +41,8 @@ public:
     // Layered, decaying tone (fundamental + sub harmonic + crack + noise
     // burst). delayMs is rendered as leading silence, so sequenced effects
     // keep sample-accurate spacing without timers.
-    void playTone(double frequency, int durationMs, double volume, int delayMs = 0);
+    // `channel` is the volume channel it plays on (audiomix::Channel).
+    void playTone(double frequency, int durationMs, double volume, int delayMs = 0, int channel = audiomix::CH_EFFECTS);
     // Tests: how many tones were requested so far (counted even with no device), to check a sound is not a beep.
     int toneRequests() const;
 
@@ -65,6 +68,13 @@ public:
     // Holds a loaded sample playing in a loop (an ambient bed, #102) at this level and pan, changed live without a
     // restart; volume <= 0 stops it. The sample should be a seamless loop and only be used this way.
     void setLoop(SampleId id, float volume, float pan = 0.0f);
+    // Volume channels (#98): play(), playReload() and playTone() are scaled by their channel's level (a sample's
+    // channel is set with setSampleChannel, EFFECTS until then). The looping beds (setLoop, setRain, setBed) are not:
+    // the caller sets their level every frame and scales it itself. Kept without a device too (tests).
+    void setChannelVolume(int channel, float v);
+    float channelVolume(int channel) const;   // 0 for an unknown channel
+    void setSampleChannel(SampleId id, int channel);
+    int sampleChannel(SampleId id) const;
     // Overall level 0..1 (the deafness after a flashbang). No-op without a device.
     void setMasterVolume(float v);
     // Looping rain bed (synthesised). volume 0..1; off stops it.
