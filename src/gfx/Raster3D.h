@@ -29,7 +29,8 @@ std::vector<std::pair<double, double>> visibleRuns(const RasterOut& out, double 
 // The part of the screen worth drawing (a scope lens, or the whole screen).
 struct RasterClip {
     int x0 = 0, y0 = 0, x1 = 1 << 30, y1 = 1 << 30;
-    bool alwaysSupersample = false;   // smooth edges even when the figure covers much of the screen (the held gun)
+    bool alwaysSupersample = false;   // smooth edges even when the figure covers much of the screen
+    bool depthOnly = false;           // fill invZ only, skipping colour and translucent surfaces
 };
 
 // Draws the model into out. sceneDepth (screenW * screenH camera depths, may be null) hides every pixel that lies
