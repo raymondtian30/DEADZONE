@@ -1387,7 +1387,8 @@ private:
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
     // soldiers inside it) that also makes the player easier to spot.
     bool flashlightOn() const { return wdef().light && player.flashOn && !player.holstered && player.health > 0; }
-    static double flashlightCone(double relAngle);                    // 0..1 across the beam
+    static double flashlightCone(double relAngle) { return flashlightConeCos(std::cos(relAngle)); }
+    static double flashlightConeCos(double c);                    // 0..1 across the beam
     static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
         return flashlightOn() ? 1.5 * flashlightCone(relAngle) * flashlightFall(dist) : 0.0;
@@ -2006,7 +2007,6 @@ private:
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray
-    std::vector<double> flashCone;    // per screen column: flashlight beam strength
     std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
     std::vector<double> viewDirY;
     PixelImage wallTexture;

@@ -478,7 +478,7 @@ void Game::drawArchLintels(int i, int horizon, double ex, double ey, double rayA
         const int floorY = horizon + static_cast<int>(wallPx * classicEyeHeight_);
         const int archTop = floorY - static_cast<int>(wallPx * kArchOpen);
         RayHit h{t, wi, -1, ex + ca * t, ey + sa * t};
-        drawWallSlice(i, horizon, ex, ey, rayAngle, h, 0, archTop, 0, LowHits(), alongX ? 0 : 1);
+        drawWallSlice(i, horizon, ex, ey, rayAngle, h, 0, std::min(HEIGHT, archTop), 0, LowHits(), alongX ? 0 : 1);
     }
 }
 

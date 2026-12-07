@@ -209,7 +209,7 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Laser | PEQ-15 | $320 | A laser box with a green beam: steadier hip fire, a little weight up front |
 | Mount | Optic mount / handguard rail | $120 / $90 | Give a gun without rails a top rail / side and under rails |
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
-| Flashlight | Flashlight | $120 | A white beam in its own slot (so a laser can go with it), on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). Switch it with Y (a laser is switched with J). It also makes you easier to spot (about 40%) |
+| Flashlight | Flashlight | $120 | A white beam in its own slot (so a laser can go with it), on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). In classic mode, looking down brings the pool of light closer to your feet. Switch it with Y (a laser is switched with J). It also makes you easier to spot (about 40%) |
 
 Procedural cliff faces, earth banks and large outcrops use the rock-soil texture.
 
