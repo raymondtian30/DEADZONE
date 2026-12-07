@@ -650,12 +650,11 @@ Game::PreviewHandles Game::gunPreview(Canvas* g, double cx, double cy, double le
 }
 
 namespace {
-// The held gun, hands or blade through the software rasteriser: lit per pixel, always supersampled.
+// The held gun, hands or blade through the software rasteriser: lit per pixel, with adaptive supersampling.
 bool rasterHeld(const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam, m3::Light light, m3::RasterClip clip,
                 m3::RasterOut& out) {
     PERF_SCOPE("held model raster");
     light.perPixel = true;
-    clip.alwaysSupersample = true;
     return m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out, clip);
 }
 } // namespace
@@ -752,36 +751,30 @@ void Game::drawViewmodel(Canvas& g) const {
     const int laser = wdef().laser;
     const bool beamOn = laserBeamShown();
     const m3::RasterOut* gunPixels = nullptr;   // the gun as drawn, with its depth when the beam needs it
-    if (heldOnGpu_) {
-        // C06a: the first-person pass draws the gun. The laser beam still needs its depth, so it is rasterised
-        // (not drawn) only while the beam shows.
-        if (beamOn) {
-            static thread_local m3::RasterOut depthOnly;
-            depthOnly.keepDepth = true;
-            if (rasterHeld(gun.model, xf, cam, light, m3::RasterClip(), depthOnly)) gunPixels = &depthOnly;
+    if (!heldOnGpu_) {
+        if (usePrep) {
+            if (vmPrep->drawn) {
+                const m3::RasterOut& out = vmPrep->out;
+                g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+                gunPixels = &out;
+            }
+        } else if (beamOn) {
+            static thread_local m3::RasterOut own;
+            own.keepDepth = true;
+            m3::RasterClip clip;
+            if (g.clipRect(clipX, clipY, clipW, clipH)) {
+                clip.x0 = clipX;
+                clip.y0 = clipY;
+                clip.x1 = clipX + clipW;
+                clip.y1 = clipY + clipH;
+            }
+            if (rasterHeld(gun.model, xf, cam, light, clip, own)) {
+                g.drawPixelsRegion(own.rgba.data(), own.x0, own.y0, own.w, own.h, WIDTH, HEIGHT, false);
+                gunPixels = &own;
+            }
+        } else {
+            drawHeldModel(g, gun.model, xf, cam, light);
         }
-    } else if (usePrep) {
-        if (vmPrep->drawn) {
-            const m3::RasterOut& out = vmPrep->out;
-            g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
-            gunPixels = &out;
-        }
-    } else if (beamOn) {
-        static thread_local m3::RasterOut own;
-        own.keepDepth = true;
-        m3::RasterClip clip;
-        if (g.clipRect(clipX, clipY, clipW, clipH)) {
-            clip.x0 = clipX;
-            clip.y0 = clipY;
-            clip.x1 = clipX + clipW;
-            clip.y1 = clipY + clipH;
-        }
-        if (rasterHeld(gun.model, xf, cam, light, clip, own)) {
-            g.drawPixelsRegion(own.rgba.data(), own.x0, own.y0, own.w, own.h, WIDTH, HEIGHT, false);
-            gunPixels = &own;
-        }
-    } else {
-        drawHeldModel(g, gun.model, xf, cam, light);
     }
     if (!flashBehind) {
         drawFlash();
@@ -819,6 +812,20 @@ void Game::drawViewmodel(Canvas& g) const {
             g.setColor(col.withAlpha(static_cast<int>(laser == 2 ? 120 * k : 85 * k)));
             // Only the stretches of the beam that are not behind the gun: a module on the far side or under the
             // barrel shines past the gun, not through it.
+            if (heldOnGpu_ && k > 0 && lensView.z > 1e-6) {
+                // The GPU already shaded the model. Only pixels sampled along the beam need depth.
+                m3::RasterClip clip;
+                const double lx = std::clamp(lens.x, 0.0, static_cast<double>(WIDTH));
+                const double ly = std::clamp(lens.y, 0.0, static_cast<double>(HEIGHT));
+                clip.x0 = static_cast<int>(std::floor(std::min(lx, cx)));
+                clip.y0 = static_cast<int>(std::floor(std::min(ly, cy)));
+                clip.x1 = static_cast<int>(std::floor(std::max(lx, cx))) + 1;
+                clip.y1 = static_cast<int>(std::floor(std::max(ly, cy))) + 1;
+                clip.depthOnly = true;
+                clip.alwaysSupersample = true;
+                static thread_local m3::RasterOut depth;
+                if (rasterHeld(gun.model, xf, cam, light, clip, depth)) gunPixels = &depth;
+            }
             if (gunPixels && lensView.z > 1e-6) {
                 for (const auto& run : m3::visibleRuns(*gunPixels, lens.x, lens.y, 1.0 / lensView.z, cx, cy, 0.0)) {
                     if ((run.second - run.first) * std::hypot(cx - lens.x, cy - lens.y) >= 1.5) {

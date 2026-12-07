@@ -176,6 +176,7 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     double minX = 1e18, minY = 1e18, maxX = -1e18, maxY = -1e18;
 
     for (const Poly3& p : m.polys) {
+        if (clip.depthOnly && p.color.a < 250) continue;
         Vtx v[8];
         V3 centroid{0, 0, 0};
         for (int i = 0; i < p.n; i++) {
@@ -218,13 +219,15 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
             s.iz = 1.0 / c[k].v.z;
             s.x = cam.cx + cam.f * c[k].v.x * s.iz;
             s.y = cam.cy - cam.f * c[k].v.y * s.iz;
-            shadeOf(c[k].n, p, L, light, s.s);
-            s.s[0] *= s.iz;
-            s.s[1] *= s.iz;
-            s.s[2] *= s.iz;
-            s.uvz = c[k].uv * s.iz;
-            s.nz = c[k].n * s.iz;
-            s.pz = c[k].v * s.iz;
+            if (!clip.depthOnly) {
+                shadeOf(c[k].n, p, L, light, s.s);
+                s.s[0] *= s.iz;
+                s.s[1] *= s.iz;
+                s.s[2] *= s.iz;
+                s.uvz = c[k].uv * s.iz;
+                s.nz = c[k].n * s.iz;
+                s.pz = c[k].v * s.iz;
+            }
             minX = std::min(minX, s.x);
             maxX = std::max(maxX, s.x);
             minY = std::min(minY, s.y);
@@ -250,8 +253,10 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     std::vector<uint32_t>& cbuf = tColor;
     std::vector<uint8_t>& abuf = tAlpha;
     zbuf.assign(static_cast<size_t>(sw) * sh, 0.0f);   // 1/z: bigger is nearer
-    cbuf.resize(static_cast<size_t>(sw) * sh);   // no clear: a sample is read only once abuf marks it written
-    abuf.assign(static_cast<size_t>(sw) * sh, 0);
+    if (!clip.depthOnly) {
+        cbuf.resize(static_cast<size_t>(sw) * sh);   // no clear: a sample is read only once abuf marks it written
+        abuf.assign(static_cast<size_t>(sw) * sh, 0);
+    }
 
     // Each triangle is set up once, so every row can be cut to exactly the samples the triangle covers.
     std::vector<Tri>& tris = tTris;
@@ -355,6 +360,10 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
                             continue;
                         }
                     }
+                    if (clip.depthOnly) {
+                        zbuf[idx] = static_cast<float>(iz);
+                        continue;
+                    }
                     RGBA base = p.color;
                     if (p.pattern == 1) {
                         const int band = camoBand((a.uvz * w0 + b.uvz * w1 + c.uvz * w2) * z);
@@ -430,6 +439,27 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     out.y0 = y0;
     out.w = x1 - x0;
     out.h = y1 - y0;
+    out.invZ.clear();
+    if (out.keepDepth || clip.depthOnly) {
+        // The nearest solid surface in each pixel (see-through glass does not write depth).
+        out.invZ.assign(static_cast<size_t>(out.w) * out.h, 0.0f);
+        for (int y = 0; y < out.h; y++) {
+            for (int x = 0; x < out.w; x++) {
+                float nearest = 0.0f;
+                for (int sy = 0; sy < ss; sy++) {
+                    const float* row = &zbuf[static_cast<size_t>(y * ss + sy) * sw + static_cast<size_t>(x) * ss];
+                    for (int sx = 0; sx < ss; sx++) {
+                        nearest = std::max(nearest, row[sx]);
+                    }
+                }
+                out.invZ[static_cast<size_t>(y) * out.w + x] = nearest;
+            }
+        }
+    }
+    if (clip.depthOnly) {
+        out.rgba.clear();
+        return std::any_of(out.invZ.begin(), out.invZ.end(), [](float z) { return z > 0; });
+    }
     out.rgba.assign(static_cast<size_t>(out.w) * out.h, 0u);
     std::atomic<bool> any{false};
     auto resolveRows = [&](int rowBegin, int rowEnd) {
@@ -475,23 +505,6 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
         parallelFor(0, out.h, resolveRows);
     } else {
         resolveRows(0, out.h);
-    }
-    out.invZ.clear();
-    if (out.keepDepth) {
-        // The nearest solid surface in each pixel (see-through glass does not write depth).
-        out.invZ.assign(static_cast<size_t>(out.w) * out.h, 0.0f);
-        for (int y = 0; y < out.h; y++) {
-            for (int x = 0; x < out.w; x++) {
-                float nearest = 0.0f;
-                for (int sy = 0; sy < ss; sy++) {
-                    const float* row = &zbuf[static_cast<size_t>(y * ss + sy) * sw + static_cast<size_t>(x) * ss];
-                    for (int sx = 0; sx < ss; sx++) {
-                        nearest = std::max(nearest, row[sx]);
-                    }
-                }
-                out.invZ[static_cast<size_t>(y) * out.w + x] = nearest;
-            }
-        }
     }
     return any.load();
 }
