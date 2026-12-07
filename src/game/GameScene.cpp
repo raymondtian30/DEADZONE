@@ -322,9 +322,9 @@ void Game::renderWorldPixels(int horizon) {
     gpuWorldFrame = renderWorldGpu();
     tiltCam = gpuWorldFrame;   // only the GPU world really tilts; the raycaster slides its picture
     gpuFailed = !gpuWorldFrame && !options.classicRenderer;
+    // Prepare the software viewmodel on either world path, overlapping the GPU when available.
+    prepareViewmodel();
     if (gpuWorldFrame) {
-        // While the GPU draws the world, rasterise the gun in hand (it does not need the world's pixels).
-        prepareViewmodel();
         finishWorldGpu();
         if (!(nvgOn && profile_.nvg > 0) || nvgShader_) {
             return;
