@@ -664,6 +664,23 @@ struct Game::ViewmodelPrep {
     ViewmodelSetup setup;
     m3::RasterOut out;
     bool drawn = false;
+
+    bool reusable(const ViewmodelSetup& next, bool needDepth) const {
+        if (!drawn || setup.gun != next.gun || (needDepth && !out.keepDepth)) return false;
+        const auto& cam = setup.cam;
+        if (cam.f != next.cam.f || cam.nearZ != next.cam.nearZ ||
+            cam.cx != next.cam.cx || cam.cy != next.cam.cy) return false;
+        const auto& xf = setup.xf;
+        if (!std::equal(xf.r.m, xf.r.m + 9, next.xf.r.m) || xf.t.z != next.xf.t.z) return false;
+        // Even a surface at the near plane moves less than half a pixel. Compare to the
+        // last rasterised pose so small movements accumulate until a redraw is due.
+        if (std::hypot(xf.t.x - next.xf.t.x, xf.t.y - next.xf.t.y) * cam.f > 0.5 * cam.nearZ) return false;
+        const auto& a = setup.light;
+        const auto& b = next.light;
+        return a.dir.x == b.dir.x && a.dir.y == b.dir.y && a.dir.z == b.dir.z &&
+               a.ambient == b.ambient && a.brightness == b.brightness && a.flash == b.flash &&
+               std::equal(a.key, a.key + 3, b.key) && std::equal(a.ambCol, a.ambCol + 3, b.ambCol);
+    }
 };
 
 void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam,
@@ -701,11 +718,14 @@ void Game::prepareViewmodel() {
     if (!vmPrep) {
         vmPrep = std::make_shared<ViewmodelPrep>();
     }
-    vmPrep->setup = viewmodelSetup();
-    vmPrep->out.keepDepth = laserBeamShown();   // the beam is hidden where the gun is in front of it
+    const ViewmodelSetup next = viewmodelSetup();
+    const bool needDepth = laserBeamShown();
+    vmPrep->serial = renderSerial;
+    if (vmPrep->reusable(next, needDepth)) return;
+    vmPrep->setup = next;
+    vmPrep->out.keepDepth = needDepth;   // the beam is hidden where the gun is in front of it
     vmPrep->drawn = rasterHeld(vmPrep->setup.gun->model, vmPrep->setup.xf, vmPrep->setup.cam, vmPrep->setup.light,
                                m3::RasterClip(), vmPrep->out);
-    vmPrep->serial = renderSerial;
 }
 
 // The gun in perspective, pointing down the view, with the player's gloved
