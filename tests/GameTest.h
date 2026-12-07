@@ -666,6 +666,20 @@ struct GameTest {
     int objectivesDoneCount() const { return game.mission_.objectives; }
     std::string objectiveLine() const { return game.objectiveText(); }
     void clearEnemies() { game.enemies.clear(); }
+    // ---- section goals (#97) ----
+    int stageGoal(size_t i) const { return game.stages[i].goal; }
+    bool stageGoalMet(int s) const { return game.stageGoalMet(s); }
+    std::string stageLine(int s) const { return game.stageLine(s); }
+    const Enemy* officer(int s) const { return game.stageOfficer(s); }
+    int officerCount(int s) const {
+        int n = 0;
+        for (const Enemy& e : game.enemies) n += e.hvt && e.stage == s;
+        for (const auto& l : game.levels) for (const Enemy& e : l.enemies) n += e.hvt && e.stage == s;
+        return n;
+    }
+    void killOfficer(int s) {
+        for (Enemy& e : game.enemies) if (e.hvt && e.stage == s && !e.dead) game.killEnemy(e, false);
+    }
     // ---- stages ----
     size_t stageCount() { return game.stages.size(); }
     bool stageDone(size_t i) { return game.stageDone[i] != 0; }

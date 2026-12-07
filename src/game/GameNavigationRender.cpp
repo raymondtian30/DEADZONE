@@ -181,6 +181,17 @@ void Game::drawGps(Canvas& g) const {
                 g.fillOval(X(o.x) - 5, Y(o.y) - 5, 10, 10);
             }
         }
+        // The current section's officer (#97), where the intel puts him: a red ring.
+        const int cur = currentStage();
+        if (cur < static_cast<int>(stages.size())) {
+            for (const Enemy& e : enemies) {
+                if (e.hvt && !e.dead && e.stage == cur) {
+                    g.setColor(lit(RGBA(200, 40, 30), back));
+                    g.drawOval(X(e.x) - 7, Y(e.y) - 7, 14, 14);
+                    g.drawOval(X(e.x) - 6, Y(e.y) - 6, 12, 12);
+                }
+            }
+        }
         if (currentStage() >= static_cast<int>(stages.size())) {
             // The extraction waypoint; off the screen, an arrow at the edge toward it.
             double ex = X(extraction.x), ey = Y(extraction.y);

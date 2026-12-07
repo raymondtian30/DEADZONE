@@ -21,13 +21,14 @@ struct ItemDrop {
     int util;    // Util: loadout::UtilType
 };
 
-// An optional stage objective lying on the ground floor (core/Objectives.h).
+// A stage objective lying on the ground floor (core/Objectives.h): an optional job, or the section's own goal.
 struct Objective {
     int kind = 0;          // objective::Kind
     int stage = 0;         // the section it is in
+    bool primary = false;  // the section's goal (#97): finishing it opens the gate; paid as the stage, not as a job
     double x = 0, y = 0;
     bool carried = false;  // intel: picked up (counts only if you extract)
-    double plant = 0;      // cache: seconds of charge-planting done
+    double plant = 0;      // cache: seconds of charge-planting done; data: seconds of download done (kept if you let go)
     double fuse = -1;      // cache: seconds left once planted (-1: no charge yet)
     bool done = false;     // finished and paid (intel: brought out; cache: destroyed)
 };
@@ -142,6 +143,7 @@ struct Enemy {
     int nest = -1;             // the machine-gun nest (Game::nests) this gunner mans (-1: none)
     double aimT = 0;           // sniper: seconds the aim has been held on the target (the glint / laser grow)
     bool heliborne = false;    // came in on the reinforcement helicopter (Game::heliLand)
+    bool hvt = false;          // the officer a Goal::Hvt section is opened by (#97)
 
     // ---- body ----
     double x, y;
