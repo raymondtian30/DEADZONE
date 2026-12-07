@@ -60,7 +60,6 @@ The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 The main menu shows the game's name, DEADZONE, and its version (the `version` line at the end of this file, built in by the Makefile); so does the window title of the standard (raylib) build.
 
-Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / settings / main menu / quit). Restart, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / main menu / quit), and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME. **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 
 Screenshot and testing flags skip the menu:
@@ -721,7 +720,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.77.0
+version 12.93.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

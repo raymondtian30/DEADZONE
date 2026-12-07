@@ -2037,9 +2037,6 @@ void Game::appendDecor(w3d::MeshData& m) const {
     }
 }
 
-void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
-}
-
 // The exposed roof of each warehouse hall (#192): steel trusses (a top and a bottom chord with posts between) across
 // the short span, purlins along the long one just under the sheeting, and skylight strips between every other pair
 // of trusses that glow with the daylight (dark at night).
@@ -2085,7 +2082,7 @@ void Game::appendWarehouseRoofs(w3d::MeshData& m) const {
     }
 }
 
-void Game::buildWorldMesh(w3d::MeshData& m) const {
+void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
     m.clear();
     std::vector<IRect> floorHoles, ceilHoles;
     for (const Stair& st : stairs) {
