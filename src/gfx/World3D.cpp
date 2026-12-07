@@ -5,6 +5,7 @@
 #include "gfx/ProceduralMaterial.h"
 #include "core/Parallel.h"
 #include "core/PerfStats.h"
+#include "core/ToneMap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -102,7 +103,7 @@ void main() {
 
 const std::string kMainFs = std::string("#version 330 core\n") +
     "#define MATERIAL_COUNT " + std::to_string(kMatCount) + "\n" +
-    "#define MAX_LIGHTS " + std::to_string(kMaxLights) + R"(
+    "#define MAX_LIGHTS " + std::to_string(kMaxLights) + "\n" + tonemap::glsl() + R"(
 in vec3 vPos;
 in vec3 vNrm;
 in vec4 vCol;
@@ -254,7 +255,7 @@ void main() {
         // A veil (mist, dust in a lamp's light): the colour comes lit from the game, the vertex alpha is its cover.
         float d = length(vPos - uEye);
         vec3 c = mix(vCol.rgb * (1.0 + vGlow), uFog, min(uFogMax, d * uFogK));
-        frag = vec4(srgbEncode(c), vCol.a);
+        frag = vec4(srgbEncode(toneMap(c)), vCol.a);
         return;
     }
     // Mats 64 and up belong to the other floor drawn with this one: it gets its own paint and zone rows.
@@ -495,11 +496,11 @@ void main() {
     if (uGlassPass == 1) {
         // A pane: mostly clear head-on, more of a mirror at a glancing angle (the blend keeps the alpha below).
         float fres = pow(1.0 - max(dot(Np, V), 0.0), 3.0);
-        frag = vec4(srgbEncode(col), clamp(0.22 + 0.6 * fres + vGlow * 0.5, 0.0, 0.92));
+        frag = vec4(srgbEncode(toneMap(col)), clamp(0.22 + 0.6 * fres + vGlow * 0.5, 0.0, 0.92));
         return;
     }
     // Alpha 0 marks the ground: it reads back as far away, so sprites standing on it are never cut off.
-    frag = vec4(srgbEncode(col), ground ? 0.0 : 1.0);
+    frag = vec4(srgbEncode(toneMap(col)), ground ? 0.0 : 1.0);
 }
 )";
 
@@ -510,7 +511,7 @@ void main() {
 }
 )";
 
-const char* kSkyFs = R"(#version 330 core
+const std::string kSkyFs = std::string("#version 330 core\n") + tonemap::glsl() + R"(
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform vec3 uFwd;
@@ -584,7 +585,7 @@ void main() {
         float rs = rainSheets(uEye, d, 1e5, uTime) * uRainSheet;
         col = mix(col, mix(uFog, vec3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
     }
-    frag = vec4(srgbEncode(col), 1.0);
+    frag = vec4(srgbEncode(toneMap(col)), 1.0);
 }
 )";
 
@@ -890,7 +891,7 @@ bool Renderer::Impl::init() {
         leafProg = link(kMainVs, leafFs.c_str());
         shadowLeafProg = link(kShadowVs, kShadowLeafFs);
     }
-    skyProg = link(kSkyVs, kSkyFs);
+    skyProg = link(kSkyVs, kSkyFs.c_str());
     shadowProg = link(kShadowVs, kShadowFs);
     if (mainProg == 0 || skyProg == 0 || shadowProg == 0) {
         return false;
@@ -1361,6 +1362,7 @@ void Renderer::submit(const View& v) {
         glUniform3fv(I.loc(p, "uFog"), 1, v.fog);
         glUniform3fv(I.loc(p, "uSunDir"), 1, v.sunDir);
         glUniform3fv(I.loc(p, "uSunCol"), 1, v.sunCol);
+        glUniform1f(I.loc(p, "uExposure"), v.exposure);
         glUniform1f(I.loc(p, "uSunDisc"), v.sunDisc ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uStars"), v.stars ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uClouds"), v.clouds);
@@ -1404,6 +1406,7 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uStorey"), v.storey);
         glUniform3fv(I.loc(p, "uSunDir"), 1, L);
         glUniform3fv(I.loc(p, "uSunCol"), 1, v.sunCol);
+        glUniform1f(I.loc(p, "uExposure"), v.exposure);
         glUniform1f(I.loc(p, "uSunShadow"), v.sunShadow);
         glUniform3fv(I.loc(p, "uAmbOut"), 1, v.ambOut);
         glUniform3fv(I.loc(p, "uAmbIn"), 1, v.ambIn);

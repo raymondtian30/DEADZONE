@@ -914,4 +914,12 @@ inline constexpr double AMB_ROOM = 0.30;            // room tone indoors (ventil
 inline constexpr double AMB_INDOOR_OUTSIDE = 0.30;  // indoors, the outdoor beds are heard at this share (through walls)
 inline constexpr double AMB_RAMP_S = 1.0;           // seconds a bed takes to reach a new level
 
+// ---- tone mapping (core/ToneMap.h, the GPU world and sky shaders; #190) ----
+// Linear light is scaled by the exposure for the time of day, then kept as it is up to the knee and rolled off
+// smoothly toward white above it, so sunlit pale concrete keeps its texture instead of clipping flat.
+inline constexpr double TONE_KNEE = 0.75;           // linear level where the highlight shoulder starts (0..1)
+inline constexpr double EXPOSURE_DAY = 1.0;
+inline constexpr double EXPOSURE_DUSK = 1.0;
+inline constexpr double EXPOSURE_NIGHT = 1.1;       // a touch more so night does not crush to black
+
 } // namespace bal
