@@ -7,6 +7,7 @@
 // device) on small hand-built maps and on every generated layout.
 
 #include "core/Objectives.h"
+#include "core/FontFiles.h"
 #include <iterator>
 #include <regex>
 #include <algorithm>
@@ -107,6 +108,28 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // ============================================================
 // SOUND MODEL
 // ============================================================
+
+TEST(the_bundled_typeface_loads_before_system_fonts) {
+    for (bool bold : {false, true}) {
+        std::vector<std::string> c = fontfiles::candidates("assets", bold);
+        CHECK(c.size() > 2);
+        CHECK(c[0] == std::string(bold ? "assets/fonts/bold.ttf" : "assets/fonts/regular.ttf"));  // player override
+        CHECK(c[1] == std::string("assets/") + (bold ? fontfiles::kBundledBold : fontfiles::kBundledRegular));
+        for (size_t i = 2; i < c.size(); ++i) {
+            CHECK(c[i].rfind("assets/", 0) != 0);  // only system fallbacks after the bundled face
+        }
+        // The bundled file is in the repo and is a TrueType font.
+        std::ifstream f(c[1], std::ios::binary);
+        unsigned char magic[4] = {};
+        f.read(reinterpret_cast<char*>(magic), 4);
+        CHECK(f.good());
+        CHECK(magic[0] == 0 && magic[1] == 1 && magic[2] == 0 && magic[3] == 0);
+    }
+    std::ifstream licence("assets/fonts/OFL.txt");
+    std::string first;
+    std::getline(licence, first);
+    CHECK(first.find("Barlow") != std::string::npos);
+}
 
 TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
     w3d::View v;

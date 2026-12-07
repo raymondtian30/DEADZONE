@@ -1,4 +1,5 @@
 #include "StbFonts.h"
+#include "core/FontFiles.h"
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
 #include "imstb_truetype.h"
@@ -72,9 +73,7 @@ private:
 std::unique_ptr<Font> StbFonts::load(bool bold, int size, float dpi) {
     if (size <= 0 || !std::isfinite(dpi) || dpi <= 0) return nullptr;
     int pixels = int(std::lround(size * std::max(1.f, dpi)));
-    for (const std::string& path : {assets_ + (bold ? "/fonts/bold.ttf" : "/fonts/regular.ttf"),
-                                    std::string("/System/Library/Fonts/Supplemental/Arial") + (bold ? " Bold.ttf" : ".ttf"),
-                                    std::string("/Library/Fonts/Arial") + (bold ? " Bold.ttf" : ".ttf")}) {
+    for (const std::string& path : fontfiles::candidates(assets_, bold)) {  // override, bundled face, system
         auto face = std::make_unique<Face>();
         if (face->open(path, size, pixels)) return face;
     }
