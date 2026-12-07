@@ -1727,8 +1727,9 @@ std::vector<std::string> MainMenu::briefingLines() const {
         }
         lines.push_back("OPERATION  /  " + std::to_string(map.stages.size()) +
                         " SECTIONS  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
-        for (size_t i = 0; i < map.stages.size(); ++i)
-            lines.push_back(std::to_string(i + 1) + ". " + map.stages[i].title);
+        const std::vector<objective::Goal> goals = objective::pickGoals(map.objectiveKey(), int(map.stages.size()));
+        for (size_t i = 0; i < map.stages.size(); ++i)   // each section's title, or its goal there (#97)
+            lines.push_back(std::to_string(i + 1) + ". " + objective::goalLine(goals[i], map.stages[i].title));
         lines.emplace_back("Extract at the marked point after the last section.");
     }
     if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");

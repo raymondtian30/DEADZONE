@@ -8328,14 +8328,14 @@ TEST(intel_pays_only_when_you_extract_and_only_once) {
     uint64_t seed = 1;
     auto has = [](uint64_t sd, int kind) {
         GameTest g(7, sd, true);
-        for (const Objective& o : g.objectivesList()) if (o.kind == kind) return true;
+        for (const Objective& o : g.objectivesList()) if (o.kind == kind && !o.primary) return true;
         return false;
     };
     while (seed < 40 && !has(seed, 1)) seed++;
     CHECK(has(seed, 1));
     GameTest t(7, seed, true);
     size_t i = 0;
-    while (i < t.objectivesList().size() && t.objectivesList()[i].kind != 1) i++;
+    while (i < t.objectivesList().size() && (t.objectivesList()[i].kind != 1 || t.objectivesList()[i].primary)) i++;
     if (i == t.objectivesList().size()) { return; }
     t.clearEnemies();
     t.placeAtObjective(i);
@@ -8359,14 +8359,14 @@ TEST(a_planted_cache_charge_blows_after_its_fuse_and_pays_once) {
     uint64_t seed = 1;
     auto has = [](uint64_t sd, int kind) {
         GameTest g(7, sd, true);
-        for (const Objective& o : g.objectivesList()) if (o.kind == kind) return true;
+        for (const Objective& o : g.objectivesList()) if (o.kind == kind && !o.primary) return true;
         return false;
     };
     while (seed < 40 && !has(seed, 2)) seed++;
     CHECK(has(seed, 2));
     GameTest t(7, seed, true);
     size_t i = 0;
-    while (i < t.objectivesList().size() && t.objectivesList()[i].kind != 2) i++;
+    while (i < t.objectivesList().size() && (t.objectivesList()[i].kind != 2 || t.objectivesList()[i].primary)) i++;
     if (i == t.objectivesList().size()) { return; }
     t.clearEnemies();
     t.placeAtObjective(i);
@@ -8382,6 +8382,136 @@ TEST(a_planted_cache_charge_blows_after_its_fuse_and_pays_once) {
     CHECK(t.objectiveMoney() == bal::OBJ_CACHE_REWARD);
     t.run(1.0);
     CHECK(t.objectiveMoney() == bal::OBJ_CACHE_REWARD);
+}
+
+// ---- #97: a section can have a goal of its own besides "clear it": an officer, a laptop or a radio relay ----
+
+// The first map (large layouts 4..7, seeds 1..) whose section `s` has goal g; false when none is found.
+static bool findGoal(objective::Goal g, int& layout, uint64_t& seed, int& stage) {
+    for (uint64_t sd = 1; sd <= 12; sd++) {
+        for (int l = 4; l <= 7; l++) {
+            GameTest t(l, sd, true);
+            for (size_t i = 0; i < t.stageCount(); i++) {
+                if (t.stageGoal(i) == static_cast<int>(g)) {
+                    layout = l;
+                    seed = sd;
+                    stage = static_cast<int>(i);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
+    CHECK(objective::pickGoals(9, 3) == objective::pickGoals(9, 3));
+    CHECK(objective::pickGoals(9, 0).empty());
+    CHECK(objective::pickGoals(9, 1) == std::vector<objective::Goal>{objective::Goal::Clear});
+    for (uint64_t k = 0; k < 200; k++) {
+        const auto g = objective::pickGoals(k, 3);
+        CHECK(g[0] == objective::Goal::Clear);   // the way in is always a clear
+        CHECK(g[1] != objective::Goal::Clear || g[2] != objective::Goal::Clear);
+    }
+    CHECK(objective::placeOf("CLEAR THE WAREHOUSES") == "WAREHOUSES");
+    CHECK(objective::goalLine(objective::Goal::Hvt, "TAKE THE MANOR") == "TAKE OUT THE OFFICER IN THE MANOR");
+    CHECK(objective::goalLine(objective::Goal::Clear, "TAKE THE MANOR") == "TAKE THE MANOR");
+    bool seen[4] = {};
+    for (int layout = 4; layout <= 7; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            GameTest t(layout, seed, true), u(layout, seed, true);
+            for (size_t i = 0; i < t.stageCount(); i++) {
+                CHECK(t.stageGoal(i) == u.stageGoal(i));   // the same map, the same goals
+                seen[t.stageGoal(i)] = true;
+                const int officers = t.officerCount(static_cast<int>(i));
+                CHECK_MSG(officers == (t.stageGoal(i) == static_cast<int>(objective::Goal::Hvt) ? 1 : 0),
+                          "layout %d seed %llu stage %zu: %d officers", layout, static_cast<unsigned long long>(seed), i, officers);
+                CHECK(!t.stageGoalMet(static_cast<int>(i)) && !t.stageDone(i));
+            }
+            int primaries = 0;
+            for (size_t i = 0; i < t.objectivesList().size(); i++) {
+                const Objective& o = t.objectivesList()[i];
+                if (!o.primary) continue;
+                primaries++;
+                const int g = t.stageGoal(static_cast<size_t>(o.stage));
+                CHECK(g == static_cast<int>(objective::Goal::Data) || g == static_cast<int>(objective::Goal::Destroy));
+                CHECK(o.kind == (g == static_cast<int>(objective::Goal::Data) ? 3 : 2));
+                CHECK(t.stageOf(o.x, o.y) == o.stage);   // in its own section...
+                CHECK(t.objectiveReachable(i));          // ...on floor the gate leads to
+            }
+            int wanted = 0;
+            for (size_t i = 0; i < t.stageCount(); i++)
+                wanted += t.stageGoal(i) == static_cast<int>(objective::Goal::Data) || t.stageGoal(i) == static_cast<int>(objective::Goal::Destroy);
+            CHECK(primaries == wanted);
+        }
+    }
+    CHECK(seen[1] && seen[2] && seen[3]);   // every kind turns up somewhere
+}
+
+TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
+    int layout = 0, stage = 0;
+    uint64_t seed = 0;
+    CHECK(findGoal(objective::Goal::Hvt, layout, seed, stage));
+    if (layout == 0) return;
+    GameTest t(layout, seed, true);
+    for (int s = 0; s < stage; s++) t.killStage(s);
+    t.run(0.2);
+    CHECK(t.objectiveLine().find("TAKE OUT THE OFFICER") != std::string::npos);
+    const Enemy* o = t.officer(stage);
+    CHECK(o != nullptr && o->maxHealth > 60);
+    CHECK(!t.stageDone(static_cast<size_t>(stage)));
+    t.killOfficer(stage);
+    t.run(0.2);
+    CHECK(t.stageDone(static_cast<size_t>(stage)) && t.stageLeft(stage) > 0);   // his men are still there
+    if (static_cast<size_t>(stage) + 1 < t.stageCount()) CHECK(!t.gateSealed(static_cast<size_t>(stage)));
+}
+
+TEST(a_data_section_opens_when_its_download_finishes_and_progress_is_kept) {
+    int layout = 0, stage = 0;
+    uint64_t seed = 0;
+    CHECK(findGoal(objective::Goal::Data, layout, seed, stage));
+    if (layout == 0) return;
+    GameTest t(layout, seed, true);
+    size_t i = 0;
+    while (i < t.objectivesList().size() && !t.objectivesList()[i].primary) i++;
+    CHECK(i < t.objectivesList().size());
+    if (i == t.objectivesList().size()) return;
+    // (its garrison stays: a later section's soldiers are dormant until the sections before it are done)
+    t.placeAtObjective(i);
+    InputState hold;
+    hold.interact = true;
+    t.run(bal::OBJ_DOWNLOAD_TIME * 0.5, hold);
+    const double half = t.objectivesList()[i].plant;
+    CHECK(half > 0 && !t.objectivesList()[i].done && !t.stageGoalMet(stage));
+    CHECK(t.stageLine(stage).find("DOWNLOAD THE DATA") == 0 && t.stageLine(stage).find("%") != std::string::npos);
+    t.run(1.0);   // let go: kept, not reset
+    CHECK(t.objectivesList()[i].plant == half);
+    t.run(bal::OBJ_DOWNLOAD_TIME * 0.6, hold);
+    CHECK(t.objectivesList()[i].done);
+    t.run(0.1);
+    CHECK(t.stageDone(static_cast<size_t>(stage)));
+    CHECK(t.objectiveMoney() == 0);   // paid as the stage, not as an optional job
+}
+
+TEST(a_relay_section_opens_when_its_charge_goes_off) {
+    int layout = 0, stage = 0;
+    uint64_t seed = 0;
+    CHECK(findGoal(objective::Goal::Destroy, layout, seed, stage));
+    if (layout == 0) return;
+    GameTest t(layout, seed, true);
+    size_t i = 0;
+    while (i < t.objectivesList().size() && !t.objectivesList()[i].primary) i++;
+    CHECK(i < t.objectivesList().size());
+    if (i == t.objectivesList().size()) return;
+    t.placeAtObjective(i);
+    InputState hold;
+    hold.interact = true;
+    t.run(bal::OBJ_PLANT_TIME + 0.2, hold);
+    CHECK(t.objectivesList()[i].fuse >= 0 && !t.stageGoalMet(stage));
+    t.placePlayer(t.objectivesList()[i].x + 1500, t.objectivesList()[i].y, 0);
+    t.run(bal::OBJ_FUSE + 0.5);
+    CHECK(t.objectivesList()[i].done && t.stageGoalMet(stage) && t.stageDone(static_cast<size_t>(stage)));
+    CHECK(t.objectiveMoney() == 0);
 }
 
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {

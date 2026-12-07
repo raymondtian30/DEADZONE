@@ -1,13 +1,18 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
-// Optional objectives on a staged map (besides clearing sections and extracting). Which sections carry one is
+// Objectives on a staged map besides clearing sections and extracting: optional jobs, and each section's goal. Which sections carry one is
 // decided from a key the map gives (so the same seed always gives the same objectives).
 namespace objective {
 
-enum class Kind : uint8_t { None = 0, Intel, Cache };
+// Intel and Cache are the optional jobs; Data and a primary Cache are a section's own goal (Goal::Data, Goal::Destroy).
+enum class Kind : uint8_t { None = 0, Intel, Cache, Data };
+
+// What opens a section's gate besides wiping out its garrison (#97). The first section is always Clear (the way in).
+enum class Goal : uint8_t { Clear = 0, Hvt, Data, Destroy };
 
 inline uint64_t mix(uint64_t x) {
     x += 0x9e3779b97f4a7c15ull;
@@ -31,6 +36,39 @@ inline std::vector<Kind> pick(uint64_t key, int stages) {
     return out;
 }
 
-inline const char* name(Kind k) { return k == Kind::Intel ? "INTEL" : k == Kind::Cache ? "WEAPONS CACHE" : ""; }
+inline const char* name(Kind k) {
+    return k == Kind::Intel ? "INTEL" : k == Kind::Cache ? "WEAPONS CACHE" : k == Kind::Data ? "DATA" : "";
+}
+
+// One goal per section, from the same kind of key: the first section is always Clear; of the others, at least one
+// has a goal of its own when there are any.
+inline std::vector<Goal> pickGoals(uint64_t key, int stages) {
+    std::vector<Goal> out(static_cast<size_t>(stages < 0 ? 0 : stages), Goal::Clear);
+    bool any = false;
+    for (size_t i = 1; i < out.size(); i++) {
+        out[i] = static_cast<Goal>(mix(key * 131 + i + 7) % 4);
+        any = any || out[i] != Goal::Clear;
+    }
+    if (!any && out.size() > 1) {
+        out[out.size() - 1] = static_cast<Goal>(1 + mix(key ^ 0x60a1) % 3);
+    }
+    return out;
+}
+
+// The place a section title names: "CLEAR THE WAREHOUSES" -> "WAREHOUSES" (the whole title when it has no "THE").
+inline std::string placeOf(const std::string& title) {
+    const size_t at = title.find(" THE ");
+    return at == std::string::npos ? title : title.substr(at + 5);
+}
+
+// The section's line on the objective panel, the GPS and the briefing: its title for Clear, else its goal there.
+inline std::string goalLine(Goal g, const std::string& title) {
+    switch (g) {
+        case Goal::Hvt: return "TAKE OUT THE OFFICER IN THE " + placeOf(title);
+        case Goal::Data: return "DOWNLOAD THE DATA IN THE " + placeOf(title);
+        case Goal::Destroy: return "DESTROY THE RADIO RELAY IN THE " + placeOf(title);
+        default: return title;
+    }
+}
 
 } // namespace objective

@@ -52,12 +52,30 @@ void Game::drawObjectiveProps(Canvas& g) const {
         }
         g.setColor(RGBA(0, 0, 0, 80));
         g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
-        const bool intel = o.kind == 1;
-        const double w = intel ? r * 1.2 : r * 1.8, h = intel ? r * 0.7 : r * 1.1;
-        g.setColor(intel ? RGBA(42, 44, 48) : RGBA(74, 90, 52));
-        g.fillRect(sx - w / 2, floorY - h, w, h);
-        g.setColor(RGBA(200, 160, 64));
-        g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
+        if (o.kind == 3) {
+            // A section's laptop (#97): a dark base with its screen up, lit green.
+            const double w = r * 1.3, h = r * 0.9;
+            g.setColor(RGBA(36, 38, 42));
+            g.fillRect(sx - w / 2, floorY - h * 0.2, w, h * 0.2);
+            g.fillRect(sx - w / 2, floorY - h, w, h * 0.8);
+            g.setColor(RGBA(90, 220, 130));
+            g.fillRect(sx - w / 2 + w * 0.1, floorY - h * 0.9, w * 0.8, h * 0.6);
+        } else if (o.primary) {
+            // A section's radio relay (#97): a grey cabinet with a mast.
+            const double w = r * 1.2, h = r * 1.8;
+            g.setColor(RGBA(96, 100, 104));
+            g.fillRect(sx - w / 2, floorY - h, w, h);
+            g.fillRect(sx - std::max(1.0, r * 0.06), floorY - h * 2.2, std::max(2.0, r * 0.12), h * 1.2);
+            g.setColor(RGBA(255, 60, 40));
+            g.fillRect(sx - w / 2 + w * 0.15, floorY - h * 0.85, w * 0.2, std::max(1.0, h * 0.06));
+        } else {
+            const bool intel = o.kind == 1;
+            const double w = intel ? r * 1.2 : r * 1.8, h = intel ? r * 0.7 : r * 1.1;
+            g.setColor(intel ? RGBA(42, 44, 48) : RGBA(74, 90, 52));
+            g.fillRect(sx - w / 2, floorY - h, w, h);
+            g.setColor(RGBA(200, 160, 64));
+            g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
+        }
         if (static_cast<int>(i) == near) {
             g.setFont(15, true);
             const std::string hint = objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT]));

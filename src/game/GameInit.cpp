@@ -209,6 +209,7 @@ void Game::resetRound() {
     } else {
         enemies.clear();
     }
+    assignStageOfficers();   // (a section with no one to be its officer falls back to a clear)
 }
 
 // The start must not expose the player: no soldier close by and none with a clear line of sight. If the

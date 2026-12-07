@@ -91,12 +91,24 @@ inline void utility(w3d::MeshData& m, float x, float y, float z, int kind, doubl
         w3d::billboard(m, x + tx, y + ty, cz + tz, 2, 1.5f, yaw, kind == loadout::UTIL_FLASH ? 0xffffdd : 0xff4528, blink);
 }
 
-// Optional stage objectives: a briefcase (until taken) and a crate of weapons that blinks once a charge is set.
+// Stage objectives: a briefcase (until taken) and a crate of weapons that blinks once a charge is set; a section's goal
+// is a laptop or a radio relay (#97).
 inline void objectives(w3d::MeshData& m, const std::vector<Objective>& list, double time) {
     for (const Objective& o : list) {
         if (o.done || o.carried) continue;
         const float x = float(o.x), y = float(o.y);
-        if (o.kind == 1) {
+        if (o.kind == 3) {
+            // A section's laptop (#97) on a field case: the base, the lid up, its screen lit.
+            m.box(x-12, y-9, 0, x+12, y+9, 10, 0x3a3e34, w3d::kPlastic, 0, false);
+            m.box(x-8, y-6, 10, x+8, y+6, 11, 0x24262a, w3d::kPlastic);
+            m.box(x-8, y+5, 11, x+8, y+6, 22, 0x24262a, w3d::kPlastic);
+            m.box(x-7, y+4.8f, 12, x+7, y+5, 21, 0x5adc82, w3d::kPlastic, 1.f);
+        } else if (o.primary) {
+            // A section's radio relay (#97): a cabinet with a mast; it blinks once a charge is set.
+            m.box(x-10, y-8, 0, x+10, y+8, 26, 0x60646a, w3d::kPlastic, 0, false);
+            m.box(x-1, y-1, 26, x+1, y+1, 70, 0x8a8e92, w3d::kPlastic);
+            m.box(x-3, y-8.2f, 18, x+3, y-8, 20, 0xff3020, w3d::kPlastic, o.fuse >= 0 && std::sin(time * 20) > 0 ? 1.f : 0.2f);
+        } else if (o.kind == 1) {
             m.box(x-7, y-5, 0, x+7, y+5, 5, 0x2a2c30, w3d::kPlastic, 0, false);
             m.box(x-1.5f, y-5.2f, 2.5f, x+1.5f, y+5.2f, 3.5f, 0xc8a040, w3d::kPlastic);
         } else {

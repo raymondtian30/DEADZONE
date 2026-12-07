@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Objectives.h"
 #include "game/Game.h"
 
 using namespace cfg;
@@ -71,6 +72,11 @@ static const char* standardOperationTitle(int layout) {
 // unless it is played free-roam.
 void Game::setupStages(const MapLayout& layout) {
     stages = layout.stages;
+    // Each section past the first may have a goal of its own (#97); a standard map's one section is a clear.
+    const std::vector<objective::Goal> goals = objective::pickGoals(layout.objectiveKey(), static_cast<int>(stages.size()));
+    for (size_t i = 0; i < stages.size(); i++) {
+        stages[i].goal = static_cast<uint8_t>(goals[i]);
+    }
     Vec2 exit = layout.extraction;
     if (stages.empty() && !options.freeRoam) {
         stages.push_back({IRect{0, 0, mapW, mapH}, standardOperationTitle(layout.layout), -1});
@@ -138,6 +144,85 @@ void Game::spawnStageEnemies() {
     }
 }
 
+// The officer of each Goal::Hvt section (#97): one of its riflemen on the ground floor, picked from a key of the section
+// (not the game's random numbers, so the rest of the map is the same with or without him), a little tougher than his
+// men. A section with no one to pick goes back to a plain clear.
+void Game::assignStageOfficers() {
+    for (size_t i = 0; i < stages.size(); i++) {
+        if (stages[i].goal != static_cast<uint8_t>(objective::Goal::Hvt)) {
+            continue;
+        }
+        std::vector<Enemy*> pick;
+        for (Enemy& e : enemies) {
+            if (!e.dead && e.stage == static_cast<int>(i) && e.type == EnemyType::Rifleman && !e.heliborne) {
+                pick.push_back(&e);
+            }
+        }
+        if (pick.empty()) {
+            stages[i].goal = static_cast<uint8_t>(objective::Goal::Clear);
+            continue;
+        }
+        const IRect& a = stages[i].area;
+        const uint64_t key = objective::mix(0x0ff1ceull ^ static_cast<uint64_t>(a.x * 7919 + a.y * 31 + a.width) ^ (i << 20));
+        Enemy& officer = *pick[static_cast<size_t>(key % pick.size())];
+        officer.hvt = true;
+        officer.health *= bal::HVT_HEALTH_MULT;
+        officer.maxHealth *= bal::HVT_HEALTH_MULT;
+    }
+}
+
+const Enemy* Game::stageOfficer(int stage) const {
+    for (const Enemy& e : enemies) {
+        if (e.hvt && !e.dead && e.stage == stage) return &e;
+    }
+    for (const LevelData& l : levels) {
+        for (const Enemy& e : l.enemies) {
+            if (e.hvt && !e.dead && e.stage == stage) return &e;
+        }
+    }
+    for (const Transit& t : transits) {
+        if (t.enemy.hvt && !t.enemy.dead && t.enemy.stage == stage) return &t.enemy;
+    }
+    return nullptr;
+}
+
+bool Game::stageGoalMet(int stage) const {
+    if (stage < 0 || stage >= static_cast<int>(stages.size())) {
+        return false;
+    }
+    switch (static_cast<objective::Goal>(stages[static_cast<size_t>(stage)].goal)) {
+        case objective::Goal::Hvt:
+            return stageOfficer(stage) == nullptr;   // killed, or arrested after he gave up
+        case objective::Goal::Data:
+        case objective::Goal::Destroy:
+            for (const Objective& o : objectives_) {
+                if (o.primary && o.stage == stage) {
+                    return o.done;
+                }
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
+std::string Game::stageLine(int stage) const {
+    const Stage& s = stages[static_cast<size_t>(stage)];
+    const objective::Goal g = static_cast<objective::Goal>(s.goal);
+    std::string line = objective::goalLine(g, s.title);
+    for (const Objective& o : objectives_) {
+        if (!o.primary || o.stage != stage || o.done) {
+            continue;
+        }
+        if (g == objective::Goal::Data && o.plant > 0) {
+            line += "   " + std::to_string(static_cast<int>(100 * o.plant / bal::OBJ_DOWNLOAD_TIME)) + "%";
+        } else if (g == objective::Goal::Destroy && o.fuse >= 0) {
+            line += "   CHARGE " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, o.fuse)))) + " s";
+        }
+    }
+    return line;
+}
+
 // The mission's earnings reach the profile only here (#103): all of them on extraction, bal::KIA_PAYOUT_FRAC of them
 // when killed in action; quitting or restarting mid-mission settles nothing, so nothing is paid.
 void Game::settleMission(bool extracted) {
@@ -184,10 +269,21 @@ void Game::completeStage(int stage, bool overridden) {
         d.locked = false;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
-    banner = last ? "ALL CLEAR" + tag + (options.calledExtraction ? "  -  CALL EXTRACTION ON THE RADIO   +$" : "  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
-                  : std::string(overridden ? "GATE LOCK OVERRIDDEN" : "STAGE CLEARED") + tag + "  -  OPEN THE GATE TO CONTINUE   +$"
+    // Passed by its goal (#97) rather than by the last of its garrison: say which.
+    const objective::Goal goal = static_cast<objective::Goal>(s.goal);
+    const bool byGoal = !overridden && goal != objective::Goal::Clear && stageGoalMet(stage);
+    const char* head = overridden ? "GATE LOCK OVERRIDDEN"
+                       : !byGoal  ? "STAGE CLEARED"
+                       : goal == objective::Goal::Hvt  ? "OFFICER DOWN"
+                       : goal == objective::Goal::Data ? "DATA DOWNLOADED"
+                                                       : "RELAY DESTROYED";
+    banner = last ? (byGoal ? std::string(head) : std::string("ALL CLEAR")) + tag + (options.calledExtraction ? "  -  CALL EXTRACTION ON THE RADIO   +$" : "  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
+                  : std::string(head) + tag + "  -  OPEN THE GATE TO CONTINUE   +$"
                     + std::to_string(reward);
-    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : overridden ? "RADIO: GATE IS OPEN. THEY NEVER KNEW YOU WERE THERE." : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
+    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : overridden ? "RADIO: GATE IS OPEN. THEY NEVER KNEW YOU WERE THERE." : byGoal ? "RADIO: GOOD WORK. THE GATE IS OPEN." : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
+    if (!last && stage + 1 < static_cast<int>(stages.size()) && stages[static_cast<size_t>(stage) + 1].goal != 0) {
+        bannerRadio += " NEXT: " + stageLine(stage + 1) + ".";   // the next section's job, on the radio
+    }
     bannerT = 5.0;
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
@@ -204,7 +300,8 @@ void Game::updateStages(double dt) {
     }
     bannerT = std::max(0.0, bannerT - dt);
     for (size_t i = 0; i < stages.size(); i++) {
-        if (!stageDone[i] && stageStart[i] > 0 && stageEnemiesLeft(static_cast<int>(i)) == 0) {
+        // Its garrison gone, or its goal done (#97): either opens the gate.
+        if (!stageDone[i] && ((stageStart[i] > 0 && stageEnemiesLeft(static_cast<int>(i)) == 0) || stageGoalMet(static_cast<int>(i)))) {
             completeStage(static_cast<int>(i));
         }
     }
@@ -381,7 +478,7 @@ std::string Game::objectiveText() const {
         }
     } else {
         text = (stages.size() > 1 ? "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " : std::string())
-                + stages[static_cast<size_t>(cur)].title + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
+                + stageLine(cur) + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
     }
     if (!missionDone) {
         text += objectiveSuffix();

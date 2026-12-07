@@ -762,6 +762,11 @@ private:
     };
     std::vector<LastMark> lastEnemyMarks(int stage) const;   // where the section's soldiers are (drawLastEnemies)
     void setupStages(const MapLayout& layout);
+    // Section goals (#97): the officer of each Goal::Hvt section is picked from its garrison once it is in place.
+    void assignStageOfficers();
+    bool stageGoalMet(int stage) const;          // the section's goal (not Clear) is done: its gate opens
+    const Enemy* stageOfficer(int stage) const;  // the living officer of a Goal::Hvt section, or null
+    std::string stageLine(int stage) const;      // the section's objective: its title, or its goal there
     // ---- optional objectives (GameObjectives.cpp) ----
     void setupObjectives(const MapLayout& layout);
     void updateObjectives(double dt);
