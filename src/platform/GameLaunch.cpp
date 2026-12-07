@@ -195,6 +195,7 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
     // Rank locks apply in real play; screenshot runs open everything (their flags pick any gear) unless --locked.
     options.locks = scripted ? lockedShot : !unlockAll;
     options.profileReadOnly = !scripted && unlockAll;
+    options.hints = !scripted;   // first-run tips: real play only (#94)
     if (timeShot > -2) options.env.time = timeShot;
     if (weatherShot > -2) options.env.weather = weatherShot;
     return true;

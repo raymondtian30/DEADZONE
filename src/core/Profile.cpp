@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <limits>
 #include "core/Difficulty.h"
+#include "core/Hints.h"
 #include <sstream>
 
 #include "core/Pack.h"
@@ -171,6 +172,7 @@ bool Profile::load(const std::string& path) {
     std::string line;
     bool oldUtilSeen = false;
     bool ranked = false;   // written since ranks exist ("progression 1")
+    bool hinted = false;   // written since first-run tips exist ("hints_seen", #94)
     bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
     bestSeconds.clear();
     mapRecords.clear();
@@ -202,6 +204,10 @@ bool Profile::load(const std::string& path) {
                 r.night = flags & 2;
                 r.storm = flags & 4;
             }
+        }
+        if (key == "hints_seen") {
+            hintsSeen = static_cast<uint32_t>(value) & hints::allBits();
+            hinted = true;
         }
         if (key == "xp") {
             xp = static_cast<int>(std::max(0LL, std::min(value, 999999999LL)));
@@ -338,6 +344,9 @@ bool Profile::load(const std::string& path) {
         kit.secondary = loadout::Loadout().secondary;
     }
     pack::sanitize(kit);
+    if (!hinted && (xp > 0 || !mapRecords.empty())) {
+        hintsSeen = hints::allBits();   // played before tips existed: no first-run tips for a veteran
+    }
     if (!ranked) {
         // Saved before ranks existed: keep the kit and the look it had, even where they are above its rank now.
         // (Bought gear stays usable anyway: owning it counts as unlocked.)
@@ -398,6 +407,7 @@ bool Profile::save(const std::string& path) const {
         out << "progression 1\n"
             << "money " << money << "\n"
             << "xp " << xp << "\n"
+            << "hints_seen " << hintsSeen << "\n"
             << "uniform " << uniform << "\n"
             << "helmet " << helmet << "\n"
             << "nvg " << nvg << "\n"

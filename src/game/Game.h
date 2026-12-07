@@ -69,6 +69,7 @@ struct GameOptions {
     bool freeRoam = false;          // the standard maps as an open sandbox: no objective, no extraction (--free-roam; tests)
     bool locks = false;             // rank locks (core/Progression.h): on for real play; off for tests, screenshots, --unlock-all
     bool profileReadOnly = false;   // --unlock-all: the profile is read but never written (nothing bought there is kept)
+    bool hints = false;             // first-run tips (core/Hints.h, #94): on for real play; off for tests and screenshots
 };
 
 // Enemy voice lines (Kenney voiceover pack); each also has a radio version.
@@ -503,7 +504,8 @@ public:
     void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
     std::string objectiveText() const;   // the line the objective panel / the GPS shows
     std::string insertionObjective() const;
-    void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
+    void drawBanner(Canvas& g) const;
+    void drawHint(Canvas& g) const;      // the first-run tip on screen, if any (GameStagesRender.cpp, #94)    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
     bool compassUp = false;
     double compassRaise = 0;   // 0 down .. 1 in front of you
     double gpsRaise = 0;
@@ -2142,6 +2144,12 @@ private:
     std::vector<uint8_t> stageDone;
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
+    // ---- first-run tips (#94, GameStages.cpp) ----
+    std::vector<int> hintQueue_;   // hints::Hint ids waiting to be shown, oldest first
+    int hintNow_ = -1;             // the tip on screen (-1: none)
+    double hintT_ = 0;             // ...seconds it stays
+    void queueHint(int hint);      // once ever: skipped when the profile has seen it (marked seen once shown)
+    void updateHints(double dt);
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
     struct Checkpoint {
         int stage = 0;               // the section it is in (0: none)

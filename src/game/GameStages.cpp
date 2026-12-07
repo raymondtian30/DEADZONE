@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Hints.h"
 #include "game/Game.h"
 
 using namespace cfg;
@@ -492,4 +493,72 @@ void Game::demoDebriefForShot(bool won) {
     forceMissionEnd(won);
     mission_.money[prog::MONEY_GRADE] = prog::gradeBonus(gradeNow().grade);
     settleMission(won);   // (what the report says was paid)
+}
+
+// ============================================================
+// FIRST-RUN TIPS (#94)
+// ============================================================
+//
+// A tip comes up the first time its moment does (the start of the first mission, a sealed gate, an empty magazine,
+// being seen, ...), once ever: the profile records each one shown. Real play only (GameOptions::hints).
+
+void Game::queueHint(int hint) {
+    if (!options.hints || hint < 0 || hint >= hints::COUNT || (profile_.hintsSeen & hints::bit(static_cast<hints::Hint>(hint)))
+        || hint == hintNow_ || std::find(hintQueue_.begin(), hintQueue_.end(), hint) != hintQueue_.end()) {
+        return;
+    }
+    hintQueue_.push_back(hint);
+}
+
+void Game::updateHints(double dt) {
+    if (!options.hints) {
+        return;
+    }
+    hintT_ = std::max(0.0, hintT_ - dt);
+    if (hintT_ <= 0) {
+        hintNow_ = -1;
+    }
+    if (player.health > 0 && !missionDone) {
+        if (aliveTime >= bal::HINT_FIRST_AT) {
+            queueHint(hints::START);
+            queueHint(hints::GPS);
+            if (!settings_.classicHud()) {
+                queueHint(hints::HUD);
+            }
+            bool utility = false;
+            for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+                utility = utility || player.utilSlot[i] >= 0;
+            }
+            if (utility) {
+                queueHint(hints::UTILITY);
+            }
+        }
+        if (curLevel == 0) {
+            for (const Stage& st : stages) {
+                if (st.gate >= 0 && st.gate < static_cast<int>(doors.size()) && doors[static_cast<size_t>(st.gate)].sealed) {
+                    const IRect r = doors[static_cast<size_t>(st.gate)].rect();
+                    if (std::hypot(r.x + r.width / 2.0 - player.x, r.y + r.height / 2.0 - player.y) < bal::HINT_GATE_RANGE) {
+                        queueHint(hints::GATE);
+                    }
+                }
+            }
+        }
+        if (!meleeEquipped && !medEquipped && player.mag[player.weapon] == 0) {
+            queueHint(hints::EMPTY);
+        }
+        if (mission_.detections > 0) {
+            queueHint(hints::SPOTTED);
+        }
+        if (player.health < 50 && player.medkits > 0) {
+            queueHint(hints::HURT);
+        }
+    }
+    if (hintNow_ < 0 && !hintQueue_.empty()) {
+        // The next one, now marked seen (and saved): it will not come back.
+        hintNow_ = hintQueue_.front();
+        hintQueue_.erase(hintQueue_.begin());
+        hintT_ = bal::HINT_TIME;
+        profile_.hintsSeen |= hints::bit(static_cast<hints::Hint>(hintNow_));
+        requestProfileSave();
+    }
 }

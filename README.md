@@ -124,6 +124,8 @@ Door prompts display your current open and kick bindings.
 
 Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. **Middle mouse** (FLIP MAGNIFIER) flips a fitted magnifier in and out while aiming. The suppressor has no key: it is a muzzle attachment, bought and fitted in the Gunsmith (below), and the gun deploys wearing it.
 
+**First-run tips.** A new player gets short tips, each once, when their moment first comes: a few seconds into the first mission (crouching and noise, the GPS, and on the REALISTIC HUD that CLASSIC shows the crosshair and ammo), near a sealed gate, when the magazine runs dry, when a soldier first sees you, when badly hurt with a medkit, and when carrying a utility. They name the keys you have bound. Each one shown is recorded in the profile (`hints_seen` in `~/.fpsgame_profile.txt`; set it to 0 to see them again); a profile from before tips existed that has experience counts as a veteran and gets none. Screenshot runs show none.
+
 **Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary, **2** secondary (their rounds are on the ammo card only), **3** your melee weapon, **4** your utility belt (three little pips show the slots; the one in hand is bright) and **5** medkits. The one in your hands is lit. Like the score chip and the noise meter's words, the bar dims after about 3 seconds with nothing changed and comes back as soon as something does (`HUD_IDLE_*` in `src/core/Balance.h`).
 
 **Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from an older version keeps its sensitivity, volume and comfort options and your own keybinds: a key still on the old default moves to the new default, and a key you chose stays. If a new default is already one of your keys, that action is left unbound and the main menu says "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS" until you open the keybinds page. The file is saved again in the new format. Files from before settings version 3 used a different action list and start from the default keys.
@@ -715,7 +717,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.76.1
+version 12.90.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
