@@ -1736,6 +1736,72 @@ TEST(warehouse_halls_get_trusses_purlins_and_skylights) {
     CHECK(hall);
 }
 
+// Every wing of an L, T or U building opens into its main block (#412): through the wide opening cut in the
+// shared wall, or through a door of the main block on that wall inside the wing's span.
+TEST(every_building_wing_opens_into_its_main_block) {
+    int wings = 0, shut = 0;
+    for (int layout : {0, 3, 7}) {
+        for (uint64_t seed = 1; seed <= 8; seed++) {
+            Rng rng(seed);
+            const MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t b = 0; b < m.buildings.size(); b++) {
+                if (b >= m.buildingWing.size() || !m.buildingWing[b]) continue;
+                wings++;
+                const IRect& w = m.buildings[b];
+                // An opening cut through the shared wall, or a door of the main block on it, inside the wing's span.
+                bool open = false;
+                for (const IRect& a : m.arches) open = open || a.intersects(w);
+                for (const Door& d : m.doors) open = open || d.rect().intersects(w);
+                if (!open) {
+                    shut++;
+                    std::printf("    layout %d seed %d: wing %d,%d %dx%d has no way into its main block\n", layout,
+                                static_cast<int>(seed), w.x, w.y, w.width, w.height);
+                }
+            }
+        }
+    }
+    CHECK(wings > 0);
+    CHECK_MSG(shut == 0, "%d of %d wings shut off", shut, wings);
+}
+
+// The panel over a door in an outside wall is plastered on the room side, like the rest of that wall's inside, not
+// left in facade brick (#412).
+TEST(the_wall_over_a_door_is_plastered_on_the_room_side) {
+    int checked = 0;
+    for (uint64_t seed : {1, 2}) {
+        GameTest t(3, seed);   // the town: brick buildings with rooms
+        const w3d::MeshData m = t.worldMesh();
+        for (const Door& d : t.doors()) {
+            const bool alongX = d.w > d.h;
+            const int cx = static_cast<int>(d.x + d.w / 2), cy = static_cast<int>(d.y + d.h / 2);
+            const int nb = t.wallAtForTest(alongX ? static_cast<int>(d.x) - 6 : cx, alongX ? cy : static_cast<int>(d.y) - 6);
+            if (nb < 0 || t.wallMatAt(nb) != WallMat::Brick) continue;
+            const int face = t.outdoorFace(static_cast<size_t>(nb));
+            if (face == 0) continue;
+            const double c0 = alongX ? d.y : d.x, c1 = alongX ? d.y + d.h : d.x + d.w;
+            const double room = face > 0 ? c0 - 24 : c1 + 24;
+            const ZoneType z = t.zoneAt(alongX ? cx : room, alongX ? room : cy);
+            if (outdoor(z) || z == ZoneType::Warehouse) continue;
+            const double face0 = face > 0 ? c0 - 0.31 : c1 + 0.29;   // the skin's room-side face, a hair either way
+            bool plaster = false;
+            for (const w3d::Vert& v : m.v) {
+                // The patch's lower edge at the door head: the neighbouring wall's own skin runs floor to ceiling and
+                // has no corner there.
+                if (static_cast<int>(v.mat + 0.5f) != w3d::kPlaster || std::fabs(v.z - cfg::WALL_WORLD_HEIGHT * 0.68) > 0.5) continue;
+                const double along = alongX ? v.x : v.y, across = alongX ? v.y : v.x;
+                const double a0 = alongX ? d.x : d.y, a1 = alongX ? d.x + d.w : d.y + d.h;
+                if (along >= a0 - 0.5 && along <= a1 + 0.5 && std::fabs(across - face0) < 0.35) {
+                    plaster = true;
+                    break;
+                }
+            }
+            CHECK_MSG(plaster, "seed %d: door at %.0f,%.0f has facade brick over it indoors", static_cast<int>(seed), d.x, d.y);
+            checked++;
+        }
+    }
+    CHECK(checked > 0);
+}
+
 TEST(no_shooting_through_walls) {
     GameTest t;
     t.setMap({{2600, 1500, 40, 600}});
