@@ -54,7 +54,7 @@ constexpr int kOuterT = 30;
 constexpr int kInnerT = 22;
 constexpr int kDoorW = 50;       // standard single door (~1.16 m)
 constexpr int kDoubleDoorW = 90; // double door for entrances (~2.1 m)
-constexpr int kOpenW = 170;      // warehouse/garage bays only
+[[maybe_unused]] constexpr int kOpenW = 170;   // warehouse/garage bays only (not used yet)
 constexpr int kTintCount = 5;
 
 const char* const kLayoutNames[MapGenerator::kLayoutCount] = {
