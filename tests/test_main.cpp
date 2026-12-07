@@ -7768,6 +7768,31 @@ TEST(rail_parts_go_on_the_rails_each_gun_has) {
     std::remove(path.c_str());
 }
 
+TEST(old_profile_with_overlapping_rail_parts_reloads_into_stable_free_positions) {
+    using namespace attach;
+    const int w = loadout::AK;
+    const std::string path = "build/test_profile_short_rail.txt";
+    {
+        std::ofstream out(path);
+        out << "att_owned " << ((uint64_t{1} << RAIL_KIT) | (uint64_t{1} << LASER_GREEN)
+                             | (uint64_t{1} << FLASHLIGHT)) << "\n";
+        for (int id : {RAIL_KIT, LASER_GREEN, FLASHLIGHT})
+            out << "fit_" << w << "_" << def(id).slot << " " << id << "\n";
+        out << "mount_" << w << "_1 90\nmount_" << w << "_4 90\n"
+            << "mount_" << w << "_2 0\nmount_" << w << "_5 0\n";
+    }
+    Profile first, next;
+    CHECK(first.load(path));
+    const Fit& f = first.fit[w];
+    CHECK(f[LASER] == LASER_GREEN && f[LIGHT] == FLASHLIGHT);
+    CHECK(f.spotFree(w, LASER, f.laserSide, f.laserSlide));
+    CHECK(f.spotFree(w, LIGHT, f.lightSide, f.lightSlide));
+    CHECK(first.save(path) && next.load(path));
+    CHECK(next.fit[w].laserSide == f.laserSide && next.fit[w].laserSlide == f.laserSlide);
+    CHECK(next.fit[w].lightSide == f.lightSide && next.fit[w].lightSlide == f.lightSlide);
+    std::remove(path.c_str());
+}
+
 TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     using namespace loadout;
     attach::Fit f;
