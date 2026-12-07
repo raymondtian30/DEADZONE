@@ -1220,6 +1220,7 @@ struct GameTest {
     bool hillBase(size_t i) const { return game.hillBase(i); }
     std::vector<float> hillField(size_t i, int n) const { return game.hillField(i, n); }
     double slopeHeightAt(double x, double y) const { return game.slopeHeightAt(x, y); }
+    const std::vector<Zone>& zones() const { return game.zones; }
     double meter() { return game.meterDb; }
     double verticalBob() const { return game.bobY; }
     double planarSpeed() { return std::hypot(game.velX, game.velY); }

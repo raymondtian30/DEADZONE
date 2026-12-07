@@ -280,7 +280,7 @@ The Map tab labels each mission as free roam or an operation. Its briefing lists
 | Map | Size | What it is |
 |---|---|---|
 | Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
-| Warehouse | 4800 x 3600 | A racked hall, an office annex and a container yard |
+| Warehouse | 4800 x 3600 | A racked hall, an office annex and a container yard. Halls show their roof: steel trusses every few metres, purlins and skylight strips that glow by day |
 | Office | 4800 x 3600 | Corridor grid, cubicle floors, an open-air atrium |
 | Town | 4800 x 3600 | Brick streets and alleys; every building has a second storey |
 | **Harbor** | 7200 x 4800 | A quay with three piers over the water, ships tied up, a container yard in rows, two racked warehouses and a dock office (two floors and a basement) |

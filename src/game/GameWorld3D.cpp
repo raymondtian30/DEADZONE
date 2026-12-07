@@ -6,6 +6,7 @@
 
 #include "core/PerfStats.h"
 #include "effects/Blast.h"
+#include "world/WarehouseRoof.h"
 #include "game/Game.h"
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
@@ -563,8 +564,10 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
                 // Cells are marked by any room that touches them, so the ceiling follows the rooms themselves
                 // and does not hang out over the street.
                 const bool shed = z == ZoneType::Warehouse;
-                const uint32_t rgb = shed ? 0x5a5e66 : 0xe4e2dc;
-                const Mat mat = shed ? kCorrugated : kCeiling;
+                // A hall's roof sheeting is matte dark steel: the fine corrugated photo shimmered into stripes seen
+                // at a grazing angle from below (#192). Its trusses and purlins carry the structure (appendWarehouseRoofs).
+                const uint32_t rgb = shed ? 0x4c5058 : 0xe4e2dc;
+                const Mat mat = shed ? kPlastic : kCeiling;
                 bool clipped = false;
                 for (const Zone& zn : zones) {
                     if (zn.type != z) {
@@ -1893,6 +1896,54 @@ void Game::appendDecor(w3d::MeshData& m) const {
 }
 
 void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
+}
+
+// The exposed roof of each warehouse hall (#192): steel trusses (a top and a bottom chord with posts between) across
+// the short span, purlins along the long one just under the sheeting, and skylight strips between every other pair
+// of trusses that glow with the daylight (dark at night).
+void Game::appendWarehouseRoofs(w3d::MeshData& m) const {
+    using namespace w3d;
+    if (levelKind != 0) {
+        return;   // halls are single-storey ground buildings
+    }
+    constexpr uint32_t steel = 0x6c7078, purlin = 0x5e6268;
+    const float day = envLook.lampsOn ? 0.0f : static_cast<float>(std::min(1.0, envLook.ambient));
+    for (const Zone& zn : zones) {
+        if (zn.type != ZoneType::Warehouse) {
+            continue;
+        }
+        const IRect& h = zn.r;
+        const roof::Layout L = roof::layout(h);
+        const float sx0 = static_cast<float>(L.alongX ? h.y : h.x), sx1 = static_cast<float>(L.alongX ? h.y + h.height : h.x + h.width);
+        // A box from a..b along the long axis and c..d across it.
+        auto bar = [&](float a, float b, float c, float d, float z0, float z1, uint32_t rgb, Mat mat, float glow = 0) {
+            if (L.alongX) {
+                m.box(a, c, z0, b, d, z1, rgb, mat, glow);
+            } else {
+                m.box(c, a, z0, d, b, z1, rgb, mat, glow);
+            }
+        };
+        const float top = kH - 1, bottom = kH - roof::kTrussDepth;
+        for (int t : L.trusses) {
+            const float a = t - roof::kTrussWidth / 2.0f, b = t + roof::kTrussWidth / 2.0f;
+            bar(a, b, sx0, sx1, top - 4, top, steel, kPlastic);         // top chord
+            bar(a, b, sx0, sx1, bottom, bottom + 4, steel, kPlastic);   // bottom chord
+            for (float c = sx0 + 60; c < sx1 - 30; c += 90) {           // posts between them
+                bar(a + 2, b - 2, c, c + 3, bottom + 4, top - 4, steel, kPlastic);
+            }
+        }
+        const float p0 = static_cast<float>(L.alongX ? h.x : h.y), p1 = static_cast<float>(L.alongX ? h.x + h.width : h.y + h.height);
+        for (int p : L.purlins) {
+            bar(p0, p1, p - roof::kPurlinWidth / 2.0f, p + roof::kPurlinWidth / 2.0f, top - 9, top - 4, purlin, kPlastic);
+        }
+        for (const roof::Span& s : L.skylights) {
+            bar(static_cast<float>(s.a0), static_cast<float>(s.a1), sx0 + 20, sx1 - 20, kH - 0.6f, kH - 0.2f,
+                day > 0 ? 0xdfe6ea : 0x2a2e34, kGlass, 0.55f * day);
+        }
+    }
+}
+
+void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     std::vector<IRect> floorHoles, ceilHoles;
     for (const Stair& st : stairs) {
@@ -1905,6 +1956,7 @@ void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
     appendWorldOpenings(m, hiddenUpper);
     appendDecor(m);
     appendCeilingLights(m, ceilHoles);
+    appendWarehouseRoofs(m);
     appendAdjacentFloors(m);
 }
 

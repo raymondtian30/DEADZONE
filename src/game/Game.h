@@ -1449,6 +1449,7 @@ private:
     void appendWorldOpenings(w3d::MeshData& m, int hiddenUpper = -1) const;
     void appendDecor(w3d::MeshData& m) const;
     void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
+    void appendWarehouseRoofs(w3d::MeshData& m) const;   // trusses, purlins and skylights under a hall's roof (#192)
     void appendAdjacentFloors(w3d::MeshData& m) const;
     void buildWorldMesh(w3d::MeshData& m, int hiddenUpper = -1) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
