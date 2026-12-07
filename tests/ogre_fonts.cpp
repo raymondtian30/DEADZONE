@@ -1,8 +1,10 @@
 #include "platform/ogre/StbFonts.h"
+#include "core/FontFiles.h"
 #include "raylib.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <string>
 
 int main() {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
@@ -12,8 +14,12 @@ int main() {
         int size = 19, pixels = std::lround(size * dpi);
         auto face = fonts.load(bold, size, dpi);
         assert(face);
-        Font legacy = LoadFontEx(bold ? "/System/Library/Fonts/Supplemental/Arial Bold.ttf" :
-                                       "/System/Library/Fonts/Supplemental/Arial.ttf", pixels, nullptr, 0);
+        // The same file the legacy Canvas would load (the bundled typeface, #82).
+        std::string path;
+        for (const std::string& p : fontfiles::candidates("assets", bold)) {
+            if (FileExists(p.c_str())) { path = p; break; }
+        }
+        Font legacy = LoadFontEx(path.c_str(), pixels, nullptr, 0);
         assert(legacy.texture.id != GetFontDefault().texture.id);
         for (auto text : {"", "H", "DEADZONE", "HP 100", "Settings\nPlay", "caf\xc3\xa9"}) {
             float w = MeasureTextEx(legacy, text, size, 0).x;
