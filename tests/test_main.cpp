@@ -15,7 +15,9 @@
 #include <chrono>
 #include <cstring>
 #include <cmath>
+#include <map>
 #include <set>
+#include <tuple>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -9506,10 +9508,73 @@ TEST(close_soldiers_are_far_more_detailed_and_far_ones_cheap) {
     const size_t mid = buildSoldierModel(pose, look, 1).polys.size();
     const size_t near = buildSoldierModel(pose, look, 2).polys.size();
     std::printf("    soldier polys: far %zu, mid %zu, near %zu\n", far, mid, near);
-    CHECK(near >= mid * 5);        // the MPFB face raised the middle LOD; close still has five times its detail
+    CHECK(near >= mid * 4);        // the MPFB face raised the middle LOD and the lofted limbs (#411) cost little up
+                                   // close; close still has four times its detail
     CHECK(mid > far && far < near / 10);   // and the far one stays cheap
     // The level is picked by size on screen.
     CHECK(soldierDetailFor(40) == 0 && soldierDetailFor(100) == 1 && soldierDetailFor(220) == 1 && soldierDetailFor(420) == 2);
+}
+
+// Soldier limbs are lofted meshes, not pipes (#411): closed and outward-facing in every pose, the knee and elbow
+// sharing one ring so a bent joint has no gap, and cheap at every distance.
+TEST(soldier_limbs_are_closed_shaped_meshes_within_budget) {
+    using m3::V3;
+    struct Pose {
+        V3 root, joint, end;
+    };
+    const double l = 0.222;
+    // Straight, bent at a right angle, and folded deep as in a crouch.
+    const Pose poses[] = {{{0, 0.5, 0}, {0, 0.5 - l, 0}, {0, 0.5 - 2 * l, 0}},
+                          {{0, 0.5, 0}, {0, 0.5 - l * 0.7, l * 0.7}, {0, 0.5 - l * 1.4, 0}},
+                          {{0, 0.3, 0}, {0, 0.3 + l * 0.17, l * 0.98}, {0, 0.3 - l * 0.17, 0.1}}};
+    const size_t budget[3] = {36, 64, 168};
+    for (int arm = 0; arm < 2; arm++) {
+        for (int detail = 0; detail <= 2; detail++) {
+            for (const Pose& p : poses) {
+                const m3::Model m = buildSoldierLimb(arm != 0, p.root, p.joint, p.end, V3{0, 0, 1}, detail);
+                CHECK_MSG(m.polys.size() <= budget[detail], "arm %d detail %d: %zu faces", arm, detail, m.polys.size());
+                // Every directed edge once, its reverse once: closed, no boundary, consistently wound.
+                auto key = [](V3 a) {
+                    return std::make_tuple(std::llround(a.x * 1e7), std::llround(a.y * 1e7), std::llround(a.z * 1e7));
+                };
+                std::map<std::pair<decltype(key(V3{})), decltype(key(V3{}))>, int> edges;
+                double volume = 0;
+                for (const m3::Poly3& f : m.polys) {
+                    for (int i = 0; i < f.n; i++) {
+                        edges[{key(f.p[i]), key(f.p[(i + 1) % f.n])}]++;
+                    }
+                    for (int i = 1; i + 1 < f.n; i++) {
+                        volume += m3::dot(f.p[0], m3::cross(f.p[i], f.p[i + 1])) / 6;
+                    }
+                }
+                int open = 0;
+                for (const auto& e : edges) {
+                    const auto back = edges.find({e.first.second, e.first.first});
+                    open += e.second != 1 || back == edges.end() || back->second != 1;
+                }
+                CHECK_MSG(open == 0, "arm %d detail %d: %d open or doubled edges", arm, detail, open);
+                CHECK_MSG(volume > 0.0005, "arm %d detail %d: volume %.5f (inside out?)", arm, detail, volume);
+                // Shaped, not a pipe: the straight limb is a quarter again as wide somewhere as at its far end (ankle,
+                // wrist).
+                if (&p != &poses[0]) {
+                    continue;
+                }
+                const V3 d2 = m3::normalized(p.end - p.joint);
+                const double lower = m3::length(p.end - p.joint);
+                double minR = 0, maxR = 0;
+                for (const m3::Poly3& f : m.polys) {
+                    for (int i = 0; i < f.n; i++) {
+                        const double r = std::fabs(f.p[i].x - p.root.x);   // half width across the hinge (x)
+                        maxR = std::max(maxR, r);
+                        if (m3::dot(f.p[i] - p.joint, d2) >= lower - 1e-9) {
+                            minR = std::max(minR, r);
+                        }
+                    }
+                }
+                CHECK_MSG(maxR > minR * 1.25 && minR > 0.01, "arm %d detail %d: widths %.3f..%.3f", arm, detail, minR, maxR);
+            }
+        }
+    }
 }
 
 TEST(the_outside_has_ground_detail_clutter_and_lamps) {

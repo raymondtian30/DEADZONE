@@ -162,6 +162,9 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 // `detail`: 0 far (plain), 1 middle distance, 2 close up (six times the sides on every round part, bevelled edges,
 // fingers, laces, straps). soldierDetailFor picks it from the figure's height on screen in pixels.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
+// One limb of that figure on its own (a leg, or with arm set an arm): the closed lofted mesh from root through the
+// knee or elbow to the end, bending toward bendHint when straight. For tests.
+m3::Model buildSoldierLimb(bool arm, m3::V3 root, m3::V3 joint, m3::V3 end, m3::V3 bendHint, int detail);
 // The small moving weapon attachment for a GPU-skinned soldier (same rifle styles as the procedural figure).
 m3::Model buildSoldierWeapon(const SoldierPose& pose, int detail);
 // The same weapon model without the rifle cache (the rifle is memoised per muzzle/detail/kind), the number of rifles
