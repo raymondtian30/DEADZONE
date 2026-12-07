@@ -816,6 +816,8 @@ inline constexpr double OBJ_NOISE_PLANT = 30;     // dB: quiet fiddling
 // Section goals (#97): the laptop's download is held like the charge, the officer is a little tougher than his men.
 inline constexpr double OBJ_DOWNLOAD_TIME = 8.0;  // seconds holding interact at the laptop (kept if you let go)
 inline constexpr double HVT_HEALTH_MULT = 1.5;    // the officer's health over a rifleman's
+// First-run tips (#94): how long one stays on screen, when the first one comes, how near a sealed gate shows its tip.
+inline constexpr double HINT_TIME = 8.0, HINT_FIRST_AT = 4.5, HINT_GATE_RANGE = 260;
 // ---- the mission grade (prog::gradeMission): points out of 100, S to D ----
 inline constexpr int GRADE_BASE = 40;              // mission complete (a failed mission is always a D)
 inline constexpr int GRADE_STEALTH_MAX = 30;       // never detected; each detection costs GRADE_DETECTION_COST, the raid alarm voids it

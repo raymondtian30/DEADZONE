@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
 #include "core/ToneMap.h"
@@ -4806,6 +4807,60 @@ TEST(helmets_cost_money_and_absorb_damage) {
                 100 - armoured.player().health);
     CHECK(bare.player().health < armoured.player().health);
     CHECK(std::fabs((100 - armoured.player().health) - 20 * (1 - cosmetics::helmet(5).armor)) < 0.01);
+}
+
+// ---- #94: first-run tips, each shown once and remembered in the profile ----
+TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
+    auto key = [](int action) { return "<" + std::to_string(action) + ">"; };
+    for (int h = 0; h < hints::COUNT; h++) {
+        const std::string s = hints::text(static_cast<hints::Hint>(h), key);
+        CHECK_MSG(s.rfind("TIP: ", 0) == 0, "hint %d: %s", h, s.c_str());
+    }
+    CHECK(hints::text(hints::EMPTY, key).find("<" + std::to_string(settings::ACT_CHECK_AMMO) + ">") != std::string::npos);
+    CHECK(hints::text(hints::GPS, key).find("<" + std::to_string(settings::ACT_BIG_MAP) + ">") != std::string::npos);
+    CHECK(hints::allBits() == (1u << hints::COUNT) - 1u);
+
+    const std::string path = "build/test_profile_hints.txt";
+    Profile fresh;
+    CHECK(fresh.hintsSeen == 0);
+    fresh.hintsSeen = hints::bit(hints::START) | hints::bit(hints::GATE);
+    CHECK(fresh.save(path));
+    Profile back;
+    CHECK(back.load(path));
+    CHECK(back.hintsSeen == (hints::bit(hints::START) | hints::bit(hints::GATE)));
+    {
+        std::ofstream out(path);
+        out << "money 100\n";   // a new player's file from before tips: still to be shown
+    }
+    Profile newbie;
+    CHECK(newbie.load(path) && newbie.hintsSeen == 0);
+    {
+        std::ofstream out(path);
+        out << "money 100\nxp 5000\n";   // a veteran's file from before tips: none
+    }
+    Profile veteran;
+    CHECK(veteran.load(path) && veteran.hintsSeen == hints::allBits());
+    std::remove(path.c_str());
+
+    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is marked seen.
+    GameTest off(0, 1, false);
+    off.run(bal::HINT_FIRST_AT + 0.5);
+    CHECK(off.hintNow() < 0 && off.hintsSeen() == 0);
+    GameTest t(0, 1, false);
+    t.setHints(true);
+    t.run(bal::HINT_FIRST_AT - 1.0);
+    CHECK(t.hintNow() < 0);
+    t.run(1.5);
+    CHECK(t.hintNow() == hints::START && (t.hintsSeen() & hints::bit(hints::START)));
+    CHECK(t.hintsQueued() >= 1);   // the GPS tip waits its turn
+    t.run(bal::HINT_TIME + 0.2);
+    CHECK(t.hintNow() == hints::GPS);
+    // A profile that has seen them all shows none.
+    GameTest seen(0, 1, false);
+    seen.setHints(true);
+    seen.hintsSeen() = hints::allBits();
+    seen.run(bal::HINT_FIRST_AT + 0.5);
+    CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
 }
 
 TEST(profile_saves_and_loads_what_you_own) {

@@ -31,6 +31,7 @@ struct Profile {
     MapResult recordWin(const std::string& map, int level, int seconds, int grade, bool ghost, bool night, bool storm);
     int money = 0;
     int xp = 0;                   // experience: every point scored adds to it (never below zero)
+    uint32_t hintsSeen = 0;       // first-run tips already shown, a bit per hints::Hint (#94)
     int uniform = 0;
     int helmet = 0;
     int nvg = 0;                  // equipped night vision (0 = none)

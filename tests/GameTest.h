@@ -662,6 +662,11 @@ struct GameTest {
     void paintAt(double x, double y, Paint p) {
         game.paint[static_cast<size_t>(static_cast<int>(y) / PAINT_CELL) * (cfg::MAP_W / PAINT_CELL) + static_cast<size_t>(static_cast<int>(x) / PAINT_CELL)] = p;
     }
+    // ---- first-run tips (#94) ----
+    void setHints(bool on) { game.options.hints = on; }
+    int hintNow() const { return game.hintNow_; }
+    size_t hintsQueued() const { return game.hintQueue_.size(); }
+    uint32_t& hintsSeen() { return game.profile_.hintsSeen; }
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }

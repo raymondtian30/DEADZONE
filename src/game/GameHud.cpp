@@ -285,6 +285,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         drawStatusCard(g);
     }
     drawBanner(g);
+    drawHint(g);   // a first-run tip (#94)
     if (classic) {
         drawObjective(g);   // realistic: on the GPS (M)
         drawLastEnemies(g);
