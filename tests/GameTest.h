@@ -858,6 +858,11 @@ struct GameTest {
     int reloadEvents() const { return game.reloadEvents; }    // ... bits of the events played this reload
     void stepReload(double dt) { game.updateReload(dt); }
     // Fake audio: give the pistol reload a clip (the headless Audio has no assets folder, so the optional file is absent).
+    // Volume channels (#98): the channel a loaded sample was tagged with.
+    int voiceLineChannel() const { return game.sfx.voice.empty() || game.sfx.voice[0].empty() ? -1 : audio.sampleChannel(game.sfx.voice[0][0]); }
+    int painChannel() const { return game.sfx.pain.empty() ? -1 : audio.sampleChannel(game.sfx.pain[0]); }
+    int thunderChannel() const { return audio.sampleChannel(game.sfx.thunderFar); }
+    int rifleChannel() const { return audio.sampleChannel(game.sfx.rifle); }
     void fakePistolReloadClip() { game.sfx.reloadPistol = audio.loadSample("sounds/real/reload_pistol", 2); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }

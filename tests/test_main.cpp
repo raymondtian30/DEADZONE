@@ -12442,6 +12442,65 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
 // ASSETS
 // ============================================================
 
+TEST(volume_channels_scale_by_master_save_and_reach_the_audio) {
+    // (#98) EFFECTS, AMBIENCE, VOICES and MENU SOUNDS sliders: master x channel, saved, clamped.
+    settings::Settings s;
+    CHECK(s.effectsVolume == 1.0 && s.ambienceVolume == 1.0 && s.voiceVolume == 1.0 && s.uiVolume == 1.0);
+    s.masterVolume = 0.8;
+    s.effectsVolume = 0.5;
+    CHECK(std::fabs(s.channelGain(audiomix::CH_EFFECTS) - 0.4) < 1e-12);   // a gunshot at effects 0.5, master 0.8
+    CHECK(std::fabs(s.channelGain(audiomix::CH_VOICE) - 0.8) < 1e-12 && s.channelVolume(99) == 0.0);
+    s.voiceVolume = 7;
+    s.uiVolume = -1;
+    s.ambienceVolume = std::nan("");
+    s.clamp();
+    CHECK(s.voiceVolume == 1.0 && s.uiVolume == 0.0 && s.ambienceVolume == 1.0);
+
+    settings::Settings a;
+    a.effectsVolume = 0.25;
+    a.ambienceVolume = 0.5;
+    a.voiceVolume = 0.75;
+    a.uiVolume = 0.0;
+    const std::string path = "build/test_settings_channels.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path));
+    std::remove(path.c_str());
+    CHECK(b.effectsVolume == 0.25 && b.ambienceVolume == 0.5 && b.voiceVolume == 0.75 && b.uiVolume == 0.0);
+
+    // A moved slider is previewed on its own channel; RAIN AND THUNDER on ambience, MASTER with a menu click.
+    settings::Settings c = b;
+    CHECK(settings::volumePreviewChannel(b, c) == -1);
+    c.voiceVolume = 0.5;
+    CHECK(settings::volumePreviewChannel(b, c) == audiomix::CH_VOICE);
+    c = b;
+    c.weatherVolume = 0.3;
+    CHECK(settings::volumePreviewChannel(b, c) == audiomix::CH_AMBIENCE);
+    c = b;
+    c.masterVolume = 0.3;
+    CHECK(settings::volumePreviewChannel(b, c) == audiomix::CH_UI);
+
+    // The audio scales a sample by its channel: untagged samples are EFFECTS.
+    Audio au;
+    au.simulateLoadedForTest();
+    const SampleId id = au.loadSample("x", 1);
+    CHECK(au.sampleChannel(id) == audiomix::CH_EFFECTS && au.sampleChannel(-1) == audiomix::CH_EFFECTS);
+    au.setSampleChannel(id, audiomix::CH_UI);
+    au.setChannelVolume(audiomix::CH_UI, 2.0f);
+    CHECK(au.sampleChannel(id) == audiomix::CH_UI && au.channelVolume(audiomix::CH_UI) == 1.0f);
+
+    // In the game: callouts and cries are VOICES, thunder AMBIENCE, guns EFFECTS, and the sliders reach the mixer.
+    GameTest t(0, 1, false, true);
+    CHECK(t.voiceLineChannel() == audiomix::CH_VOICE && t.painChannel() == audiomix::CH_VOICE);
+    CHECK(t.thunderChannel() == audiomix::CH_AMBIENCE && t.rifleChannel() == audiomix::CH_EFFECTS);
+    settings::Settings g = t.game.settings();
+    g.effectsVolume = 0.0;
+    g.voiceVolume = 0.6;
+    t.game.setSettings(g);
+    CHECK(t.audio.channelVolume(audiomix::CH_EFFECTS) == 0.0f);
+    CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_VOICE) - 0.6) < 1e-6 && t.audio.channelVolume(audiomix::CH_UI) == 1.0f);
+}
+
 TEST(settings_clamp_roundtrip_and_defaults) {
     settings::Settings s;
     CHECK(s.mouseSens == 1.0 && s.masterVolume == 1.0 && s.flashColor == settings::FLASH_WHITE && !s.invertY);

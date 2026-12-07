@@ -327,7 +327,19 @@ TEST(the_mouse_wheel_has_names_on_the_keybinds_page) {
 
 TEST(every_keybind_fits_on_the_keybinds_page) {
     CHECK(SettingsMenu::keyLayoutFits());
-    CHECK(SettingsMenu::rowsFit());   // the settings rows close up as rows are added   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
+    CHECK(SettingsMenu::rowsFit());
+    // (#98) Every settings row is on a page, and the AUDIO page opens on its first row.
+    for (int r = 0; r < SettingsMenu::rowCount(); r++) {
+        CHECK(SettingsMenu::pageOfRow(r) >= 0 && SettingsMenu::pageOfRow(r) < SettingsMenu::pageCount());
+    }
+    CHECK(SettingsMenu::pageCount() == 2 && SettingsMenu::pageOfRow(0) == 0);
+    {
+        SettingsMenu m;
+        m.openPage(1);
+        CHECK(m.page() == 1);
+        m.openPage(9);
+        CHECK(m.page() == SettingsMenu::pageCount() - 1);
+    }   // the settings rows close up as rows are added   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
 }
 
 TEST(picking_a_scope_takes_the_magnifier_off_and_says_so) {

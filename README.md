@@ -444,7 +444,7 @@ Mouse look responds immediately by default. Enable **Mouse Smoothing** under Con
 
 Menu and HUD panels use a thin top highlight so the backdrop stays even behind previews and text.
 
-Open **Settings** from the start menu or the pause menu. Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
+Open **Settings** from the start menu or the pause menu. The settings come on two pages, GAME (controls and comfort) and AUDIO: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
 
 | Setting | What it does |
 |---|---|
@@ -458,8 +458,12 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Camera shake | How far explosions, falls, the helicopter and passing cars shake the picture (comfort option, 100% by default, 0% turns it off). Only the picture: aim punch and recoil are unchanged |
 | Head and gun bob | How much the held gun bobs as you walk and the view dips on each stair tread (comfort option, 100% by default, 0% turns it off) |
 | Field of view | The horizontal field of view from the hip, 65 to 110 degrees in whole degrees (75 by default). Aiming still narrows to each sight's own view, so scopes keep their magnification, and the turn per mouse movement is the same at any setting, from the hip and aimed |
-| Master volume | Everything (the flashbang deafness stacks on top) |
-| Rain and thunder | Volume of the weather alone |
+| Master volume | Everything (the flashbang deafness stacks on top). Letting go of any volume slider plays a short sample at its new level |
+| Effects | Gunfire, footsteps, impacts, doors, reloads and the player's body (master x effects) |
+| Ambience | Wind, birds, crickets, city hum, room tone, passing aircraft and traffic, and the weather |
+| Rain and thunder | The weather alone, on top of ambience |
+| Voices | Enemy callouts, radio, pain and death cries |
+| Menu sounds | Menu clicks, purchase chimes and the stage jingle |
 | Flashbang color | What the screen turns into when you are flashed: white, gray, amber, blue or black |
 | Flashbang strength | 10% to 100% opacity of that screen, for sensitive eyes |
 | Lightning flashes | Full, soft (dimmed) or off. Enemies still see by lightning either way |

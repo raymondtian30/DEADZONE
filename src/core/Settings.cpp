@@ -154,6 +154,9 @@ void Settings::clamp() {
     verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
+    for (double* v : {&effectsVolume, &ambienceVolume, &voiceVolume, &uiVolume}) {
+        *v = std::isnan(*v) ? 1.0 : std::max(0.0, std::min(1.0, *v));
+    }
     hitFlinch = std::max(0.0, std::min(1.0, hitFlinch));
     cameraShake = std::max(0.0, std::min(1.0, cameraShake));
     viewBob = std::max(0.0, std::min(1.0, viewBob));
@@ -173,6 +176,28 @@ void Settings::clamp() {
             keys[a] = defaultKey(a);
         }
     }
+}
+
+double Settings::channelVolume(int ch) const {
+    switch (ch) {
+        case audiomix::CH_EFFECTS: return effectsVolume;
+        case audiomix::CH_AMBIENCE: return ambienceVolume;
+        case audiomix::CH_VOICE: return voiceVolume;
+        case audiomix::CH_UI: return uiVolume;
+        default: return 0.0;
+    }
+}
+
+int volumePreviewChannel(const Settings& before, const Settings& after) {
+    for (int ch = 0; ch < audiomix::CH_COUNT; ch++) {
+        if (before.channelVolume(ch) != after.channelVolume(ch)) {
+            return ch;
+        }
+    }
+    if (before.weatherVolume != after.weatherVolume) {
+        return audiomix::CH_AMBIENCE;
+    }
+    return before.masterVolume != after.masterVolume ? audiomix::CH_UI : -1;
 }
 
 double Settings::lightningScale() const {
@@ -212,6 +237,10 @@ bool Settings::load(const std::string& path) {
         else if (key == "aim_mode") aimMode = toIntClamped(v, 0, MODE_COUNT - 1);
         else if (key == "master_volume") masterVolume = v;
         else if (key == "weather_volume") weatherVolume = v;
+        else if (key == "effects_volume") effectsVolume = v;
+        else if (key == "ambience_volume") ambienceVolume = v;
+        else if (key == "voice_volume") voiceVolume = v;
+        else if (key == "ui_volume") uiVolume = v;
         else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
         else if (key == "flash_strength") flashStrength = v;
         else if (key == "hit_flinch") hitFlinch = v;
@@ -284,6 +313,10 @@ bool Settings::save(const std::string& path) const {
             << "aim_mode " << aimMode << "\n"
             << "master_volume " << masterVolume << "\n"
             << "weather_volume " << weatherVolume << "\n"
+            << "effects_volume " << effectsVolume << "\n"
+            << "ambience_volume " << ambienceVolume << "\n"
+            << "voice_volume " << voiceVolume << "\n"
+            << "ui_volume " << uiVolume << "\n"
             << "flash_color " << flashColor << "\n"
             << "flash_strength " << flashStrength << "\n"
             << "hit_flinch " << hitFlinch << "\n"
