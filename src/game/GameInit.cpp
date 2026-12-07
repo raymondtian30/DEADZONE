@@ -100,6 +100,7 @@ void Game::onMapBuilt() {
 }
 
 void Game::resetRound() {
+    pendingSounds_.clear();
     crouchLatch_ = sprintLatch_ = leanLeftLatch_ = leanRightLatch_ = false;   // a new round starts standing (#74)
     aimLatched = false;
     resetHeli();
@@ -1084,6 +1085,7 @@ void Game::updateEnvironment(double dt) {
     }
     thunderMaskT = std::max(0.0, thunderMaskT - dt);
     updateAmbient(dt);
+    updatePendingSounds(dt);
     if (envLook.lightning) {
         nextBolt -= dt;
         if (nextBolt <= 0) {

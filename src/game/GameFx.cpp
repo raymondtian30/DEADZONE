@@ -255,6 +255,16 @@ void Game::gunSound() {
     const GunClass cls = gunClassFor(wd.report, wd.style, suppressedNow());
     const double classVol = cls == GunClass::Pistol || cls == GunClass::Smg ? 0.85 : cls == GunClass::SuppRifle || cls == GunClass::SuppPistol ? 0.9 : 1.0;
     if (gunReport(cls, player.x, player.y, false, classVol * gain, 0.97 + jitter, false)) {
+        // The space answers (#78): the distant recording of the shot, a moment later and quieter, as the tail of a
+        // room, a hall, open ground or a street. Its loudness follows the report's (suppressed shots are quiet too).
+        const Sfx::GunSet& set = sfx.guns[static_cast<int>(cls)];
+        const shotspace::Tail tl = shotspace::tail(shotSpace());
+        if (tl.volume > 0 && !set.far.empty()) {
+            const SampleId tailId = pick(set.far);
+            if (audio.valid(tailId)) {
+                pendingSounds_.push_back({tailId, tl.delay, classVol * gain * tl.volume, tl.pitch * (0.97 + jitter)});
+            }
+        }
         return;
     }
     if (suppressedNow() && audio.valid(sfx.suppressed)) {
@@ -1595,4 +1605,28 @@ void Game::rainRings(std::vector<RainRing>& out) const {
             out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
         }
     }
+}
+
+// Eight short rays from the eye (#78): how open the space round the player is.
+shotspace::Space Game::shotSpace() const {
+    const Vec2 e = eye();
+    std::array<double, 8> reach{};
+    for (int k = 0; k < 8; k++) {
+        const RayHit h = raycast(e.x, e.y, player.angle + k * kPi / 4, shotspace::kReach, 0.6);
+        reach[static_cast<size_t>(k)] = h.idx >= 0 || h.door >= 0 ? h.dist : shotspace::kReach;
+    }
+    return shotspace::classify(reach, levelKind == 0 && outdoor(zoneAt(player.x, player.y)));
+}
+
+// Sounds held back a moment (a shot's environment tail) play when their time comes.
+void Game::updatePendingSounds(double dt) {
+    for (PendingSound& p : pendingSounds_) {
+        p.t -= dt;
+        if (p.t <= 0) {
+            playLocal(p.id, p.volume, p.pitch);
+        }
+    }
+    pendingSounds_.erase(std::remove_if(pendingSounds_.begin(), pendingSounds_.end(),
+                                        [](const PendingSound& p) { return p.t <= 0; }),
+                         pendingSounds_.end());
 }
