@@ -1,5 +1,5 @@
 # Builds the game and runs the headless suite (`make test`) on every pull request and on pushes to main (#201), split
-# over parallel jobs: one macOS build, 16 shards of the main suite, the other suites, and a summary check.
+# over parallel jobs: one macOS build, 5 shards of the main suite, the other suites, and a summary check.
 # macOS is the reference toolchain (Homebrew raylib, Apple clang, warnings are errors); Linux builds raylib from
 # source so the simulation and the portable code stay portable.
 name: CI
@@ -41,26 +41,26 @@ jobs:
             build/mesh_reference
           retention-days: 3
 
-  # The main suite split over 16 parallel jobs (TEST_SHARD=i/N in tests/TestRunner.h): together they run every test
+  # The main suite split over 5 parallel jobs (a free account runs 5 macOS jobs at once, so they go in one wave) (TEST_SHARD=i/N in tests/TestRunner.h): together they run every test
   # once. A failing shard names its tests in its log.
   tests:
-    name: Tests (shard ${{ matrix.shard }}/16)
+    name: Tests (shard ${{ matrix.shard }}/5)
     needs: build
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4   # (the tests read assets/ and write under build/)
       - uses: actions/download-artifact@v4
         with:
           name: test-binaries
           path: build
-      - name: Run shard ${{ matrix.shard }} of 16
+      - name: Run shard ${{ matrix.shard }} of 5
         env:
-          TEST_SHARD: ${{ matrix.shard }}/16
+          TEST_SHARD: ${{ matrix.shard }}/5
         run: |
           chmod +x build/tests
           ./build/tests
