@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <utility>
@@ -50,11 +51,37 @@ struct Register {
         }                                                                           \
     } while (0)
 
+// TEST_SHARD=i/N in the environment runs only every N-th test, starting at the i-th (0-based), so CI can split the
+// suite over N parallel jobs; together the N shards run every test exactly once. A name filter (argv[1]) still applies.
+inline bool parseShard(const char* spec, int& index, int& count) {
+    index = 0;
+    count = 1;
+    if (!spec || !*spec) {
+        return true;
+    }
+    int i = -1, n = -1;
+    if (std::sscanf(spec, "%d/%d", &i, &n) != 2 || n < 1 || i < 0 || i >= n) {
+        return false;
+    }
+    index = i;
+    count = n;
+    return true;
+}
+
 inline int runTests(int argc, char** argv) {
     const char* filter = argc > 1 ? argv[1] : nullptr;
+    int shard = 0, shards = 1;
+    if (!parseShard(std::getenv("TEST_SHARD"), shard, shards)) {
+        std::printf("TEST_SHARD must be i/N with 0 <= i < N (got \"%s\")\n", std::getenv("TEST_SHARD"));
+        return 2;
+    }
     int run = 0;
+    int k = -1;
     for (const TestCase& tc : registry()) {
         if (filter && std::string(tc.name).find(filter) == std::string::npos) {
+            continue;
+        }
+        if (++k % shards != shard) {
             continue;
         }
         int before = g_failures;

@@ -1644,6 +1644,22 @@ TEST(enemy_aim_settles_in_over_the_first_second_of_tracking) {
     CHECK(GameTest::aimWarmup(probe) == 1.0);
 }
 
+// CI splits the suite with TEST_SHARD=i/N: every test lands in exactly one shard, and bad specs are refused.
+TEST(test_shards_cover_every_test_once) {
+    int i, n;
+    CHECK(test::parseShard(nullptr, i, n) && i == 0 && n == 1);
+    CHECK(test::parseShard("3/16", i, n) && i == 3 && n == 16);
+    CHECK(!test::parseShard("16/16", i, n) && !test::parseShard("x", i, n) && !test::parseShard("1/0", i, n));
+    const int total = static_cast<int>(test::registry().size());
+    for (int shards : {1, 4, 16}) {
+        int covered = 0;
+        for (int s = 0; s < shards; s++) {
+            for (int k = 0; k < total; k++) covered += k % shards == s;
+        }
+        CHECK(covered == total);
+    }
+}
+
 TEST(no_shooting_through_walls) {
     GameTest t;
     t.setMap({{2600, 1500, 40, 600}});

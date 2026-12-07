@@ -1,4 +1,5 @@
-# Builds the game and runs the headless suite (`make test`) on every pull request and on pushes to main (#201).
+# Builds the game and runs the headless suite (`make test`) on every pull request and on pushes to main (#201), split
+# over parallel jobs: one macOS build, 16 shards of the main suite, the other suites, and a summary check.
 # macOS is the reference toolchain (Homebrew raylib, Apple clang, warnings are errors); Linux builds raylib from
 # source so the simulation and the portable code stay portable.
 name: CI
@@ -17,22 +18,91 @@ permissions:
   contents: read
 
 jobs:
-  macos:
-    name: macOS (build + make test)
+  # One macOS build of the game and every test binary (warnings are errors); the jobs below reuse it.
+  build:
+    name: macOS build
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install raylib
         run: brew install raylib
-      - name: Build
+      - name: Build the game and the test binaries
         env:
           CXXFLAGS: -O2 -Werror
-        run: make -j"$(sysctl -n hw.ncpu)"
-      - name: Test
+        run: make -j"$(sysctl -n hw.ncpu)" all build/tests build/uitests build/soundtests build/mesh_reference
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-binaries
+          path: |
+            build/tests
+            build/uitests
+            build/soundtests
+            build/mesh_reference
+          retention-days: 3
+
+  # The main suite split over 16 parallel jobs (TEST_SHARD=i/N in tests/TestRunner.h): together they run every test
+  # once. A failing shard names its tests in its log.
+  tests:
+    name: Tests (shard ${{ matrix.shard }}/16)
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4   # (the tests read assets/ and write under build/)
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binaries
+          path: build
+      - name: Run shard ${{ matrix.shard }} of 16
         env:
-          CXXFLAGS: -O2 -Werror
-        run: make -j"$(sysctl -n hw.ncpu)" test
+          TEST_SHARD: ${{ matrix.shard }}/16
+        run: |
+          chmod +x build/tests
+          ./build/tests
+
+  # Everything else `make test` runs: the UI and sound suites, the capture tool's self-test and the world-mesh checks
+  # (forward and reverse manifests agree, the triangle budget holds).
+  other-suites:
+    name: UI, sound, capture and mesh checks
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install raylib (the UI and sound tests link it)
+        run: brew install raylib
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binaries
+          path: build
+      - name: Run
+        run: |
+          chmod +x build/uitests build/soundtests build/mesh_reference
+          ./build/uitests
+          ./build/soundtests
+          python3 tools/ogre_capture.py --self-test
+          ./build/mesh_reference > build/mesh-reference.txt
+          ./build/mesh_reference --reverse | sort -n -s -k1,1 > build/mesh-reference-reverse.txt
+          sort -n -s -k1,1 build/mesh-reference.txt | diff -u - build/mesh-reference-reverse.txt
+          ./build/mesh_reference --triangles 5 --max 520000 > build/mesh-triangles.txt
+
+  # One check to require on main: green only when the build, every shard and the other suites passed.
+  all-passed:
+    name: CI passed
+    if: always()
+    needs: [build, tests, other-suites]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job
+        run: |
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.tests.result }}" = success
+          test "${{ needs.other-suites.result }}" = success
 
   linux:
     name: Linux (build + make test)
