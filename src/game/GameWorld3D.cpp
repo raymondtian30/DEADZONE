@@ -1532,26 +1532,56 @@ struct Game::WallMeshBuilder {
                     cr * 1.1f, 150.0f);
     }
 
+    bool appendWarehouseBays() const {
+        // Repeated bays share a low-detail shelf model to limit geometry along a whole aisle.
+        const float run = A1 - A0;
+        const int bays = std::max(1, static_cast<int>(std::round(run / 155)));
+        const std::string dir = game.assetsDir + "/models/world/";
+        const std::string shelf = dir + "steel_frame_shelves_01.mdl";
+        for (int bay = 0; bay < bays; ++bay) {
+            const float a = A0 + run * bay / bays, b = A0 + run * (bay + 1) / bays;
+            auto model = [&](const std::string& path, float start, float end, float inset, float z, float height) {
+                return worldmodel::append(m, path, alongX ? start : x0 + inset, alongX ? y0 + inset : start, z,
+                                          alongX ? end : x1 - inset, alongX ? y1 - inset : end, z + height, true);
+            };
+            if (!model(shelf, a, b, 0, 0, top)) return false;
+            // Deck heights measured from the shelf model. Leave at least two levels open per bay.
+            const uint32_t h = hash2(idx, bay);
+            const char* cargo[] = {"cardboard_box_01.mdl", "plastic_crate_01.mdl", "wooden_crate_01.mdl"};
+            for (int slot = 0; slot < 2; ++slot) {
+                const int deck = slot * 2 + ((h >> slot) & 1);
+                const float left = a + (b - a) * (0.10f + 0.32f * ((h >> (slot + 2)) & 1));
+                model(dir + cargo[(h / (slot + 1)) % 3], left, left + (b - a) * 0.34f,
+                      (alongX ? y1 - y0 : x1 - x0) * 0.12f, top * (0.05f + deck * 0.238f), top * 0.16f);
+            }
+        }
+        return true;
+    }
+
     void appendRack() const {
         using namespace w3d;
         if (std::max(x1 - x0, y1 - y0) < 200 &&
             scanned((idx & 3) == 0 ? "steel_frame_shelves_01" :
                     (idx & 1) ? "steel_frame_shelves_02" : "worn_metal_rack",
                     x0, y0, 0, x1, y1, top)) return;
+        const bool warehouseRow = A1 - A0 >= 200 && game.zoneAt(cxw, cyw) == ZoneType::Warehouse;
+        const float dx = cxw - static_cast<float>(game.player.x), dy = cyw - static_cast<float>(game.player.y);
+        if (warehouseRow && dx * dx + dy * dy < 700 * 700 && appendWarehouseBays()) return;
         const float post = 6;
-        const uint32_t orange = 0xd8781e, blue = 0x2c56a6;
+        const uint32_t postColor = warehouseRow ? 0x89674a : 0xd8781e;
+        const uint32_t beamColor = warehouseRow ? 0x546372 : 0x2c56a6;
         for (int c = 0; c < 4; c++) {
             const float px = (c & 1) ? x1 - post : x0, py = (c & 2) ? y1 - post : y0;
-            m.box(px, py, 0, px + post, py + post, top, orange, kPlastic);
+            m.box(px, py, 0, px + post, py + post, top, postColor, kPlastic);
         }
         // Middle uprights every 170 units along.
         for (float a = A0 + 170; a < A1 - 40; a += 170) {
-            seg(a, a + post, 0, top, orange, kPlastic, 0);
+            seg(a, a + post, 0, top, postColor, kPlastic, 0);
         }
         const int levels = 4;
         for (int lv = 0; lv < levels; lv++) {
             const float z = lv * top / levels + 8;
-            seg(A0, A1, z - 4, z, blue, kPlastic);
+            seg(A0, A1, z - 4, z, beamColor, kPlastic);
             seg(A0 + 2, A1 - 2, z, z + 1, 0x9a7a52, kPlanks, -1);
             // Cartons on the shelf.
             for (float a = A0 + 8; a < A1 - 50; a += 52) {
@@ -1560,7 +1590,10 @@ struct Game::WallMeshBuilder {
                     continue;
                 }
                 const float bh = (top / levels - 14) * (0.55f + 0.4f * ((hb >> 4) & 7) / 7.0f);
-                seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -3 - static_cast<float>((hb >> 8) & 3));
+                const float inset = 3 + static_cast<float>((hb >> 8) & 3);
+                seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -inset);
+                if (warehouseRow)
+                    seg(a + 19, a + 25, z + 1, z + 1.3f + bh, 0xd9c08a, kPlastic, 0.3f - inset);
             }
         }
     }
