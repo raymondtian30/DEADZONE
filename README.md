@@ -216,7 +216,7 @@ Nearby warehouse aisles use repeated steel shelf bays stocked with cardboard box
 
 Procedural cliff faces, earth banks and large outcrops use the rock-soil texture.
 
-Roof gutters stop at the ends of their facade.
+Roof gutters run across exterior doorways and arches at the roofline. Signs and air-conditioning units stay on the ground floor as you approach a building or climb its stairs.
 
 **Every building its own.** Each building has a look and a use. The look is one colour of its wall material for the whole shell, upper floor included (seven brick colours from red to buff to whitewashed, seven concretes, seven plasters), never the same as the building generated before it, and different from map to map. The use is one of office, house, shop, clinic, bar, workshop or storehouse (on the OFFICE and COMPLEX maps only office, clinic or storehouse; open-plan halls stay offices). It decides the ground floor: a shop or a bar has a few big rooms (at most four), a workshop or a storehouse big rooms, a house smaller carpeted rooms with a table; a shop has rows of shelves and a counter, a clinic blue floors and beds, a bar a long counter and small tables, a workshop a marked floor with a bench and racking, a storehouse racks and stacked goods. Floors above or below stay offices. **Offices are furnished like places people work in:** desks stand against a wall (or two back to back in the middle of a big room), each with an office chair, some with a steel filing cabinet at one end and a bin at the other; a room has a plant or a copier in a corner and a whiteboard or a clock on a blank stretch of wall (never over a doorway or a window). Desks and filing cabinets are solid like any furniture. The chairs, bins, plants, copiers, whiteboards and clocks are dressing only: they never block you, a soldier, a path, a shot, a throw or a line of sight, so cover and routes are as before. Each room's dressing comes from its own seed, so the same map is always furnished the same way. The dressing is drawn by the 3D renderer only (not the `--classic` raycaster). The rooms are laid out round the staircase, never with a doorway in front of it. Cars, lamp posts, dumpsters, road barriers, sandbags, hedges and containers never stand inside a house, shop, office or other building with rooms (a garage or a warehouse hall can still hold cars and containers).
 
@@ -720,7 +720,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.93.1
+version 12.93.2
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

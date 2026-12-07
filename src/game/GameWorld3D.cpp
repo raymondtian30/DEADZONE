@@ -578,7 +578,7 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
     };
 
     // An air-conditioning unit on brackets, with its grille, a fan and a drip pipe down the wall.
-    if (len > 140 && h % 3 == 0) {
+    if (levelKind == 0 && len > 140 && h % 3 == 0) {
         float a = A0 + len * (0.3f + 0.4f * static_cast<float>((h >> 4) & 255) / 255.0f);
         float z = kH * 0.47f;
         if (!spans.empty()) {
@@ -600,7 +600,7 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
     }
 
     // A sign board on some walls: a frame, a coloured panel and two lines of lettering.
-    if (len > 120 && (h >> 8) % 5 == 1) {
+    if (levelKind == 0 && len > 120 && (h >> 8) % 5 == 1) {
         static const uint32_t kSigns[] = {0x2a5a9a, 0xb03228, 0x2e7a46, 0xe0b030, 0x2c2e34};
         const float sw = std::min(60.0f, len * 0.3f);
         const float a = A0 + len * (0.35f + 0.3f * static_cast<float>((h >> 16) & 255) / 255.0f);
@@ -798,6 +798,7 @@ struct Game::WallMeshBuilder {
     const Game& game;
     w3d::MeshData& m;
     size_t i;
+    int hiddenUpper;
     const IRect& r = game.walls[i];
     float hgt = game.wallHeight[i];
     uint8_t tint = game.wallTint[i];
@@ -808,7 +809,8 @@ struct Game::WallMeshBuilder {
     float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1;
     int idx = static_cast<int>(i);
     bool full = hgt > 0.99f;
-    bool upperReal = (tint & kTintStorey) && game.upperDrawnOver(r.x + r.width / 2.0, r.y + r.height / 2.0);
+    bool upperReal = (tint & kTintStorey) && (game.upperDrawnOver(cxw, cyw) ||
+                     (hiddenUpper >= 0 && game.levels[hiddenUpper].footprint.contains(r.x + r.width / 2, r.y + r.height / 2)));
     bool storey = full && (tint & kTintStorey) && !upperReal &&
                   !(game.otherDz > 0 && game.otherLevel > 0 && game.levels[game.otherLevel].kind == 1 &&
                     game.levels[game.otherLevel].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
@@ -1755,10 +1757,10 @@ struct Game::WallMeshBuilder {
     }
 };
 
-void Game::appendWorldWall(w3d::MeshData& m, size_t i) const {
+void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
     if (wallHeight[i] <= 0 || (wallTint[i] & kTintVoid)) return;
     const size_t first = m.v.size();
-    WallMeshBuilder{*this, m, i}.append();
+    WallMeshBuilder{*this, m, i, hiddenUpper}.append();
     const IRect& r = walls[i];
     const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
         return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
@@ -1797,11 +1799,12 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
     // neighbouring wall, under its coping, so the gutter does not stop either side of the gap.
     auto gutterAcross = [&](const IRect& gap, bool alongX, size_t wi) {
         const int face = outdoorFace(wi);
-        if (face == 0 || ((wallTint[wi] & kTintStorey) && upperDrawnOver(walls[wi].x + walls[wi].width / 2.0, walls[wi].y + walls[wi].height / 2.0))) {
+        const WallMeshBuilder wall{*this, m, wi, hiddenUpper};
+        if (face == 0 || ((wall.tint & kTintStorey) && !wall.storey)) {
             return;
         }
         const IRect& w = walls[wi];
-        const float top = (wallTint[wi] & kTintStorey) ? 2 * kH : kH;
+        const float top = wall.top;
         const float side = face > 0 ? 1.0f : -1.0f;
         const float f = static_cast<float>(alongX ? (face > 0 ? w.y + w.height : w.y) : (face > 0 ? w.x + w.width : w.x));
         const float a0 = static_cast<float>(alongX ? gap.x : gap.y), a1 = static_cast<float>(alongX ? gap.x + gap.width : gap.y + gap.height);
@@ -1876,7 +1879,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
         // In a two-storey facade the storey above the doorway is the neighbouring wall's.
         for (const auto& pr : probe) {
             const int wi = wallAt(pr[0], pr[1], 0.99);
-            if (wi >= 0 && WallMeshBuilder{*this, m, static_cast<size_t>(wi)}.storey) {
+            if (wi >= 0 && WallMeshBuilder{*this, m, static_cast<size_t>(wi), hiddenUpper}.storey) {
                 Mat mat;
                 uint32_t rgb;
                 wallLook(static_cast<size_t>(wi), mat, rgb);
@@ -1909,7 +1912,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
             Mat mat;
             uint32_t rgb;
             wallLook(static_cast<size_t>(wi), mat, rgb);
-            const float top = WallMeshBuilder{*this, m, static_cast<size_t>(wi)}.storey ? 2 * kH : kH;
+            const float top = WallMeshBuilder{*this, m, static_cast<size_t>(wi), hiddenUpper}.storey ? 2 * kH : kH;
             m.box(static_cast<float>(r.x), static_cast<float>(r.y), kH * 0.78f, static_cast<float>(r.x + r.width),
                   static_cast<float>(r.y + r.height), top, rgb, mat);
             gutterAcross(r, alongX, static_cast<size_t>(wi));
@@ -2090,7 +2093,7 @@ void Game::buildWorldMesh(w3d::MeshData& m, int hiddenUpper) const {
     }
     appendWorldSurfaces(m, floorHoles, ceilHoles);
     for (size_t i = 0; i < walls.size(); ++i) {
-        appendWorldWall(m, i);
+        appendWorldWall(m, i, hiddenUpper);
     }
     appendWorldOpenings(m, hiddenUpper);
     appendDecor(m);
@@ -2354,15 +2357,6 @@ void Game::buildBelowMesh() {
     stashInto(levels[static_cast<size_t>(here)]);
     restoreFrom(levels[static_cast<size_t>(there)]);
     const int otherKind = levelKind;
-    std::vector<uint8_t> savedTint = wallTint;
-    if (upperHere) {
-        for (size_t i = 0; i < walls.size(); i++) {
-            const IRect& w = walls[i];
-            if (w.x >= f.x - 2 && w.y >= f.y - 2 && w.x + w.width <= f.x + f.width + 2 && w.y + w.height <= f.y + f.height + 2) {
-                wallTint[i] = static_cast<uint8_t>(wallTint[i] & ~kTintStorey);
-            }
-        }
-    }
     const int keepOther = otherLevel, keepDz = otherDz;
     otherLevel = -1;   // while building that floor, it has no other floor of its own
     otherDz = 0;
@@ -2377,7 +2371,6 @@ void Game::buildBelowMesh() {
     uppers_ = std::move(keepUppers);
     otherLevel = keepOther;
     otherDz = keepDz;
-    wallTint = std::move(savedTint);
     stashInto(levels[static_cast<size_t>(there)]);
     restoreFrom(levels[static_cast<size_t>(here)]);
     refreshWindowRows();   // main thread, before any render threads read the rows
