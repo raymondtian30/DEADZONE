@@ -5619,6 +5619,31 @@ static std::function<bool(GameTest&)> windowOverStreet(double out) {
     };
 }
 
+TEST(distant_upper_windows_match_the_upstairs_wall_and_its_partition_mask) {
+    GameTest* raw = nullptr;
+    Stair up;
+    CHECK(findUpperWithWindows(raw, up, windowOverStreet(1)));
+    std::unique_ptr<GameTest> t(raw);
+    if (!t) return;
+    const auto facade = t->openingMesh();
+    t->climb(up);
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 1, true));
+    if (key < 0) return;
+    const bool xFace = outside.x != glass.x;
+    const auto upstairs = t->windowRowOf(key / 64);
+    const auto distant = t->upperFacadeAt(glass, xFace);
+    CHECK(distant.start == upstairs.start && distant.count == upstairs.count && distant.blocked == upstairs.blocked);
+    // The cached row drives the classic wall slice and the 3D facade must place glass there too.
+    const double start = upstairs.windowStart((key % 64) / 2) + windows::kFrame;
+    CHECK(std::any_of(facade.v.begin(), facade.v.end(), [&](const w3d::Vert& v) {
+        return v.mat == w3d::kGlass && v.z > cfg::WALL_WORLD_HEIGHT
+            && std::abs((xFace ? v.y : v.x) - start) < 0.01
+            && std::abs((xFace ? v.x - glass.x : v.y - glass.y)) < 30;
+    }));
+}
+
 static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
     for (int layout = 2; layout >= 0; layout--) {
         for (uint64_t seed = 1; seed <= 12; seed++) {

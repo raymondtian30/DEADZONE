@@ -50,6 +50,7 @@ void Game::loadLevel(int layout) {
     levels.clear();
     levels.resize(1 + level.floors.size());
     upperBuildings.clear();
+    upperFacadeRows_.clear();
     for (const auto& f : level.floors) {
         if (f->level == 1) {
             upperBuildings.push_back(f->footprint);
@@ -62,6 +63,12 @@ void Game::loadLevel(int layout) {
         adoptLayout(*level.floors[k]);
         onMapBuilt();
         buildCameras();
+        if (levelKind == 1) {
+            for (size_t i = 0; i < walls.size(); ++i) {
+                if (isWindowWall(static_cast<int>(i)))
+                    upperFacadeRows_.push_back({walls[i], windowRow(static_cast<int>(i)), static_cast<int>(k + 1)});
+            }
+        }
         stashInto(levels[k + 1]);
     }
     adoptLayout(level);

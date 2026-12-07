@@ -850,9 +850,9 @@ private:
     void applyAimFocus();   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
-    int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
+    int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow = nullptr) const;
     static bool rackOpen(double along, double v01);   // a see-through spot on a shelving rack's face
-    int materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
+    int materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow = nullptr) const;
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
     // ---- GameWorld.cpp ----
@@ -1446,11 +1446,11 @@ private:
     struct DoorwayLook { w3d::Mat mat; uint32_t rgb; w3d::Mat trimMat; uint32_t trim; };
     DoorwayLook doorwayLook(bool sealed, int neighbourWall) const;
     void appendWorldWall(w3d::MeshData& m, size_t i) const;
-    void appendWorldOpenings(w3d::MeshData& m) const;
+    void appendWorldOpenings(w3d::MeshData& m, int hiddenUpper = -1) const;
     void appendDecor(w3d::MeshData& m) const;
     void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
     void appendAdjacentFloors(w3d::MeshData& m) const;
-    void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
+    void buildWorldMesh(w3d::MeshData& m, int hiddenUpper = -1) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
     void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
     int outdoorFace(size_t wall) const;   // which face is out of doors: +1 the high side, -1 the low side, 0 neither or both
@@ -2087,6 +2087,13 @@ private:
         bool solid;
     };
     std::vector<DoorBox> doorBoxes;
+    struct UpperFacadeRow {
+        IRect wall;
+        windows::Row row;
+        int level;
+    };
+    std::vector<UpperFacadeRow> upperFacadeRows_;
+    const windows::Row& upperWindowRowAt(double x, double y, bool xFace) const;
     std::vector<IRect> upperBuildings;   // ground floor: buildings with an upper floor (their doors get a second storey too)
 
     // ---- levels (GameLevels.cpp) ----

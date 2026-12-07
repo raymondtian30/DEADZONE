@@ -1083,6 +1083,17 @@ double Game::otherFloorWallHit(int level, double x0, double y0, double x1, doubl
 
 // ---- windows ----
 
+const windows::Row& Game::upperWindowRowAt(double x, double y, bool xFace) const {
+    for (const UpperFacadeRow& facade : upperFacadeRows_) {
+        const IRect& w = facade.wall;
+        if (xFace == (w.width >= w.height)) continue;
+        if (x >= w.x - 1 && x <= w.x + w.width + 1 && y >= w.y - 1 && y <= w.y + w.height + 1)
+            return facade.row;
+    }
+    static const windows::Row blank;
+    return blank;
+}
+
 bool Game::isWindowWall(int wallIdx) const {
     return (wallTint[static_cast<size_t>(wallIdx)] & kTintWindows) && wallHeight[static_cast<size_t>(wallIdx)] > 0.99f;
 }

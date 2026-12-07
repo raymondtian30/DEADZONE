@@ -332,6 +332,7 @@ struct GameTest {
         g.enemies.clear();
         g.soundEvents.clear();
         g.radioQueue.clear();
+        g.upperFacadeRows_.clear();
         g.levels.assign(1, Game::LevelData{});   // a custom map has just the one floor
         g.curLevel = 0;
         g.levelKind = 0;
@@ -534,6 +535,9 @@ struct GameTest {
     int levelKind() { return game.levelKind; }
     // ---- upper-floor windows ----
     IRect footprint() { return game.levelFootprint; }
+    windows::Row upperFacadeAt(Vec2 glass, bool xFace) const {
+        return game.upperWindowRowAt(glass.x, glass.y, xFace);
+    }
     bool windowWall(int i) { return game.isWindowWall(i); }
     windows::Row windowRowOf(int i) { return game.windowRow(i); }
     std::vector<int> brokenHere() const { return std::vector<int>(game.brokenPanes.begin(), game.brokenPanes.end()); }
