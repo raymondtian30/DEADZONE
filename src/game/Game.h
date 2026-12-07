@@ -2064,8 +2064,9 @@ private:
         std::vector<SampleId> impact[kImpactMatCount], ricochet;   // bullet impacts by material (#81)
         SampleId lockOpen = -1;
         SampleId uiClick = -1, nvg = -1, medkit = -1, stageClear = -1;   // recorded UI / feedback tones (-1 = synthesised tone)
-        SampleId voice[static_cast<int>(Voice::Count)];
-        SampleId radio[static_cast<int>(Voice::Count)];
+        // Multiple takes per voice line to avoid repetition (index by voice set, then take)
+        std::vector<std::vector<SampleId>> voice;
+        std::vector<std::vector<SampleId>> radio;
     } sfx;
     double stepWindowT = 0;
     int stepsInWindow = 0;
