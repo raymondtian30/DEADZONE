@@ -597,12 +597,12 @@ void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
         } else {
             // Track last take used per enemy per line (simple: use enemy.id as seed)
             int lastTake = (enemy.id / 7 + lineIdx) % takes.size(); // pseudo-random per enemy/line
-            int pickIdx = (lastTake + 1 + rand.nextInt(static_cast<int>(takes.size()) - 1)) % takes.size();
+            int pickIdx = (lastTake + 1 + fxRand.nextInt(static_cast<int>(takes.size()) - 1)) % takes.size();   // (fxRand: sound never moves the game, #220)
             chosen = takes[pickIdx];
         }
     }
     // Reduced pitch variation: ±3% instead of ±6%
-    const double pitch = 0.97 + 0.06 * rand.nextDouble();
+    const double pitch = 0.97 + 0.06 * fxRand.nextDouble();
     if (chosen >= 0 && playAt(chosen, enemy.x, enemy.y, 0.95, 1800, pitch)) {
         mixer.duckWeapons(0.6);
     }
