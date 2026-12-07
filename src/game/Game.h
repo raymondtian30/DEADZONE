@@ -425,6 +425,7 @@ public:
     // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
     enum class UiSound { Hover, Click, Tab, Buy };
     void uiSound(UiSound s);
+    void previewChannel(int ch);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
     const difficulty::Scales& diff() const { return difficulty::scales(difficulty_); }
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
@@ -788,6 +789,7 @@ private:
 
     // ---- GameFx.cpp: audio ----
     void loadSounds();
+    void tagSoundChannels();   // the volume channel of each sample (#98)
     bool searchSpotTaken(const Enemy& enemy, Vec2 p) const;   // a mate is heading there or checked it lately (#180)
     struct HoleLook { uint32_t rim, pit; w3d::Mat surface; };
     static HoleLook holeLook(WallMat m);   // a bullet hole's colours by what it is in (#126)
@@ -1371,6 +1373,7 @@ private:
     void breachBlast(const Grenade& gr);     // the charge goes off: the door is blown off, soldiers behind it stunned
     void updateFlashEffects(double dt);
     void applyAudioSettings();
+    double rainLevel() const;   // RAIN AND THUNDER x AMBIENCE
     void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
     void updatePlayerMovement(double moved, double dt);
     void updateGrenades(double dt);

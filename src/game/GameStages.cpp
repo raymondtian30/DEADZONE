@@ -192,9 +192,9 @@ void Game::completeStage(int stage, bool overridden) {
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
     } else {
-        audio.playTone(660, 120, 0.2);
-        audio.playTone(880, 160, 0.2, 130);
-        audio.playTone(1320, 220, 0.2, 280);
+        audio.playTone(660, 120, 0.2, 0, audiomix::CH_UI);
+        audio.playTone(880, 160, 0.2, 130, audiomix::CH_UI);
+        audio.playTone(1320, 220, 0.2, 280, audiomix::CH_UI);
     }
 }
 
@@ -247,10 +247,10 @@ void Game::updateStages(double dt) {
         if (audio.valid(sfx.stageClear)) {
             playLocal(sfx.stageClear, 0.7, 1.12);   // the stage jingle, a little higher for the whole mission
         } else {
-            audio.playTone(523, 160, 0.22);
-            audio.playTone(659, 160, 0.22, 170);
-            audio.playTone(784, 160, 0.22, 340);
-            audio.playTone(1046, 320, 0.22, 510);
+            audio.playTone(523, 160, 0.22, 0, audiomix::CH_UI);
+            audio.playTone(659, 160, 0.22, 170, audiomix::CH_UI);
+            audio.playTone(784, 160, 0.22, 340, audiomix::CH_UI);
+            audio.playTone(1046, 320, 0.22, 510, audiomix::CH_UI);
         }
     }
 }

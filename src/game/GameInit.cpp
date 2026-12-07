@@ -702,11 +702,19 @@ void Game::setSettings(const settings::Settings& s) {
     applyAudioSettings();
 }
 
-// Master volume = the player's setting x the flashbang deafness.
+// The rain's share of the RAIN AND THUNDER and AMBIENCE sliders (the beds are scaled by AMBIENCE alone; #98).
+double Game::rainLevel() const {
+    return settings_.weatherVolume * settings_.ambienceVolume;
+}
+
+// Master volume = the player's setting x the flashbang deafness; each volume channel its own slider (#98).
 void Game::applyAudioSettings() {
     const double deaf = 1.0 - 0.8 * std::min(1.0, player.deafT / 1.5);
     audio.setMasterVolume(static_cast<float>(settings_.masterVolume * deaf));
-    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()
+    for (int ch = 0; ch < audiomix::CH_COUNT; ch++) {
+        audio.setChannelVolume(ch, static_cast<float>(settings_.channelVolume(ch)));   // (#98)
+    }
+    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * rainLevel() * rainMuffle()
                                            * mixer.ambienceGain()));   // (ducked under gunfire and blasts, #175)
 }
 
@@ -974,7 +982,7 @@ void Game::applyEnvironment() {
     }
     envLook = env::look(envResolved);
     resetWeatherFx();
-    audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume));
+    audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * rainLevel()));
 }
 
 // The moving background noise floor (see ambientDb).
@@ -1014,7 +1022,7 @@ void Game::updateAmbient(double dt) {
     // The ambient beds: wind, birds or crickets, the city, room tone indoors (ducked under gunfire like the rain).
     {
         const std::array<float, ambient::BED_COUNT> beds = ambientBedLevels();
-        const double gain = settings_.weatherVolume * mixer.ambienceGain();
+        const double gain = settings_.ambienceVolume * mixer.ambienceGain();
         for (int k = 0; k < ambient::BED_COUNT; k++) {
             audio.setBed(k, static_cast<float>(beds[static_cast<size_t>(k)] * gain));
         }
@@ -1022,7 +1030,7 @@ void Game::updateAmbient(double dt) {
     updateAmbientBeds();
     if (envLook.rain) {
         // The rain on the roof swells and eases with the same moving noise floor.
-        audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()
+        audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * rainLevel() * rainMuffle()
                                                          * std::max(0.6, std::min(1.5, 1.0 + ambientDb / 24.0))));
     }
 }
@@ -1055,7 +1063,7 @@ void Game::updateAmbientBeds() {
     const double u = kind >= 0 ? ambientEventT / std::max(1e-6, ambientEventLen) : 0.0;
     ambientBed = kind >= 0 && kind < 3 ? ambientBedLevel(u, ambientEventDb, rainMuffle()) : 0.0;
     ambientPan = kind == 1 ? ambientPanDir * bal::AMBIENT_AIRCRAFT_PAN * (2.0 * u - 1.0) : 0.0;
-    const double volume = ambientBed * bal::AMBIENT_EVENT_VOLUME * settings_.weatherVolume * mixer.ambienceGain();
+    const double volume = ambientBed * bal::AMBIENT_EVENT_VOLUME * settings_.ambienceVolume * mixer.ambienceGain();
     for (int k = 0; k < 3; k++) {
         audio.setLoop(sfx.ambient[k], k == kind ? static_cast<float>(volume) : 0.0f, static_cast<float>(ambientPan));
     }

@@ -10,6 +10,11 @@
 //   - When many voices start within kWindow seconds, each new one is turned down so a firefight does not clip.
 namespace audiomix {
 
+// The volume channels of the settings menu (#98). Every one-shot sound plays on one, at master x that channel's level:
+// EFFECTS gunfire, footsteps, impacts, doors and the player's body; AMBIENCE rain, thunder, wind and the other beds;
+// VOICE enemy callouts, radio, pain and death cries; UI menu clicks, purchase chimes and the stage jingle.
+enum Channel { CH_EFFECTS = 0, CH_AMBIENCE, CH_VOICE, CH_UI, CH_COUNT };
+
 struct Mixer {
     static constexpr double kWindow = 0.1;      // s: voices started this close together count as one burst
     static constexpr int kFreeVoices = 6;       // that many start at full level; more are scaled down

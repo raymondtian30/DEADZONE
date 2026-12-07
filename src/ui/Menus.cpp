@@ -2702,10 +2702,14 @@ struct SettingsRow {
 };
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
+// The settings come on pages (#98): the tabs under the title pick one. A section sits on one page.
+constexpr int kSettingsPages = 2;
+const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO"};
+constexpr int kSectionPage[3] = {0, 1, 0};
 
-enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
-const SettingsRow kRows[R_COUNT] = {
+constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
     {"VERTICAL SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2716,7 +2720,11 @@ const SettingsRow kRows[R_COUNT] = {
     {"LEAN", RowKind::Choice, settings::MODE_COUNT, 0},
     {"AIM DOWN SIGHTS", RowKind::Choice, settings::MODE_COUNT, 0},
     {"MASTER VOLUME", RowKind::Slider, 0, 1},
+    {"EFFECTS", RowKind::Slider, 0, 1},
+    {"AMBIENCE", RowKind::Slider, 0, 1},
     {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
+    {"VOICES", RowKind::Slider, 0, 1},
+    {"MENU SOUNDS", RowKind::Slider, 0, 1},
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
     {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
@@ -2738,12 +2746,49 @@ constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
-// Rows close up to fit when more are added: the last row and the flashbang note under it stay above the buttons.
-constexpr double kSetRowStep = std::min(28.0, (kSettingsButtonY - 167) / (R_COUNT + 2.0));
+constexpr double kPageTabY = kPanelY + 58;   // the page tabs, under the title
+constexpr double kPageTabW = 150, kPageTabH = 26;
+constexpr double kRowTop = 172;
+
+constexpr int rowPage(int i) { return kSectionPage[kRows[i].section]; }
+// How many row heights down its page row i sits: the rows above it there, plus a gap for each section heading
+// after the page's first.
+constexpr int rowSlot(int i) {
+    int slot = 0;
+    int section = -1;
+    for (int j = 0; j <= i; j++) {
+        if (rowPage(j) != rowPage(i)) {
+            continue;
+        }
+        if (section >= 0) {
+            slot += kRows[j].section != section ? 2 : 1;
+        }
+        section = kRows[j].section;
+    }
+    return slot;
+}
+constexpr int lastRowOn(int page) {
+    int last = -1;
+    for (int i = 0; i < R_COUNT; i++) {
+        if (rowPage(i) == page) last = i;
+    }
+    return last;
+}
+constexpr int kMaxPageSlots = [] {
+    int most = 0;
+    for (int p = 0; p < kSettingsPages; p++) most = std::max(most, rowSlot(lastRowOn(p)) + 1);
+    return most;
+}();
+// Rows close up to fit when more are added: the last row of the fullest page and the note under it stay above the
+// buttons.
+constexpr double kSetRowStep = std::min(28.0, (kSettingsButtonY - kRowTop - 27) / kMaxPageSlots);
 constexpr double kSetRowH = kSetRowStep - 1;
 
 double rowY(int i) {
-    return 140 + (i + kRows[i].section) * kSetRowStep;
+    return kRowTop + rowSlot(i) * kSetRowStep;
+}
+double tabX(int page) {
+    return WIDTH / 2.0 - kSettingsPages * (kPageTabW + 8) / 2.0 + 4 + page * (kPageTabW + 8);
 }
 
 double sliderMin(int row) {
@@ -2767,6 +2812,10 @@ auto& sliderRef(S& s, int row) {
         case R_VERT: return s.verticalSens;
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
+        case R_EFFECTS: return s.effectsVolume;
+        case R_AMBIENCE: return s.ambienceVolume;
+        case R_VOICE: return s.voiceVolume;
+        case R_UI: return s.uiVolume;
         case R_FLINCH: return s.hitFlinch;
         case R_SHAKE: return s.cameraShake;
         case R_BOB: return s.viewBob;
@@ -2867,7 +2916,13 @@ constexpr double kKeyBoxW = 120;
 } // namespace
 
 bool SettingsMenu::rowsFit() {
-    return rowY(R_COUNT - 1) + kSetRowH + 22 <= kSettingsButtonY - 4 && kSetRowH >= 20;   // (20: room for 23 rows)
+    for (int p = 0; p < kSettingsPages; p++) {
+        const int last = lastRowOn(p);
+        if (last < 0 || rowY(last) + kSetRowH + 22 > kSettingsButtonY - 4) {
+            return false;
+        }
+    }
+    return kSetRowH >= 20 && kPageTabY + kPageTabH < kRowTop - 20;   // (20: room for 24 row heights on a page)
 }
 
 bool SettingsMenu::keyLayoutFits() {
@@ -2935,12 +2990,25 @@ std::string keyName(int code) {
 
 int SettingsMenu::rowAt(double mx, double my) const {
     for (int i = 0; i < R_COUNT; i++) {
-        if (inside(mx, my, kPanelX + 16, rowY(i), kPanelW - 32, kSetRowH)) {
+        if (rowPage(i) == page_ && inside(mx, my, kPanelX + 16, rowY(i), kPanelW - 32, kSetRowH)) {
             return i;
         }
     }
     return -1;
 }
+
+void SettingsMenu::openPage(int page) {
+    page_ = std::max(0, std::min(kSettingsPages - 1, page));
+    drag_ = -1;
+    focus_ = 0;
+    while (rowPage(focus_) != page_) {
+        focus_++;
+    }
+}
+
+int SettingsMenu::pageCount() { return kSettingsPages; }
+int SettingsMenu::pageOfRow(int row) { return row >= 0 && row < R_COUNT ? rowPage(row) : -1; }
+int SettingsMenu::rowCount() { return R_COUNT; }
 
 MenuAction SettingsMenu::update(Settings& s) {
     if (keysPage_) {
@@ -2955,6 +3023,11 @@ MenuAction SettingsMenu::update(Settings& s) {
     hoverButton_ = inside(m.x, m.y, backX(false), kSettingsButtonY, kButtonW, kButtonH) ? 0
                  : inside(m.x, m.y, resetX(false), kSettingsButtonY, kButtonW, kButtonH) ? 1
                  : inside(m.x, m.y, keysBtnX(), kSettingsButtonY, kButtonW, kButtonH) ? 2 : -1;
+    for (int p = 0; p < kSettingsPages; p++) {
+        if (inside(m.x, m.y, tabX(p), kPageTabY, kPageTabW, kPageTabH)) {
+            hoverButton_ = 3 + p;
+        }
+    }
     const int at = rowAt(m.x, m.y);
     if (moved && at >= 0 && drag_ < 0) {
         focus_ = at;
@@ -2964,11 +3037,15 @@ MenuAction SettingsMenu::update(Settings& s) {
         drag_ = -1;
         return MenuAction::Back;
     }
+    if (IsKeyPressed(KEY_TAB)) {
+        const bool back = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        openPage((page_ + (back ? kSettingsPages - 1 : 1)) % kSettingsPages);
+    }
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
-        focus_ = (focus_ + R_COUNT - 1) % R_COUNT;
+        do focus_ = (focus_ + R_COUNT - 1) % R_COUNT; while (rowPage(focus_) != page_);
     }
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
-        focus_ = (focus_ + 1) % R_COUNT;
+        do focus_ = (focus_ + 1) % R_COUNT; while (rowPage(focus_) != page_);
     }
     const int dir = (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D) ? 1 : 0) -
                     (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) ? 1 : 0);
@@ -2997,6 +3074,10 @@ MenuAction SettingsMenu::update(Settings& s) {
                 s.keysChanged = false;   // the update notice has been followed (#79)
                 return MenuAction::SettingsChanged;   // (so the front end keeps the cleared flag)
             }
+            return MenuAction::None;
+        }
+        if (hoverButton_ >= 3) {
+            openPage(hoverButton_ - 3);
             return MenuAction::None;
         }
         if (hoverButton_ == 1) {
@@ -3030,7 +3111,7 @@ MenuAction SettingsMenu::update(Settings& s) {
 
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
                          before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
-                         before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
+                         before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
                          before.hud != s.hud || before.colorblind != s.colorblind;
@@ -3048,9 +3129,21 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
     g.setFont(32, true);
     g.setColor(pal::White);
-    centered(g, "SETTINGS", WIDTH / 2.0, kPanelY + 50);
+    centered(g, "SETTINGS", WIDTH / 2.0, kPanelY + 46);
+
+    for (int p = 0; p < kSettingsPages; p++) {
+        const bool sel = p == page_;
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : hoverButton_ == 3 + p ? RGBA(255, 255, 255, 60) : RGBA(255, 255, 255, 28));
+        g.fillRoundRect(tabX(p), kPageTabY, kPageTabW, kPageTabH, 18, 18);
+        g.setFont(13, true);
+        g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+        centered(g, kPageNames[p], tabX(p) + kPageTabW / 2.0, kPageTabY + kPageTabH - 8);
+    }
 
     for (int sec = 0; sec < 3; sec++) {
+        if (kSectionPage[sec] != page_) {
+            continue;
+        }
         int first = 0;
         while (kRows[first].section != sec) {
             first++;
@@ -3064,6 +3157,9 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
     }
 
     for (int i = 0; i < R_COUNT; i++) {
+        if (rowPage(i) != page_) {
+            continue;
+        }
         const double y = rowY(i);
         const bool hot = i == focus_;
         if (hot) {
@@ -3117,13 +3213,15 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         }
     }
 
-    // What the flash will look like at the chosen colour and strength.
+    // A note under the page's last row.
     {
-        const double y = rowY(R_COUNT - 1) + kSetRowH + 22;
+        const double y = rowY(lastRowOn(page_)) + kSetRowH + 22;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
-                     "flashes, OFF removes them.", kPanelX + 36, y);
+        g.drawString(page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
+                                  "flashes, OFF removes them."
+                                : "EFFECTS: guns, footsteps, doors. VOICES: callouts, radio, cries. A moved slider plays a "
+                                  "sample.", kPanelX + 36, y);
     }
 
     button(g, backX(false), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
@@ -3132,7 +3230,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "UP / DOWN  pick      LEFT / RIGHT  change      ESC  back", WIDTH / 2.0, HEIGHT - 12);
+    centered(g, "TAB  page      UP / DOWN  pick      LEFT / RIGHT  change      ESC  back", WIDTH / 2.0, HEIGHT - 12);
 }
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {

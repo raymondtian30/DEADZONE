@@ -84,6 +84,13 @@ struct Audio::Impl {
     bool hasReload = false;
     std::vector<Sound> tones;
     Rng rng;
+    float channelVol[audiomix::CH_COUNT] = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::vector<unsigned char> sampleChannel;   // by SampleId; missing entries are EFFECTS
+
+    float gainOf(SampleId id) const {
+        const size_t i = static_cast<size_t>(id);
+        return channelVol[id >= 0 && i < sampleChannel.size() ? sampleChannel[i] : audiomix::CH_EFFECTS];
+    }
 
     bool loadSample(const std::string& dir, const char* base, Sound& out) {
         for (const char* ext : {".wav", ".mp3"}) {
@@ -230,6 +237,7 @@ VoiceHandle Audio::playReload() {
     if (!impl_->hasReload) {
         return {};
     }
+    SetSoundVolume(impl_->reload, impl_->channelVol[audiomix::CH_EFFECTS]);
     PlaySound(impl_->reload);
     return {VoiceHandle::kReloadClip, 0, ++impl_->reloadGen, false};
 }
@@ -260,9 +268,10 @@ int Audio::stopRequests() const { return impl_->stopRequests; }
 
 int Audio::toneRequests() const { return impl_->toneRequests; }
 
-void Audio::playTone(double frequency, int durationMs, double volume, int delayMs) {
+void Audio::playTone(double frequency, int durationMs, double volume, int delayMs, int channel) {
     impl_->toneRequests++;
-    if (!impl_->ready) {
+    volume *= channelVolume(channel);
+    if (!impl_->ready || volume <= 0.003) {
         return;
     }
     impl_->reapTones();
@@ -401,6 +410,7 @@ bool Audio::valid(SampleId id) const {
 }
 
 VoiceHandle Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled) {
+    volume *= impl_->gainOf(id);
     if (!valid(id) || volume <= 0.003f) {
         return {};
     }
@@ -461,6 +471,31 @@ int Audio::loadedSamples() const {
 
 int Audio::missingSamples() const {
     return impl_->missing;
+}
+
+void Audio::setChannelVolume(int channel, float v) {
+    if (channel >= 0 && channel < audiomix::CH_COUNT) {
+        impl_->channelVol[channel] = std::max(0.0f, std::min(1.0f, v));
+    }
+}
+
+float Audio::channelVolume(int channel) const {
+    return channel >= 0 && channel < audiomix::CH_COUNT ? impl_->channelVol[channel] : 0.0f;
+}
+
+void Audio::setSampleChannel(SampleId id, int channel) {
+    if (id < 0 || channel < 0 || channel >= audiomix::CH_COUNT) {
+        return;
+    }
+    if (static_cast<size_t>(id) >= impl_->sampleChannel.size()) {
+        impl_->sampleChannel.resize(static_cast<size_t>(id) + 1, audiomix::CH_EFFECTS);
+    }
+    impl_->sampleChannel[static_cast<size_t>(id)] = static_cast<unsigned char>(channel);
+}
+
+int Audio::sampleChannel(SampleId id) const {
+    return id >= 0 && static_cast<size_t>(id) < impl_->sampleChannel.size() ? impl_->sampleChannel[static_cast<size_t>(id)]
+                                                                               : audiomix::CH_EFFECTS;
 }
 
 void Audio::setMasterVolume(float v) {

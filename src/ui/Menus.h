@@ -291,6 +291,11 @@ public:
     MenuAction update(settings::Settings& s);
     void draw(Canvas& g, const settings::Settings& s) const;
     static bool keyLayoutFits();
+    static int pageCount();        // the settings come on pages picked by tabs (#98)
+    static int pageOfRow(int row);
+    static int rowCount();
+    int page() const { return page_; }
+    void openPage(int page);
     static bool rowsFit();         // every settings row and the note under them sit above the buttons (tests)   // every action's row sits inside the keybinds panel (tests)
 
 private:
@@ -300,7 +305,8 @@ private:
     bool keysPage_ = false;  // the KEYBINDS page instead of the sliders
     int listening_ = -1;     // action waiting for its next key press
     int keyFocus_ = 0;
-    int hoverButton_ = -1;   // 0 back, 1 reset, 2 keybinds
+    int hoverButton_ = -1;   // 0 back, 1 reset, 2 keybinds, 3 + n the tab of page n
+    int page_ = 0;
     int focus_ = 0;
     int drag_ = -1;          // slider being dragged
     double lastMx_ = 0, lastMy_ = 0;

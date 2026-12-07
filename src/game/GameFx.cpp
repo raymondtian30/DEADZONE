@@ -140,6 +140,42 @@ void Game::loadSounds() {
         SampleId radioId = audio.loadSample(std::string("sounds/radio_") + kVoiceFiles[i], 2);
         if (radioId >= 0) sfx.radio[i].push_back(radioId);
     }
+    tagSoundChannels();
+}
+
+// Which volume slider each sample answers to (#98); everything not named here is EFFECTS.
+void Game::tagSoundChannels() {
+    auto tag = [&](const std::vector<SampleId>& ids, int ch) {
+        for (SampleId id : ids) audio.setSampleChannel(id, ch);
+    };
+    for (const auto& takes : sfx.voice) tag(takes, audiomix::CH_VOICE);
+    for (const auto& takes : sfx.radio) tag(takes, audiomix::CH_VOICE);
+    tag(sfx.pain, audiomix::CH_VOICE);
+    tag(sfx.death, audiomix::CH_VOICE);
+    tag({sfx.thunderFar, sfx.thunderClose}, audiomix::CH_AMBIENCE);
+    tag({sfx.uiClick, sfx.stageClear}, audiomix::CH_UI);
+}
+
+// A short sample on volume channel `ch`, so a moved slider is heard at its new level (#98).
+void Game::previewChannel(int ch) {
+    switch (ch) {
+        case audiomix::CH_EFFECTS:
+            playLocal(audio.valid(sfx.pistol) ? sfx.pistol : pick(sfx.steps), 0.5);
+            break;
+        case audiomix::CH_AMBIENCE:
+            playLocal(sfx.thunderFar, 0.6);
+            break;
+        case audiomix::CH_VOICE:
+            if (static_cast<int>(sfx.voice.size()) > static_cast<int>(Voice::Hold)) {
+                playLocal(pick(sfx.voice[static_cast<int>(Voice::Hold)]), 0.7);
+            }
+            break;
+        case audiomix::CH_UI:
+            uiSound(UiSound::Click);
+            break;
+        default:
+            break;
+    }
 }
 
 SampleId Game::pick(const std::vector<SampleId>& ids) {
@@ -398,7 +434,7 @@ void Game::clickSound() {
         playLocal(sfx.uiClick, 0.5);
         return;
     }
-    audio.playTone(1200, 25, 0.18);
+    audio.playTone(1200, 25, 0.18, 0, audiomix::CH_UI);
 }
 
 void Game::uiSound(UiSound s) {
@@ -408,11 +444,11 @@ void Game::uiSound(UiSound s) {
     if (audio.valid(sfx.uiClick)) {
         audio.play(sfx.uiClick, static_cast<float>(vol), 0.0f, static_cast<float>(pitch));
     } else {
-        audio.playTone(1200 * pitch, 25, vol * 0.4);
+        audio.playTone(1200 * pitch, 25, vol * 0.4, 0, audiomix::CH_UI);
     }
     if (s == UiSound::Buy) {
-        audio.playTone(1320, 60, 0.12, 40);
-        audio.playTone(1760, 110, 0.12, 110);
+        audio.playTone(1320, 60, 0.12, 40, audiomix::CH_UI);
+        audio.playTone(1760, 110, 0.12, 110, audiomix::CH_UI);
     }
 }
 
