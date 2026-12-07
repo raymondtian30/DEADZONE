@@ -11,6 +11,7 @@
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
 #include "core/DustMotes.h"
+#include "core/ToneMap.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/SoldierGpu.h"
 #include "gfx/WorldProjection.h"
@@ -3145,6 +3146,7 @@ void Game::fillWorldView(w3d::View& v) const {
     toLinear3(sky * tr * 0.95f, sky * tg, sky * tb * 1.08f, v.ambOut);
     const float in = static_cast<float>(lightAt(ZoneType::Interior)) * 0.62f;
     toLinear3(in, in, in * 1.02f, v.ambIn);
+    v.exposure = tonemap::exposureFor(envResolved.time);
     toLinear(E.skyTop, v.skyTop);
     toLinear(E.skyHorizon, v.skyHorizon);
     toLinear(E.fog, v.fog);

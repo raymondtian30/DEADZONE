@@ -8,6 +8,7 @@
 
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
+#include "core/ToneMap.h"
 #include <iterator>
 #include <regex>
 #include <algorithm>
@@ -17416,6 +17417,54 @@ TEST(ogre_cluster_lamps_use_game_positions_positive_reach_and_separate_room_and_
         CHECK(lamp.reach == 160 && lamp.indoor == (radius < 0));
     }
     CHECK(worldlighting::kMaxLamps == 32);
+}
+
+TEST(the_tone_curve_rolls_off_highlights_instead_of_clipping) {
+    const float knee = static_cast<float>(bal::TONE_KNEE);
+    CHECK(tonemap::apply(0.0f) == 0.0f);
+    CHECK(tonemap::apply(-1.0f) == 0.0f);
+    for (float x : {0.05f, 0.2f, 0.5f, knee}) {
+        CHECK(std::abs(tonemap::apply(x) - x) < 1e-6f);   // the picture below the knee is unchanged
+    }
+    float prev = 0;
+    for (int i = 1; i <= 4000; ++i) {
+        const float x = i * 0.01f;
+        const float y = tonemap::apply(x);
+        CHECK(x < 3.0f ? y > prev : y >= prev);   // monotonic (strictly while float precision can show it)
+        CHECK(x < 4.0f ? y < 1.0f : y <= 1.0f);    // approaches white, never past it
+        prev = y;
+    }
+    // Continuous with the same slope at the knee.
+    CHECK(std::abs((tonemap::apply(knee + 1e-3f) - tonemap::apply(knee)) / 1e-3f - 1.0f) < 0.01f);
+    // Sunlit pale concrete (linear 1.0 to 2.0, all one white before) keeps visible steps between its shades.
+    CHECK(tonemap::apply(1.5f) - tonemap::apply(1.0f) > 0.04f);
+    CHECK(tonemap::apply(2.0f) - tonemap::apply(1.5f) > 0.01f);
+    // Exposure scales the light before the curve.
+    CHECK(std::abs(tonemap::apply(0.3f, 2.0f) - 0.6f) < 1e-6f);
+    // The shader carries the same curve and knee.
+    const std::string g = tonemap::glsl();
+    CHECK(g.find("#define TONE_KNEE " + std::to_string(knee)) == 0);
+    CHECK(g.find("uniform float uExposure;") != std::string::npos);
+    CHECK(g.find("vec3 toneMap(vec3 c)") != std::string::npos);
+    CHECK(g.find("exp(-(c - TONE_KNEE) / w)") != std::string::npos);
+}
+
+TEST(world_exposure_follows_the_time_of_day) {
+    float exposure[3] = {};
+    for (int time : {0, 1, 2}) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = time;
+        o.env.weather = env::CLEAR;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        exposure[time] = v.exposure;
+        CHECK(v.exposure == tonemap::exposureFor(time));
+    }
+    CHECK(exposure[0] == static_cast<float>(bal::EXPOSURE_DAY));
+    CHECK(exposure[2] == static_cast<float>(bal::EXPOSURE_NIGHT));
+    CHECK(exposure[2] > exposure[0]);   // night is lifted a little so it does not crush to black
 }
 
 TEST(ogre_world_light_follows_the_games_time_of_day) {
