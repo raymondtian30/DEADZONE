@@ -790,27 +790,19 @@ void Game::drawViewmodel(Canvas& g) const {
     // A laser sight: a faint beam from the muzzle and a dot where the rounds will land. It is only
     // a hip-fire aid, and the infrared one shows only through night vision.
     if (beamOn) {
-        // Gone while the gun is lowered to reload, swap or throw: the beam goes with the module.
-        const double k = std::max(0.0, 1.0 - ads01 * 2.0) * std::max(0.0, 1.0 - 3.0 * (reloadDip() + throwDip()));
+        // Gone while the gun is lowered to reload, swap, throw or sprint: the beam goes with the module.
+        const double k = std::max(0.0, 1.0 - ads01 * 2.0)
+                       * std::max(0.0, 1.0 - 3.0 * (reloadDip() + throwDip()))
+                       * std::max(0.0, 1.0 - sprint01);
         const m3::V3 lensView = xf.apply(gun.laserLens);
         const m3::V3 lens = m3::project(lensView, cam);   // the beam starts at the module, on the side of the gun
         const RGBA col = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(200, 255, 200);
-        const double cx = WIDTH / 2.0, cy = HEIGHT / 2.0;
-        // The dot exists only where the beam lands: on a wall, a door or a soldier within range. Pointed at the sky
-        // or down a long street, there is no dot (and no beam to speak of).
-        const Vec2 eyePos = eye();
-        const RayHit surf = raycast(eyePos.x, eyePos.y, player.angle, 3200, 0.5);
-        double landDist = (surf.idx >= 0 || surf.door >= 0) ? surf.dist : -1;
-        for (const Enemy& en : enemies) {
-            if (en.dead) {
-                continue;
-            }
-            const double ed = std::hypot(en.x - eyePos.x, en.y - eyePos.y);
-            if (ed < 3200 && (landDist < 0 || ed < landDist)
-                && std::fabs(normAng(std::atan2(en.y - eyePos.y, en.x - eyePos.x) - player.angle)) < (en.radius + 4) / std::max(1.0, ed)) {
-                landDist = ed;
-            }
-        }
+        // The beam runs along the posed barrel (#409): to the centre at rest, down to the ground while sprinting.
+        // The dot exists only where it lands: on a wall, a door, a soldier or the floor within reach. Pointed at the
+        // sky or down a long street, there is no dot (and no beam to speak of).
+        const LaserAim aimAt = laserAim(xf, cam);
+        const double cx = aimAt.x, cy = aimAt.y;
+        const double landDist = aimAt.land;
         if (landDist > 0) {
             g.setStroke(laser == 2 ? 1.0 : 0.8);
             g.setColor(col.withAlpha(static_cast<int>(laser == 2 ? 120 * k : 85 * k)));
