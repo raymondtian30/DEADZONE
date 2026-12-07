@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <map>
 #include <functional>
 #include <cmath>
@@ -141,29 +142,146 @@ uint32_t shade32(uint32_t c, float k) {
 }
 
 // A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
+// A car's lower body as one rounded, smoothly shaded shell (#194): cross-sections along its length with rounded
+// shoulders and a slight tumblehome, the corners rounded in plan, the bonnet sloping to a rounded nose and the boot
+// deck to a rounded tail, the cabin's waist flat between c0 and c1, and the sill rising over each axle into a wheel
+// arch. About 500 triangles.
+void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float c0, float c1, float wheelR,
+              const float (&axles)[2], float archR, uint32_t paint) {
+    using namespace w3d;
+    constexpr float kRound = 6.0f, kPlan = 9.0f;
+    auto topAt = [&](float x) {
+        if (x >= c1) {   // bonnet: down from the windscreen's foot, then round over the nose
+            const float k = L - kRound;
+            if (x <= k) return belt - 1 - 5 * (x - c1) / std::max(1.0f, k - c1);
+            const float d = std::min(kRound, x - k);
+            return belt - 6 - kRound + std::sqrt(kRound * kRound - d * d);
+        }
+        if (x <= c0) {   // boot deck, rounded over the tail
+            const float k = -L + kRound;
+            if (x >= k) return belt - 2 - (c0 - x) / std::max(1.0f, c0 - k);
+            const float d = std::min(kRound, k - x);
+            return belt - 3 - kRound + std::sqrt(kRound * kRound - d * d);
+        }
+        return belt - 1;
+    };
+    auto halfWidth = [&](float x) {
+        const float d = std::min(kPlan, std::max(0.0f, std::fabs(x) - (L - kPlan)));
+        return W - kPlan + std::sqrt(kPlan * kPlan - d * d);
+    };
+    auto bottomAt = [&](float x, float zt) {
+        float zb = sill;
+        for (float ax : axles) {
+            const float dx = std::fabs(x - ax);
+            if (dx <= archR) {
+                zb = std::max(zb, std::min(wheelR + std::sqrt(archR * archR - dx * dx), zt - 4.5f));
+            }
+        }
+        return zb;
+    };
+    // Stations: close together at the rounded ends and round each arch, which gets a near-vertical front and back.
+    std::vector<float> xs = {-L, -L + 1.6f, -L + 3.5f, -L + kRound, c0, 0, c1, L - kRound, L - 3.5f, L - 1.6f, L};
+    for (float ax : axles) {
+        for (int k = -3; k <= 3; k++) xs.push_back(ax + archR * k / 3.0f);
+        xs.push_back(ax - archR - 0.4f);
+        xs.push_back(ax + archR + 0.4f);
+    }
+    std::sort(xs.begin(), xs.end());
+    std::vector<float> st;
+    for (float x : xs) {
+        if (x >= -L && x <= L && (st.empty() || x - st.back() > 0.3f)) st.push_back(x);
+    }
+    if (st.back() < L) st.back() = L;
+    // The ring round each station (y, z), counter-clockwise seen from the front: bottom chamfers, sides, shoulders.
+    constexpr int kRing = 10;
+    const size_t ns = st.size();
+    std::vector<std::array<float, 3>> p(ns * kRing);
+    std::vector<float> midZ(ns);
+    for (size_t k = 0; k < ns; k++) {
+        const float x = st[k], zt = topAt(x), zb = bottomAt(x, zt), w = halfWidth(x), h = zt - zb;
+        const float cb = std::min(2.5f, h * 0.2f), rs = std::min(7.0f, h * 0.35f), ws = w - 0.6f;   // tumblehome
+        const float half[5][2] = {{w - cb, zb}, {w, zb + cb}, {ws, zt - rs}, {ws - rs + rs * 0.7071f, zt - rs + rs * 0.7071f}, {ws - rs, zt}};
+        for (int i = 0; i < 5; i++) {
+            p[k * kRing + i] = {x, half[i][0], half[i][1]};
+            p[k * kRing + kRing - 1 - i] = {x, -half[i][0], half[i][1]};
+        }
+        midZ[k] = (zb + zt) * 0.5f;
+    }
+    // Smooth normals from the neighbours along and round, turned outward.
+    const uint32_t base = static_cast<uint32_t>(m.v.size());
+    auto at = [&](size_t k, int i) { return p[k * kRing + static_cast<size_t>((i + kRing) % kRing)]; };
+    for (size_t k = 0; k < ns; k++) {
+        for (int i = 0; i < kRing; i++) {
+            const auto a0 = at(k > 0 ? k - 1 : k, i), a1 = at(k + 1 < ns ? k + 1 : k, i), r0 = at(k, i - 1), r1 = at(k, i + 1);
+            const float ta[3] = {a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]}, tr[3] = {r1[0] - r0[0], r1[1] - r0[1], r1[2] - r0[2]};
+            float n[3] = {ta[1] * tr[2] - ta[2] * tr[1], ta[2] * tr[0] - ta[0] * tr[2], ta[0] * tr[1] - ta[1] * tr[0]};
+            const auto q = at(k, i);
+            const float out = n[1] * q[1] + n[2] * (q[2] - midZ[k]);
+            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            for (float& c : n) c = len < 1e-6f ? 0.0f : c / (out < 0 ? -len : len);
+            Vert v;
+            v.x = q[0];
+            v.y = q[1];
+            v.z = q[2];
+            v.nx = n[0];
+            v.ny = n[1];
+            v.nz = n[2];
+            v.r = static_cast<uint8_t>((paint >> 16) & 255);
+            v.g = static_cast<uint8_t>((paint >> 8) & 255);
+            v.b = static_cast<uint8_t>(paint & 255);
+            v.a = 255;
+            v.mat = static_cast<float>(kPlastic);
+            v.glow = 0;
+            m.v.push_back(v);
+        }
+    }
+    for (size_t k = 0; k + 1 < ns; k++) {
+        for (int i = 0; i < kRing; i++) {
+            const uint32_t a = base + static_cast<uint32_t>(k * kRing + i), b = base + static_cast<uint32_t>(k * kRing + (i + 1) % kRing);
+            m.idx.insert(m.idx.end(), {a, a + kRing, b + kRing, a, b + kRing, b});
+        }
+    }
+    // Flat nose and tail faces (the bumpers and lights sit on them).
+    for (int e = 0; e < 2; e++) {
+        const size_t k = e == 0 ? 0 : ns - 1;
+        std::vector<std::array<float, 3>> ring(kRing);
+        for (int i = 0; i < kRing; i++) ring[static_cast<size_t>(i)] = at(k, i);
+        const float n[3] = {e == 0 ? -1.0f : 1.0f, 0, 0};
+        for (int i = 1; i + 1 < kRing; i++) {
+            const float* a = ring[0].data();
+            const float* b = ring[static_cast<size_t>(i)].data();
+            const float* c = ring[static_cast<size_t>(i + 1)].data();
+            m.quad(a, b, c, c, n, paint, kPlastic);
+        }
+    }
+}
+
 void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut = false) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
-    const float wheelR = std::min(top * 0.25f, wid * 0.23f);
+    const float wheelR = std::min(top * 0.22f, wid * 0.2f);
     const float sill = wheelR * 0.5f, belt = top * 0.52f;
-    // Lower body: the bonnet and boot slope down a little at the ends.
-    const float body[8][3] = {{-L, -W, sill}, {L, -W, sill}, {L, W, sill}, {-L, W, sill},
-                              {-L + 3, -W, belt - 3}, {L - 6, -W, belt - 4}, {L - 6, W, belt - 4}, {-L + 3, W, belt - 3}};
-    hexa(m, body, paint, kPlastic);
-    m.box(-L + 2, -W + 3, sill - 2, L - 2, W - 3, sill + 0.5f, 0x1a1b1e, kRubber);   // sills and floor pan
+    const float c0 = -L + len * 0.18f, c1 = L - len * 0.22f;
+    const float axles[2] = {-L + len * 0.19f, L - len * 0.2f}, archR = wheelR + 2.2f;
+    // Lower body: one rounded shell with wheel arches; dark wheel wells behind the wheels and a floor pan between.
+    carShell(m, L, W, sill, belt, c0, c1, wheelR, axles, archR, paint);
+    for (float ax : axles) {
+        m.box(ax - archR + 0.6f, -W + 12, sill - 1, ax + archR - 0.6f, W - 12, belt - 6, 0x121314, kRubber);
+    }
+    m.box(axles[0] + archR, -W + 3, sill - 2, axles[1] - archR, W - 3, sill + 0.5f, 0x1a1b1e, kRubber);
     // Bumpers, grille, number plates.
-    m.box(L - 3, -W + 1, sill + 1, L + 2, W - 1, sill + 9, 0x2a2b2e, kPlastic, 0, false);
-    m.box(-L - 2, -W + 1, sill + 1, -L + 3, W - 1, sill + 9, 0x2a2b2e, kPlastic, 0, false);
-    m.box(L - 2, -W * 0.45f, sill + 11, L + 0.6f, W * 0.45f, belt - 9, 0x16171a, kDiamond, 0, false);
+    m.box(L - 3, -W + 6, sill + 1, L + 2, W - 6, sill + 9, 0x2a2b2e, kPlastic, 0, false);
+    m.box(-L - 2, -W + 6, sill + 1, -L + 3, W - 6, sill + 9, 0x2a2b2e, kPlastic, 0, false);
+    m.box(L - 2, -W * 0.45f, sill + 10, L + 0.6f, W * 0.45f, belt - 12, 0x16171a, kDiamond, 0, false);
     m.box(L + 0.5f, -9, sill + 2, L + 2.6f, 9, sill + 8, 0xf2f0e6, kPlastic, 0, false);
     m.box(-L - 2.6f, -9, sill + 10, -L - 0.5f, 9, sill + 16, 0xf2f0e6, kPlastic, 0, false);
     // Lights: white at the front, red at the back.
     for (float sy : {-1.0f, 1.0f}) {
-        m.box(L - 4, sy * W * 0.62f - 6, belt - 12, L + 0.8f, sy * W * 0.62f + 6, belt - 6, 0xfff4d0, kGlass, 0.6f, false);
-        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 13, -L + 3, sy * W * 0.66f + 6, belt - 6, 0xd02020, kGlass, 0.4f, false);
+        m.box(L - 5, sy * W * 0.62f - 6, belt - 14, L + 0.6f, sy * W * 0.62f + 6, belt - 9, 0xfff4d0, kGlass, 0.6f, false);
+        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 14, -L + 3, sy * W * 0.66f + 6, belt - 9, 0xd02020, kGlass, 0.4f, false);
     }
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
-    const float c0 = -L + len * 0.18f, c1 = L - len * 0.22f, inset = wid * 0.07f, roof = top - 3;
+    const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
     const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
                                {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
@@ -181,7 +299,13 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     } else {
         hexa(m, glass, 0x24303c, kGlass);
     }
-    m.box(c0 + rake * 0.7f - 1, -W + inset + 3, roof, c1 - rake + 1, W - inset - 3, top, paint, kPlastic, 0, false);
+    // Roof: a painted panel over the glass with its edges rounded off (chamfered toward the crown), not a flat slab.
+    {
+        const float r0 = c0 + rake * 0.7f - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
+        const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
+                                   {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
+        hexa(m, roofC, paint, kPlastic);
+    }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
         const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
@@ -192,10 +316,9 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
         m.box(len * 0.06f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, len * 0.06f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
               belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, front
     }
-    // Wheels in their arches: tyre, then a pale hub, with a dark arch behind each, a painted flare over it, a hub
-    // cap and a ring of wheel nuts.
+    // Wheels in their arches: tyre, then a pale hub, a hub cap and a ring of wheel nuts.
     for (int w = 0; w < 4; w++) {
-        const float along = w < 2 ? -L + len * 0.19f : L - len * 0.2f;
+        const float along = axles[w < 2 ? 0 : 1];
         const float acr = (w % 2 == 0) ? -W + 5 : W - 5;
         const float side = (w % 2 == 0) ? -1.0f : 1.0f;
         m.wheel(along, acr, wheelR, wheelR, 6, true, 20, 0x18181a, kRubber);
@@ -206,12 +329,10 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
             m.wheel(along + std::cos(a) * wheelR * 0.3f, acr + side * 6.4f, wheelR + std::sin(a) * wheelR * 0.3f, wheelR * 0.05f, 0.7f, true, 6,
                     0x303236, kPlastic);   // wheel nuts
         }
-        m.box(along - wheelR - 2, side * (W - 0.6f) - 0.6f, sill + 1, along + wheelR + 2, side * (W - 0.6f) + 0.6f, wheelR * 2 + 2, shade32(paint, 0.6f),
-              kPlastic, 0, false);   // arch lip
     }
     // Exhaust tail pipe, number-plate light and a roof aerial.
     m.box(-L - 5, W * 0.55f - 1.6f, sill + 1.4f, -L - 1, W * 0.55f + 1.6f, sill + 4.6f, 0x7c8084, kPlastic, 0, false);
-    m.box(-L - 3.2f, -3, sill + 17, -L - 0.5f, 3, sill + 18.4f, 0x2a2b2e, kPlastic, 0, false);
+    m.box(-L - 3.2f, -3, sill + 16, -L - 0.5f, 3, sill + 16.8f, 0x2a2b2e, kPlastic, 0, false);
     m.box(-L + len * 0.3f, -0.6f, top, -L + len * 0.3f + 1.2f, 0.6f, top + 10, 0x1e1f22, kPlastic, 0, false);
 }
 
