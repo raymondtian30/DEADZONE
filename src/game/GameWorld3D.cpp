@@ -24,7 +24,7 @@ using namespace cfg;
 namespace {
 
 constexpr float kH = static_cast<float>(WALL_WORLD_HEIGHT);
-constexpr float kDoorH = kH * 0.68f;
+constexpr float kDoorH = kH * 0.55f;   // 2.18 m (was 2.7 m)
 constexpr float kDoorCasingW = 3.0f, kDoorCasingProud = 1.0f;   // a door casing's width and how far it stands proud
 
 uint32_t mix32(uint32_t h) {
