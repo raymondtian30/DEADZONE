@@ -10867,6 +10867,49 @@ TEST(shooting_through_the_cabin_shoots_out_a_driving_cars_windows) {
     CHECK(t.carGlassOut(0));                                  // and it stays out
 }
 
+// Cars have rounded bodywork with wheel arches, not a slab on a slab (#194): the shell is smoothly shaded, its corners
+// are rounded in plan, the body rises over each wheel, and it all stays inside the car's footprint and height.
+TEST(cars_have_rounded_bodywork_and_wheel_arches) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    t.carRef(ci).paint = 0;
+    w3d::MeshData mesh;
+    t.syncDynamicMeshInto(mesh);
+    const Car& c = t.car(ci);
+    const float L = static_cast<float>(bal::CAR_LEN / 2), W = static_cast<float>(bal::CAR_WID / 2);
+    const float top = static_cast<float>(cfg::WALL_WORLD_HEIGHT * 0.36), wheelR = std::min(top * 0.22f, W * 0.4f);
+    const float ch = static_cast<float>(std::cos(c.heading)), sh = static_cast<float>(std::sin(c.heading));
+    std::vector<uint32_t> near(mesh.v.size(), 0);
+    float archMin = 1e9f, endMaxY = 0;
+    std::set<std::tuple<int, int, int>> normals;
+    bool inside = true;
+    int verts = 0;
+    for (size_t i = 0; i < mesh.v.size(); i++) {
+        const w3d::Vert& v = mesh.v[i];
+        const float dx = v.x - static_cast<float>(c.x), dy = v.y - static_cast<float>(c.y);
+        if (dx * dx + dy * dy > 140 * 140) continue;
+        near[i] = 1;
+        verts++;
+        const float x = dx * ch + dy * sh, y = -dx * sh + dy * ch;   // along the car, across it
+        inside = inside && std::fabs(x) <= L + 6 && std::fabs(y) <= W + 7 && v.z >= -0.1f && v.z <= top + 11;
+        if (v.r != 0xc0 || v.g != 0x26 || v.b != 0x2a) continue;   // the red paint
+        normals.insert({static_cast<int>(std::lround(v.nx * 20)), static_cast<int>(std::lround(v.ny * 20)),
+                        static_cast<int>(std::lround(v.nz * 20))});
+        if (std::fabs(std::fabs(x) - 53.7f) < 1.5f && std::fabs(y) > W - 8) archMin = std::min(archMin, v.z);
+        if (std::fabs(x) > L - 0.5f && v.z < top * 0.4f) endMaxY = std::max(endMaxY, std::fabs(y));
+    }
+    size_t tris = 0;
+    for (size_t k = 0; k + 2 < mesh.idx.size(); k += 3) tris += near[mesh.idx[k]];
+    std::printf("    car: %d verts, %zu triangles, %zu paint normals, arch bottom %.1f, end half width %.1f\n", verts, tris,
+                normals.size(), archMin, endMaxY);
+    CHECK(inside);                                   // inside its footprint (mirrors and bumpers a touch out) and height
+    CHECK(normals.size() > 60);                      // smoothly rounded, not six flat faces
+    CHECK(archMin > wheelR * 1.5f && archMin < 1e8f);   // over the wheels the body is cut up into an arch
+    CHECK(endMaxY > 0 && endMaxY < W - 5);           // the corners are rounded off in plan
+    CHECK(tris < 2400);                              // and it stays cheap
+}
+
 TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
     GameTest t;
     // Ground pixels read as far away for the sprites standing on them; a soldier a storey down needs the ground.
@@ -14631,7 +14674,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
         {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
-        {WallMat::Car, 1520, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Car, 2076, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
