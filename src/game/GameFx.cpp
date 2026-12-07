@@ -113,9 +113,32 @@ void Game::loadSounds() {
         if (id >= 0) sfx.enemyReload.push_back(id);
     }
     sfx.radioStatic = many("radio_static_", 3, 2);
+    // Initialize voice takes (support multiple takes per line, indexed by voice set)
+    sfx.voice.assign(static_cast<int>(Voice::Count), std::vector<SampleId>());
+    sfx.radio.assign(static_cast<int>(Voice::Count), std::vector<SampleId>());
     for (int i = 0; i < static_cast<int>(Voice::Count); i++) {
-        sfx.voice[i] = audio.loadSample(std::string("sounds/vo_") + kVoiceFiles[i], 2);
-        sfx.radio[i] = audio.loadSample(std::string("sounds/radio_") + kVoiceFiles[i], 2);
+        const std::string base = std::string("sounds/vo_") + kVoiceFiles[i];
+        const std::string radioBase = std::string("sounds/radio_") + kVoiceFiles[i];
+        // Try to load multiple takes (_1, _2, _3, etc.) and fall back to single file
+        bool loaded = false;
+        for (int take = 1; take <= 4; take++) {
+            std::string path = base + "_" + std::to_string(take);
+            SampleId id = audio.loadSample(path, 2);
+            if (id >= 0) {
+                sfx.voice[i].push_back(id);
+                loaded = true;
+            } else {
+                break;
+            }
+        }
+        if (!loaded) {
+            // Fallback to single file
+            SampleId id = audio.loadSample(std::string("sounds/vo_") + kVoiceFiles[i], 2);
+            if (id >= 0) sfx.voice[i].push_back(id);
+        }
+        // Radio loads (single take for now, could be extended)
+        SampleId radioId = audio.loadSample(std::string("sounds/radio_") + kVoiceFiles[i], 2);
+        if (radioId >= 0) sfx.radio[i].push_back(radioId);
     }
 }
 
@@ -564,12 +587,27 @@ void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
     if (!voiceSlot(enemy, urgent ? VoiceLimiter::Urgent : VoiceLimiter::Callout, bal::VOICE_LEN_CALLOUT)) {
         return;
     }
-    enemy.voiceCd = bal::VOICE_COOLDOWN * (0.8 + rand.nextDouble() * 0.5);
-    voiceGlobalCd = bal::VOICE_GLOBAL_GAP;
-    const double pitch = 0.9 + 0.06 * (enemy.id % 4);
-    if (playAt(sfx.voice[static_cast<int>(line)], enemy.x, enemy.y, 0.95, 1800, pitch)) {
+    // Pick a take that is not the same as the last one used for this line by this enemy
+    const int lineIdx = static_cast<int>(line);
+    const auto& takes = sfx.voice[lineIdx];
+    SampleId chosen = -1;
+    if (!takes.empty()) {
+        if (takes.size() == 1) {
+            chosen = takes[0];
+        } else {
+            // Track last take used per enemy per line (simple: use enemy.id as seed)
+            int lastTake = (enemy.id / 7 + lineIdx) % takes.size(); // pseudo-random per enemy/line
+            int pickIdx = (lastTake + 1 + rand.nextInt(static_cast<int>(takes.size()) - 1)) % takes.size();
+            chosen = takes[pickIdx];
+        }
+    }
+    // Reduced pitch variation: ±3% instead of ±6%
+    const double pitch = 0.97 + 0.06 * rand.nextDouble();
+    if (chosen >= 0 && playAt(chosen, enemy.x, enemy.y, 0.95, 1800, pitch)) {
         mixer.duckWeapons(0.6);
     }
+    enemy.voiceCd = bal::VOICE_COOLDOWN * (0.8 + rand.nextDouble() * 0.5);
+    voiceGlobalCd = bal::VOICE_GLOBAL_GAP;
 }
 
 // Squelch + filtered voice from a receiving enemy's radio: you can hear
@@ -584,7 +622,10 @@ void Game::radioChatter(const Enemy& receiver, Voice line) {
     playAt(pick(sfx.radioStatic), receiver.x, receiver.y, 0.5, 1100);
     if (voiceGlobalCd <= 0) {
         voiceGlobalCd = bal::VOICE_GLOBAL_GAP * 0.5;
-        playAt(sfx.radio[static_cast<int>(line)], receiver.x, receiver.y, 0.55, 1100, 1.0);
+        const auto& radioTakes = sfx.radio[static_cast<int>(line)];
+        if (!radioTakes.empty()) {
+            playAt(radioTakes[0], receiver.x, receiver.y, 0.55, 1100, 1.0);
+        }
     }
 }
 
