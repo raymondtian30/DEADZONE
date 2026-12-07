@@ -94,13 +94,125 @@ void cloth(Model& m, RGBA base, bool camo) {
 
 void plain(Model& m) { m.pattern = 0; }
 
+// One cross-section of a limb, t along its bone (0 at the root end, 1 at the far end): the half width across the
+// joint's hinge, and the half depth toward the outside of the bend (knee cap, elbow point) and toward the inside.
+struct LimbStation {
+    double t, side, out, in;
+};
+
+// Thigh, shin: the thigh narrows to the knee, the calf bulges behind the shin, the ankle is slim.
+constexpr LimbStation kThigh[] = {{0.0, 0.056, 0.056, 0.054}, {0.35, 0.058, 0.06, 0.055}, {0.75, 0.05, 0.05, 0.046},
+                                  {1.0, 0.044, 0.045, 0.04}};
+constexpr LimbStation kShin[] = {{0.0, 0.044, 0.045, 0.04}, {0.3, 0.042, 0.036, 0.05}, {0.62, 0.036, 0.031, 0.04},
+                                 {1.0, 0.031, 0.03, 0.03}};
+// Upper arm, forearm: a shoulder cap, the biceps on the inside of the bend, the forearm swelling below the elbow
+// and flattening to the wrist.
+constexpr LimbStation kUpperArm[] = {{0.0, 0.041, 0.042, 0.041}, {0.25, 0.04, 0.039, 0.04}, {0.58, 0.035, 0.034, 0.04},
+                                     {1.0, 0.031, 0.033, 0.029}};
+constexpr LimbStation kForearm[] = {{0.0, 0.031, 0.033, 0.029}, {0.3, 0.035, 0.033, 0.032}, {1.0, 0.028, 0.022, 0.022}};
+
+LimbStation limbAt(const LimbStation* s, int n, double t) {
+    for (int i = 1; i < n; i++) {
+        if (t <= s[i].t || i == n - 1) {
+            const double k = std::max(0.0, std::min(1.0, (t - s[i - 1].t) / std::max(1e-9, s[i].t - s[i - 1].t)));
+            return {t, lerp(s[i - 1].side, s[i].side, k), lerp(s[i - 1].out, s[i].out, k), lerp(s[i - 1].in, s[i].in, k)};
+        }
+    }
+    return s[0];
+}
+
+// A two-bone limb as one closed, smoothly shaded mesh: rings of points shaped by the stations, lofted from root to
+// joint to end. Both bones share the ring at the joint (turned halfway between them), so the knee or elbow bends
+// without a seam or gap; the two ends are shallow domes. Distance drops rings and points: far 6 points by 3 rings
+// per bone (36 faces), middle 8 by 4 (64), close 12 by 7 (168). bendHint: where the joint points when the limb is
+// straight (knees forward, elbows toward the pole).
+void limb(Model& m, V3 root, V3 joint, V3 end, V3 bendHint, const LimbStation* upper, int nUpper, const LimbStation* lower,
+          int nLower, int detail, RGBA c) {
+    const int sides = detail >= 2 ? 12 : detail >= 1 ? 8 : 6;
+    static const double kFar[] = {0, 0.5, 1}, kMid[] = {0, 0.35, 0.7, 1}, kClose[] = {0, 0.15, 0.35, 0.55, 0.75, 0.88, 1};
+    const double* ts = detail >= 2 ? kClose : detail >= 1 ? kMid : kFar;
+    const int nt = detail >= 2 ? 7 : detail >= 1 ? 4 : 3;
+    const V3 d1 = m3::normalized(joint - root), d2 = m3::normalized(end - joint);
+    // The bend's outside: thigh minus shin direction, nudged by the hint so a straight limb still has a front.
+    const V3 bendOut = d1 - d2 + m3::normalized(bendHint) * 0.15;
+    struct Ring {
+        V3 p[12], n[12];
+    };
+    auto ring = [&](V3 centre, V3 axis, const LimbStation& st) {
+        V3 front = bendOut - axis * m3::dot(bendOut, axis);
+        if (m3::length(front) < 1e-6) {
+            front = m3::cross(axis, std::fabs(axis.y) < 0.9 ? V3{0, 1, 0} : V3{1, 0, 0});
+        }
+        front = m3::normalized(front);
+        const V3 across = m3::cross(axis, front);
+        Ring r;
+        for (int i = 0; i < sides; i++) {
+            const double a = 2 * kPi * i / sides, ca = std::cos(a), sa = std::sin(a);
+            const double rf = ca >= 0 ? st.out : st.in;
+            r.p[i] = centre + front * (ca * rf) + across * (sa * st.side);
+            r.n[i] = m3::normalized(front * (ca / rf) + across * (sa / st.side));
+        }
+        return r;
+    };
+    std::vector<Ring> rings;
+    std::vector<V3> centres;
+    for (int k = 0; k < nt - 1; k++) {   // the upper bone, up to the joint
+        centres.push_back(lerp(root, joint, ts[k]));
+        rings.push_back(ring(centres.back(), d1, limbAt(upper, nUpper, ts[k])));
+    }
+    V3 jointAxis = m3::normalized(d1 + d2);
+    if (m3::length(jointAxis) < 0.5) {
+        jointAxis = d1;   // folded right back on itself
+    }
+    centres.push_back(joint);
+    rings.push_back(ring(joint, jointAxis, limbAt(upper, nUpper, 1.0)));
+    for (int k = 1; k < nt; k++) {   // the lower bone, from the joint on
+        centres.push_back(lerp(joint, end, ts[k]));
+        rings.push_back(ring(centres.back(), d2, limbAt(lower, nLower, ts[k])));
+    }
+    for (size_t k = 0; k + 1 < rings.size(); k++) {
+        for (int i = 0; i < sides; i++) {
+            const int j = (i + 1) % sides;
+            const V3 p[4] = {rings[k].p[i], rings[k].p[j], rings[k + 1].p[j], rings[k + 1].p[i]};
+            const V3 n[4] = {rings[k].n[i], rings[k].n[j], rings[k + 1].n[j], rings[k + 1].n[i]};
+            m.face(4, p, n, c);
+        }
+    }
+    // Domed ends: a fan to a point a little beyond each end.
+    for (int e = 0; e < 2; e++) {
+        const Ring& r = e == 0 ? rings.front() : rings.back();
+        const V3 axis = e == 0 ? d1 * -1.0 : d2;
+        const LimbStation st = e == 0 ? limbAt(upper, nUpper, 0.0) : limbAt(lower, nLower, 1.0);
+        const V3 tip = (e == 0 ? centres.front() : centres.back()) + axis * (0.4 * std::min(st.side, std::min(st.out, st.in)));
+        for (int i = 0; i < sides; i++) {
+            const int j = (i + 1) % sides;
+            // The rings turn counter-clockwise about the bone, so the root's dome takes its corners the other way.
+            const int a = e == 0 ? j : i, b = e == 0 ? i : j;
+            const V3 p[3] = {tip, r.p[a], r.p[b]};
+            const V3 n[3] = {axis, m3::normalized(r.n[a] + axis), m3::normalized(r.n[b] + axis)};
+            m.face(3, p, n, c);
+        }
+    }
+}
+
+template <size_t A, size_t B>
+void limb(Model& m, V3 root, V3 joint, V3 end, V3 bendHint, const LimbStation (&upper)[A], const LimbStation (&lower)[B],
+          int detail, RGBA c) {
+    limb(m, root, joint, end, bendHint, upper, static_cast<int>(A), lower, static_cast<int>(B), detail, c);
+}
+
 // A trouser leg from hip to knee to ankle, in the uniform's pattern.
-void trouserLeg(Model& body, RGBA pants, bool camo, const V3& hip, const V3& knee, const V3& foot) {
+void trouserLeg(Model& body, RGBA pants, bool camo, const V3& hip, const V3& knee, const V3& foot, V3 kneeHint, int detail) {
     cloth(body, pants, camo);
-    body.cylinder(hip, knee, 0.054, 0.043, 8, pants);
-    body.ellipsoid(knee, {0.043, 0.043, 0.043}, 8, 4, pants);
-    body.cylinder(knee, foot, 0.041, 0.031, 8, pants);
+    limb(body, hip, knee, foot, kneeHint, kThigh, kShin, detail, pants);
     plain(body);
+}
+
+// A sleeved arm from shoulder to elbow to wrist, in the uniform's pattern.
+void sleeve(Model& m, RGBA uniform, bool camo, const V3& shoulder, const V3& elbow, const V3& hand, V3 elbowHint, int detail) {
+    cloth(m, uniform, camo);
+    limb(m, shoulder, elbow, hand, elbowHint, kUpperArm, kForearm, detail, uniform);
+    plain(m);
 }
 
 // The first-person M4, every part of it, shrunk into the soldier's rifle frame (built once).
@@ -350,6 +462,16 @@ Model buildHead(const SoldierLook& lk, int detail) {
 
 } // namespace
 
+Model buildSoldierLimb(bool arm, V3 root, V3 joint, V3 end, V3 bendHint, int detail) {
+    Model m;
+    if (arm) {
+        limb(m, root, joint, end, bendHint, kUpperArm, kForearm, detail, RGBA(90, 100, 80));
+    } else {
+        limb(m, root, joint, end, bendHint, kThigh, kShin, detail, RGBA(90, 100, 80));
+    }
+    return m;
+}
+
 void setSoldierModelDir(const std::string& assetsDir) {
     const std::string next = assetsDir + "/models/soldier/head.mhhd";
     if (facePath == next) return;
@@ -460,7 +582,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
         V3 ankle{s * (0.07 + 0.012 * relaxed), 0.045 + lift, swing + crouch * 0.05 + 0.035 * relaxed};
         V3 knee, foot;
         knee = bend(hip, ankle, 0.222, 0.222, V3{0, 0, 1}, &foot);   // standing, the leg is nearly straight
-        trouserLeg(body, lk.pants, camo, hip, knee, foot);
+        trouserLeg(body, lk.pants, camo, hip, knee, foot, V3{0, 0, 1}, detail);
         // Knee pad on the front of the bend (thigh minus shin points out of the knee).
         const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
         const V3 out = m3::length(f) < 0.2 ? V3{0, 0, 1} : m3::normalized(f + V3{0, 0, 0.3});
@@ -514,11 +636,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
     auto arm = [&](V3 shoulder, V3 target, V3 pole, int side) {
         V3 hand;
         const V3 elbow = bend(shoulder, target, l1, l2, pole, &hand);
-        cloth(up, lk.uniform, camo);
-        up.cylinder(shoulder, elbow, 0.038, 0.032, 8, lk.uniform);
-        up.ellipsoid(elbow, {0.032, 0.032, 0.032}, 6, 4, lk.uniform);
-        up.cylinder(elbow, hand, 0.032, 0.026, 8, lk.uniform);
-        plain(up);
+        sleeve(up, lk.uniform, camo, shoulder, elbow, hand, pole, detail);
         up.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
         if (detail >= 2) {
             // Close up: four fingers and a thumb curled round whatever the hand holds.
@@ -533,7 +651,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
             // Shoulder flag patch on the upper arm: yours red, white and blue; the other side black and crimson.
             const RGBA bands[2][3] = {{RGBA(190, 40, 48), RGBA(240, 240, 236), RGBA(40, 70, 160)},
                                       {RGBA(22, 22, 24), RGBA(176, 30, 34), RGBA(22, 22, 24)}};
-            const V3 at = lerp(shoulder, elbow, 0.3) + V3{-0.036, 0, 0};
+            const V3 at = lerp(shoulder, elbow, 0.3) + V3{-0.039, 0, 0};   // on the sleeve's surface
             for (int k = 0; k < 3; k++) {
                 up.box({at.x - 0.004, at.y + 0.018 - k * 0.012, at.z - 0.022}, {at.x + 0.002, at.y + 0.03 - k * 0.012, at.z + 0.022},
                        bands[lk.hostile ? 1 : 0][k]);
@@ -675,7 +793,7 @@ Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, i
         const V3 hip = j[s < 0 ? rag::L_HIP : rag::R_HIP];
         const V3 knee = j[s < 0 ? rag::L_KNEE : rag::R_KNEE];
         const V3 foot = j[s < 0 ? rag::L_FOOT : rag::R_FOOT];
-        trouserLeg(body, lk.pants, camo, hip, knee, foot);
+        trouserLeg(body, lk.pants, camo, hip, knee, foot, fwd, detail);
         const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
         const V3 out = m3::length(f) < 0.2 ? fwd : m3::normalized(f);
         body.ellipsoid(knee + out * 0.034, {0.036, 0.042, 0.026}, 8, 4, gear);   // knee pad
@@ -708,11 +826,7 @@ Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, i
         const V3 sh = j[s < 0 ? rag::L_SHOULDER : rag::R_SHOULDER];
         const V3 el = j[s < 0 ? rag::L_ELBOW : rag::R_ELBOW];
         const V3 hand = j[s < 0 ? rag::L_HAND : rag::R_HAND];
-        cloth(body, lk.uniform, camo);
-        body.cylinder(sh, el, 0.038, 0.032, 8, lk.uniform);
-        body.ellipsoid(el, {0.032, 0.032, 0.032}, 6, 4, lk.uniform);
-        body.cylinder(el, hand, 0.032, 0.026, 8, lk.uniform);
-        plain(body);
+        sleeve(body, lk.uniform, camo, sh, el, hand, fwd * -1.0, detail);
         body.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
     }
     body.appendXf(buildRagdollRifle(j, detail, weapon), Mat3{}, V3{});
