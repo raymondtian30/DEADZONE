@@ -50,6 +50,7 @@
 #include "core/Settings.h"
 #include "core/WheelSteps.h"
 #include "core/Mix.h"
+#include "core/Music.h"
 #include "core/Mirror.h"
 #include "core/HeldInput.h"
 #include "world/Materials.h"
@@ -12792,6 +12793,98 @@ TEST(volume_channels_scale_by_master_save_and_reach_the_audio) {
     t.game.setSettings(g);
     CHECK(t.audio.channelVolume(audiomix::CH_EFFECTS) == 0.0f);
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_VOICE) - 0.6) < 1e-6 && t.audio.channelVolume(audiomix::CH_UI) == 1.0f);
+}
+
+// Music (#174): the intensity rises at once and falls a level at a time after its hold; SPOTTED only after a quiet spell.
+TEST(music_intensity_rises_at_once_and_holds_before_falling) {
+    music::Intensity m;
+    CHECK(m.level == music::CALM);
+    CHECK(!m.update(1, 0, 99, 0.1) && m.level == music::SEARCHING);   // a soldier on alert: tension, no stinger
+    CHECK(m.update(1, 0, 1.0, 0.1) && m.level == music::FIGHTING);    // the player fires while they hunt: a fight
+    // The fight ends: combat holds for MUSIC_FIGHT_HOLD, then tension, which holds for MUSIC_SEARCH_HOLD.
+    double t = 0;
+    while (m.level == music::FIGHTING && t < 100) {
+        m.update(0, 0, 99, 0.1);
+        t += 0.1;
+    }
+    CHECK(std::fabs(t - bal::MUSIC_FIGHT_HOLD) < 0.15 && m.level == music::SEARCHING);
+    t = 0;
+    while (m.level == music::SEARCHING && t < 100) {
+        m.update(0, 0, 99, 0.1);
+        t += 0.1;
+    }
+    CHECK(std::fabs(t - bal::MUSIC_SEARCH_HOLD) < 0.15 && m.level == music::CALM);
+    // A blip of calm shorter than the hold does not drop the level (no flicker).
+    music::Intensity f;
+    f.update(0, 2, 99, 0.1);
+    for (int i = 0; i < 20; i++) {
+        f.update(0, i % 10 == 0 ? 0 : 1, 99, 0.2);   // engaging most of the time, a frame of calm now and then
+        f.update(0, 0, 99, 0.2);
+        f.update(0, 1, 99, 0.2);
+    }
+    CHECK(f.level == music::FIGHTING);
+    // A new fight soon after the last one plays no stinger; after MUSIC_STING_GAP without one it does.
+    music::Intensity g;
+    CHECK(g.update(0, 1, 99, 0.1));
+    for (double s = 0; s < bal::MUSIC_FIGHT_HOLD + 1; s += 0.1) g.update(1, 0, 99, 0.1);
+    CHECK(g.level == music::SEARCHING && !g.update(0, 1, 99, 0.1));
+    for (double s = 0; s < bal::MUSIC_FIGHT_HOLD + bal::MUSIC_SEARCH_HOLD + bal::MUSIC_STING_GAP; s += 0.1) g.update(0, 0, 99, 0.1);
+    CHECK(g.level == music::CALM && g.update(0, 1, 99, 0.1));
+    // Shots alone, with nobody hunting, are not a fight (a silenced kill on an unaware guard).
+    music::Intensity q;
+    CHECK(!q.update(0, 0, 0.0, 0.1) && q.level == music::CALM);
+    q.update(0, 1, 99, 0.1);
+    q.calm();
+    CHECK(q.level == music::CALM && q.update(0, 1, 99, 0.1));   // calm() (a section cleared) makes the next fight fresh
+}
+
+TEST(music_layer_gains_follow_the_screen) {
+    const auto menu = music::layerGains(music::MODE_MENU, music::FIGHTING, false);
+    CHECK(menu[music::MENU] > 0 && menu[music::COMBAT] == 0 && menu[music::EXPLORE] == 0);
+    const auto play = music::layerGains(music::MODE_PLAY, music::SEARCHING, false);
+    CHECK(play[music::MENU] == 0 && play[music::TENSION] > 0 && play[music::EXPLORE] == 0 && play[music::COMBAT] == 0);
+    const auto paused = music::layerGains(music::MODE_PAUSED, music::SEARCHING, false);
+    CHECK(paused[music::TENSION] > 0 && paused[music::TENSION] < play[music::TENSION]);
+    const auto calm = music::layerGains(music::MODE_PLAY, music::CALM, false);
+    const auto fight = music::layerGains(music::MODE_PLAY, music::FIGHTING, false);
+    CHECK(calm[music::EXPLORE] > 0 && fight[music::COMBAT] > play[music::TENSION] && play[music::TENSION] > calm[music::EXPLORE]);
+    for (const auto& g : {music::layerGains(music::MODE_SILENT, music::FIGHTING, false), music::layerGains(music::MODE_PLAY, music::FIGHTING, true)}) {
+        for (float x : g) CHECK(x == 0);   // silent screens and a dead player
+    }
+}
+
+TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
+    GameTest t(0, 1, true, true);
+    CHECK(t.game.musicLevel() == music::CALM);
+    if (t.enemies().empty()) {
+        CHECK(!"the map has soldiers");
+        return;
+    }
+    t.game.applyMusic(music::MODE_MENU);
+    CHECK(t.audio.musicTarget(music::MENU) > 0 && t.audio.musicTarget(music::EXPLORE) == 0);
+    t.game.applyMusic(music::MODE_PLAY);
+    CHECK(t.audio.musicTarget(music::MENU) == 0 && t.audio.musicTarget(music::EXPLORE) > 0);
+    t.enemy(0).aw.state = AwareState::Combat;   // a soldier fights the player
+    t.game.advance(1.0 / 60);
+    t.game.applyMusic(music::MODE_PLAY);
+    CHECK(t.game.musicLevel() == music::FIGHTING && t.audio.stingerRequests(music::STING_SPOTTED) == 1);
+    CHECK(t.audio.musicTarget(music::COMBAT) > 0 && t.audio.musicTarget(music::EXPLORE) == 0);
+    t.setHealth(0);   // killed: one DEATH stinger, then the score is silent
+    t.game.advance(1.0 / 60);
+    t.game.advance(1.0 / 60);
+    t.game.applyMusic(music::MODE_PLAY);
+    CHECK(t.audio.stingerRequests(music::STING_DEATH) == 1 && t.audio.musicTarget(music::COMBAT) == 0);
+    // The MUSIC slider: its own channel, saved, previewed, and passed to the audio.
+    settings::Settings a;
+    a.musicVolume = 0.35;
+    CHECK(a.channelVolume(audiomix::CH_MUSIC) == 0.35 && settings::volumePreviewChannel(settings::Settings(), a) == audiomix::CH_MUSIC);
+    const std::string path = "build/test_settings_music.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && std::fabs(b.musicVolume - 0.35) < 1e-9);
+    std::remove(path.c_str());
+    t.game.setSettings(a);
+    CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
 }
 
 TEST(settings_clamp_roundtrip_and_defaults) {

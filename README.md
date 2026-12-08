@@ -465,6 +465,7 @@ Open **Settings** from the start menu or the pause menu. The settings come on tw
 | Rain and thunder | The weather alone, on top of ambience |
 | Voices | Enemy callouts, radio, pain and death cries |
 | Menu sounds | Menu clicks, purchase chimes and the stage jingle |
+| Music | The menu theme, the mission score and its stingers (see Music under Audio) |
 | Flashbang color | What the screen turns into when you are flashed: white, gray, amber, blue or black |
 | Flashbang strength | 10% to 100% opacity of that screen, for sensitive eyes |
 | Lightning flashes | Full, soft (dimmed) or off. Enemies still see by lightning either way |
@@ -667,6 +668,8 @@ Every sound file now comes from api.openverse.org (freesound recordings, CC0 and
 
 The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Each gunfire and footstep clip ships once, in `assets/sounds/real/`; there is no second fallback copy. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
+**Music.** The start menu and the debrief play a slow D minor theme. In a mission an adaptive score follows the fight, cross-fading over about three seconds: a quiet low drone with air while nobody is looking for you, a heartbeat pulse and a rubbing dissonance once a soldier is on alert, and drums with a driving bass while soldiers fight you (or you fire while they hunt you). It rises at once and falls one step at a time, after 9 s without a fight and then 12 s without a search, so it does not flicker. Short stingers play on top: a hit when a fight starts after at least 30 s of quiet, a resolving chord when a section is cleared (the score drops back to quiet at once), and a sinking chord when you die, after which the score stays silent. Under the pause menu and the backpack it plays at half level. All of it is synthesised by the game (no music files), on the MUSIC volume channel (Settings > AUDIO > MUSIC).
+
 ## How it renders
 
 **Paused screens.** On the pause menu, the backpack, the debrief and settings opened from the pause menu, the game is not running, so its picture is drawn once and kept behind the menu instead of being rendered again every frame (it is redrawn when a setting that changes it, such as the lens or the HUD, is changed there, or when something is dropped from the backpack).
@@ -720,7 +723,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.93.2
+version 12.95.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

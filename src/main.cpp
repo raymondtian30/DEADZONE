@@ -431,6 +431,15 @@ int main(int argc, char** argv) {
                     game.uiSound(Game::UiSound::Click);
                 }
             }
+            {
+                // Music (#174): the menu theme on the start menu and the debrief, the mission score in play (held down
+                // under the pause menu, the backpack and settings opened from pause). Screenshot runs stay silent.
+                const bool overMission = screen == Screen::Paused || screen == Screen::Inventory
+                        || (screen == Screen::Settings && settingsFrom == Screen::Paused);
+                game.applyMusic(scripted ? music::MODE_SILENT
+                                : screen == Screen::Playing ? music::MODE_PLAY
+                                : overMission ? music::MODE_PAUSED : music::MODE_MENU);
+            }
             audio.update();
 
             BeginDrawing();

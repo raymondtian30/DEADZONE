@@ -2708,7 +2708,7 @@ constexpr int kSettingsPages = 2;
 const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO"};
 constexpr int kSectionPage[3] = {0, 1, 0};
 
-enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2726,6 +2726,7 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
     {"VOICES", RowKind::Slider, 0, 1},
     {"MENU SOUNDS", RowKind::Slider, 0, 1},
+    {"MUSIC", RowKind::Slider, 0, 1},
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
     {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
@@ -2817,6 +2818,7 @@ auto& sliderRef(S& s, int row) {
         case R_AMBIENCE: return s.ambienceVolume;
         case R_VOICE: return s.voiceVolume;
         case R_UI: return s.uiVolume;
+        case R_MUSIC: return s.musicVolume;
         case R_FLINCH: return s.hitFlinch;
         case R_SHAKE: return s.cameraShake;
         case R_BOB: return s.viewBob;

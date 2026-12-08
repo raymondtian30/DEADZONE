@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <chrono>
 #include <cstdio>
+#include <future>
 #include <vector>
 
 #include "core/AmbientBeds.h"
+#include "core/Music.h"
 #include "core/Random.h"
 #ifdef DEADZONE_MINIAUDIO
 #include "MiniDevice.h"
@@ -63,11 +66,44 @@ struct Audio::Impl {
         bool playing = false;
         float vol = 0, target = 0;
         double len = 0, next = 0;
+        double overlap = 0.25;   // seconds two plays overlap (the buffer's faded ends)
         int flip = 0;
     };
     static constexpr double kBedOverlap = 0.25;   // seconds two plays of a bed overlap (its faded ends)
     Bed beds[ambient::BED_COUNT];
     double bedClock = -1;
+    // Music layers (setMusic, #174): beds of their own, cross-faded slower and scaled by the MUSIC channel.
+    static constexpr double kMusicOverlap = 0.5;
+    Bed music[music::LAYER_COUNT];
+    float musicWanted[music::LAYER_COUNT] = {};
+    // A layer's buffer takes a moment to synthesise: every layer is made on worker threads as soon as music is first
+    // asked for, so a fight's layer is ready before the fight (no hitch on the frame it starts).
+    std::future<std::vector<int16_t>> musicJob[music::LAYER_COUNT];
+    std::future<std::vector<int16_t>> stingJob[music::STING_COUNT];   // (the stingers too)
+    std::vector<int16_t> stingData[music::STING_COUNT];
+    int stingRequests[music::STING_COUNT] = {};
+
+    // Ramps a bed toward its target by `k`, keeps it looping while heard, stops it once faded out.
+    void stepBed(Bed& b, float k, double now) {
+        b.vol += (b.target - b.vol) * k;
+        if (b.target <= 0.0f && b.vol < 0.003f) {
+            b.vol = 0;
+            if (b.playing) {
+                StopSound(b.s[0]);
+                StopSound(b.s[1]);
+                b.playing = false;
+            }
+            return;
+        }
+        SetSoundVolume(b.s[0], b.vol);
+        SetSoundVolume(b.s[1], b.vol);
+        if (!b.playing || now >= b.next) {
+            PlaySound(b.s[b.flip]);
+            b.flip ^= 1;
+            b.next = now + b.len - b.overlap;
+            b.playing = true;
+        }
+    }
 
     bool ready = false;
     int toneRequests = 0;
@@ -84,7 +120,7 @@ struct Audio::Impl {
     bool hasReload = false;
     std::vector<Sound> tones;
     Rng rng;
-    float channelVol[audiomix::CH_COUNT] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float channelVol[audiomix::CH_COUNT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     std::vector<unsigned char> sampleChannel;   // by SampleId; missing entries are EFFECTS
 
     float gainOf(SampleId id) const {
@@ -151,6 +187,15 @@ void Audio::shutdown() {
         UnloadSound(impl_->rain[0]);
         impl_->rainBuilt = false;
     }
+    for (Impl::Bed& b : impl_->music) {
+        if (b.built) {
+            StopSound(b.s[0]);
+            StopSound(b.s[1]);
+            UnloadSoundAlias(b.s[1]);
+            UnloadSound(b.s[0]);
+            b.built = b.playing = false;
+        }
+    }
     for (Impl::Bed& b : impl_->beds) {
         if (b.built) {
             StopSound(b.s[0]);
@@ -207,26 +252,21 @@ void Audio::update() {
     impl_->bedClock = now;
     const float k = static_cast<float>(std::min(1.0, dt * 3.0 / bal::AMB_RAMP_S));
     for (Impl::Bed& b : impl_->beds) {
-        if (!b.built) {
-            continue;
+        if (b.built) {
+            impl_->stepBed(b, k, now);
         }
-        b.vol += (b.target - b.vol) * k;
-        if (b.target <= 0.0f && b.vol < 0.003f) {
-            b.vol = 0;
-            if (b.playing) {
-                StopSound(b.s[0]);
-                StopSound(b.s[1]);
-                b.playing = false;
-            }
-            continue;
+    }
+    // Music: the layers cross-fade over MUSIC_FADE_S; the MUSIC slider applies at once.
+    const float km = static_cast<float>(std::min(1.0, dt * 3.0 / bal::MUSIC_FADE_S));
+    for (int l = 0; l < music::LAYER_COUNT; l++) {
+        Impl::Bed& b = impl_->music[l];
+        std::future<std::vector<int16_t>>& job = impl_->musicJob[l];
+        if (!b.built && job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            buildMusic(l, job.get());
         }
-        SetSoundVolume(b.s[0], b.vol);
-        SetSoundVolume(b.s[1], b.vol);
-        if (!b.playing || now >= b.next) {
-            PlaySound(b.s[b.flip]);
-            b.flip ^= 1;
-            b.next = now + b.len - Impl::kBedOverlap;
-            b.playing = true;
+        if (b.built) {
+            b.target = impl_->musicWanted[l] * impl_->channelVol[audiomix::CH_MUSIC];
+            impl_->stepBed(b, km, now);
         }
     }
 }
@@ -737,4 +777,274 @@ void Audio::setBed(int slot, float volume) {
     b.built = IsSoundValid(b.s[0]);
     b.vol = 0;   // (it fades in)
     b.playing = false;
+}
+
+// ---- music (#174) ----
+
+namespace {
+
+constexpr double kTwoPi = 6.283185307179586;
+constexpr int kMusicRate = 22050;
+constexpr double kMusicPeriod = 12.0;   // every layer repeats exactly every 12 s (4 bars at 80 bpm, 6 at 120)
+
+double midiHz(int note) { return 440.0 * std::pow(2.0, (note - 69) / 12.0); }
+// A frequency nudged to a whole number of cycles in the period, so the loop's end runs on into its start.
+double onPeriod(double hz) { return std::max(1.0, std::round(hz * kMusicPeriod)) / kMusicPeriod; }
+// A soft sustained tone (fundamental, octave and twelfth): strings or an organ pad.
+double pad(double phase) { return std::sin(phase) + 0.35 * std::sin(2 * phase) + 0.15 * std::sin(3 * phase); }
+// Time since an event at `onset` in a pattern that repeats every kMusicPeriod (0 .. period).
+double since(double t, double onset) {
+    const double u = std::fmod(t - onset, kMusicPeriod);
+    return u < 0 ? u + kMusicPeriod : u;
+}
+// A struck bell: quick attack, ringing decay, a slightly inharmonic overtone.
+double bell(double hz, double u, double decay) {
+    if (u > 6.0 / decay) return 0;
+    const double env = std::min(1.0, u / 0.006) * std::exp(-u * decay);
+    return env * (std::sin(kTwoPi * hz * u) + 0.25 * std::sin(kTwoPi * hz * 2.76 * u));
+}
+// A raised-cosine window: 1 inside [a, b] of the period, easing over `edge` seconds on each side.
+double window(double t, double a, double b, double edge) {
+    const double u = since(t, a - edge), len = b - a + 2 * edge;
+    if (u >= len) return 0;
+    if (u < edge) return 0.5 - 0.5 * std::cos(3.14159265358979 * u / edge);
+    if (u > len - edge) return 0.5 - 0.5 * std::cos(3.14159265358979 * (len - u) / edge);
+    return 1;
+}
+// A low drum: a sine dropping from `hi` to `lo` Hz.
+double drum(double u, double lo, double hi, double decay) {
+    if (u > 6.0 / decay) return 0;
+    const double phase = kTwoPi * (lo * u + (hi - lo) * (1 - std::exp(-u * 30)) / 30);
+    return std::sin(phase) * std::exp(-u * decay);
+}
+
+// One music layer as a mono loop: kMusicPeriod seconds of a pattern that repeats exactly, plus `overlap` more, the
+// ends faded so two plays overlapping by `overlap` join seamlessly. D minor throughout.
+std::vector<int16_t> synthMusic(int layer, double overlap) {
+    const int period = static_cast<int>(kMusicPeriod * kMusicRate);
+    const int n = period + static_cast<int>(overlap * kMusicRate);
+    // A period of noise, smoothed and high-passed in a ring (twice round, so the filters have settled where it wraps).
+    std::vector<double> noise(static_cast<size_t>(period)), hiss(static_cast<size_t>(period));
+    {
+        Rng rng(7400 + static_cast<uint64_t>(layer));
+        for (double& x : noise) x = rng.nextDouble() * 2 - 1;
+        double lp = 0, lp2 = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < period; i++) {
+                lp += (noise[static_cast<size_t>(i)] - lp) * 0.04;
+                lp2 += (noise[static_cast<size_t>(i)] - lp2) * 0.5;
+                if (pass == 1) hiss[static_cast<size_t>(i)] = noise[static_cast<size_t>(i)] - lp2;   // the top end
+                if (pass == 1) noise[static_cast<size_t>(i)] = lp * 4;                               // a soft rush
+            }
+        }
+    }
+    std::vector<double> v(static_cast<size_t>(n), 0.0);
+    for (int i = 0; i < n; i++) {
+        const double t = static_cast<double>(i) / kMusicRate;
+        const double air = noise[static_cast<size_t>(i % period)], top = hiss[static_cast<size_t>(i % period)];
+        double x = 0;
+        switch (layer) {
+            case music::MENU: {
+                // Dm - Bb - F - C, three seconds a chord: a slow pad, a low root and a bell picking out the chord.
+                static const int kChord[4][3] = {{50, 53, 57}, {46, 50, 53}, {53, 57, 60}, {48, 52, 55}};
+                static const int kRoot[4] = {38, 34, 41, 36};
+                for (int c = 0; c < 4; c++) {
+                    const double w = window(t, 3.0 * c + 0.4, 3.0 * c + 2.6, 0.4);
+                    if (w <= 0) continue;
+                    for (int k = 0; k < 3; k++) {
+                        const double f = onPeriod(midiHz(kChord[c][k]));
+                        x += w * 0.16 * (pad(kTwoPi * f * t) + 0.6 * std::sin(kTwoPi * onPeriod(f * 1.004) * t));
+                    }
+                    x += w * 0.3 * std::sin(kTwoPi * onPeriod(midiHz(kRoot[c])) * t);
+                }
+                for (int b = 0; b < 8; b++) {   // a bell every 1.5 s, an octave up
+                    const int c = b / 2;
+                    x += 0.14 * bell(midiHz(kChord[c][(b * 2 + c) % 3] + 12), since(t, 1.5 * b), 1.3);
+                }
+                x += air * 0.05;
+                break;
+            }
+            case music::EXPLORE: {
+                // A low open fifth that swells and eases, air, and two far-off glassy notes.
+                const double swell = 0.6 + 0.4 * std::sin(kTwoPi * t / kMusicPeriod);
+                x += swell * 0.3 * (pad(kTwoPi * onPeriod(midiHz(38)) * t) + 0.7 * pad(kTwoPi * onPeriod(midiHz(45)) * t));
+                x += air * 0.18 * (1.2 - swell);
+                x += 0.12 * bell(midiHz(74), since(t, 2.0), 0.7) + 0.1 * bell(midiHz(81), since(t, 8.0), 0.7);
+                break;
+            }
+            case music::TENSION: {
+                // 80 bpm: the fifth with a rubbing minor second over it, a heartbeat every two beats, a tremolo string.
+                x += 0.24 * (pad(kTwoPi * onPeriod(midiHz(38)) * t) + 0.6 * pad(kTwoPi * onPeriod(midiHz(45)) * t));
+                x += 0.12 * (0.6 + 0.4 * std::sin(kTwoPi * 2 * t / kMusicPeriod)) * pad(kTwoPi * onPeriod(midiHz(51)) * t);
+                for (int b = 0; b < 8; b++) {   // lub-dub every 1.5 s
+                    x += 0.7 * drum(since(t, 1.5 * b), 48, 70, 16) + 0.45 * drum(since(t, 1.5 * b + 0.24), 46, 64, 18);
+                }
+                const double trem = 0.5 + 0.5 * std::sin(kTwoPi * (32 / kMusicPeriod) * t);   // eighth notes
+                x += 0.16 * trem * trem * pad(kTwoPi * onPeriod(midiHz(50)) * t);
+                x += air * 0.08;
+                break;
+            }
+            default: {
+                // 120 bpm: a driving sixteenth-note bass, kick and snare, hats, and strings changing chord each bar.
+                static const int kBass[16] = {38, 38, 50, 38, 38, 38, 49, 38, 38, 38, 50, 38, 41, 41, 43, 44};
+                const double step = 0.125;
+                const int s = static_cast<int>(std::fmod(t, kMusicPeriod) / step) % 96;
+                for (int back = 0; back < 2; back++) {   // the note sounding and the tail of the one before
+                    const int k = (s - back + 96) % 96;
+                    const double u = since(t, k * step);
+                    if (u > 0.3) continue;
+                    const double f = midiHz(kBass[k % 16]);
+                    double saw = 0;
+                    for (int h = 1; h <= 5; h++) saw += std::sin(kTwoPi * f * h * u) / h;
+                    x += 0.28 * saw * std::exp(-u * 14) * ((k % 4) == 0 ? 1.0 : 0.7);
+                }
+                for (int bar = 0; bar < 6; bar++) {
+                    const double b0 = 2.0 * bar;
+                    x += 0.9 * drum(since(t, b0), 45, 135, 9) + 0.7 * drum(since(t, b0 + 1.0), 45, 135, 9);   // kick 1 and 3
+                    x += 0.5 * drum(since(t, b0 + 1.75), 45, 120, 11);                                       // and a push
+                    for (double sn : {0.5, 1.5}) {                                                           // snare 2 and 4
+                        const double u = since(t, b0 + sn);
+                        if (u < 0.4) x += std::exp(-u * 18) * (0.45 * top + 0.25 * std::sin(kTwoPi * 190 * u));
+                    }
+                    static const int kStrings[6][3] = {{50, 53, 57}, {50, 53, 57}, {46, 50, 53}, {46, 50, 53}, {48, 52, 55}, {45, 49, 52}};
+                    const double w = window(t, b0 + 0.15, b0 + 1.85, 0.15);
+                    for (int k = 0; k < 3 && w > 0; k++) {
+                        x += w * 0.09 * pad(kTwoPi * onPeriod(midiHz(kStrings[bar][k] + 12)) * t);
+                    }
+                }
+                const double hat = since(t, 0.25 * std::floor(std::fmod(t, kMusicPeriod) / 0.25));   // eighth notes
+                x += 0.12 * top * std::exp(-hat * 55);
+                break;
+            }
+        }
+        v[static_cast<size_t>(i)] = x;
+    }
+    double peak = 1e-6;
+    for (double x : v) peak = std::max(peak, std::fabs(x));
+    const int f = static_cast<int>(overlap * kMusicRate);
+    std::vector<int16_t> out(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) {
+        const double env = i < f ? static_cast<double>(i) / f : i >= n - f ? static_cast<double>(n - i) / f : 1.0;
+        out[static_cast<size_t>(i)] = static_cast<int16_t>(std::max(-1.0, std::min(1.0, v[static_cast<size_t>(i)] / peak * 0.7 * env)) * 32767);
+    }
+    return out;
+}
+
+// A one-shot cue: SPOTTED a low hit and a clashing stab, CLEAR a D major chord that resolves, DEATH a minor chord
+// sinking away.
+std::vector<int16_t> synthStinger(int which) {
+    const double len = which == music::STING_SPOTTED ? 2.6 : which == music::STING_CLEAR ? 3.6 : 4.5;
+    const int n = static_cast<int>(len * kMusicRate);
+    std::vector<double> v(static_cast<size_t>(n), 0.0);
+    Rng rng(7500 + static_cast<uint64_t>(which));
+    double sink = 0;   // DEATH: the chord's phase, gliding two semitones down
+    for (int i = 0; i < n; i++) {
+        const double t = static_cast<double>(i) / kMusicRate;
+        double x = 0;
+        if (which == music::STING_SPOTTED) {
+            x += 1.1 * drum(t, 40, 110, 5);
+            const double env = std::min(1.0, t / 0.012) * std::exp(-t * 1.7);
+            for (int note : {50, 51, 56, 62}) x += 0.22 * env * pad(kTwoPi * midiHz(note) * t);
+            x += (rng.nextDouble() * 2 - 1) * 0.25 * std::exp(-t * 9);
+        } else if (which == music::STING_CLEAR) {
+            const double env = std::min(1.0, t / 0.45) * std::exp(-std::max(0.0, t - 0.6) * 1.1);
+            for (int note : {50, 54, 57, 62}) x += 0.2 * env * pad(kTwoPi * midiHz(note) * t);
+            x += 0.18 * bell(midiHz(69), t - 0.25 < 0 ? 99 : t - 0.25, 1.4) + 0.18 * bell(midiHz(74), t - 0.7 < 0 ? 99 : t - 0.7, 1.2);
+        } else {
+            const double glide = std::pow(2.0, -2.0 / 12.0 * std::min(1.0, t / len));
+            sink += kTwoPi * glide / kMusicRate;
+            const double env = std::min(1.0, t / 0.08) * std::exp(-t * 0.8);
+            for (int note : {38, 41, 45, 50}) x += 0.22 * env * pad(sink * midiHz(note));
+            x += 0.9 * drum(t, 36, 80, 3.5);
+        }
+        v[static_cast<size_t>(i)] = x;
+    }
+    double peak = 1e-6;
+    for (double x : v) peak = std::max(peak, std::fabs(x));
+    const int tail = static_cast<int>(0.3 * kMusicRate);
+    std::vector<int16_t> out(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) {
+        const double env = i > n - tail ? static_cast<double>(n - i) / tail : 1.0;
+        out[static_cast<size_t>(i)] = static_cast<int16_t>(std::max(-1.0, std::min(1.0, v[static_cast<size_t>(i)] / peak * 0.8 * env)) * 32767);
+    }
+    return out;
+}
+
+} // namespace
+
+float Audio::musicTarget(int layer) const {
+    return layer >= 0 && layer < music::LAYER_COUNT ? impl_->musicWanted[layer] : 0.0f;
+}
+
+void Audio::setMusic(int layer, float volume) {
+    if (layer < 0 || layer >= music::LAYER_COUNT) {
+        return;
+    }
+    impl_->musicWanted[layer] = std::max(0.0f, std::min(1.0f, volume));
+    if (!impl_->ready || impl_->musicWanted[layer] <= 0.0f) {
+        return;
+    }
+    for (int l = 0; l < music::LAYER_COUNT; l++) {   // the first call starts every layer (update() picks them up)
+        if (!impl_->music[l].built && !impl_->musicJob[l].valid()) {
+            impl_->musicJob[l] = std::async(std::launch::async, synthMusic, l, Impl::kMusicOverlap);
+        }
+    }
+    for (int w = 0; w < music::STING_COUNT; w++) {
+        if (impl_->stingData[w].empty() && !impl_->stingJob[w].valid()) {
+            impl_->stingJob[w] = std::async(std::launch::async, synthStinger, w);
+        }
+    }
+}
+
+void Audio::buildMusic(int layer, const std::vector<int16_t>& data) {
+    Impl::Bed& b = impl_->music[layer];
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(data.size());
+    w.sampleRate = kMusicRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = const_cast<int16_t*>(data.data());
+    b.s[0] = impl_->device.fromWave(w);   // copies the samples
+    b.s[1] = LoadSoundAlias(b.s[0]);
+    b.len = static_cast<double>(data.size()) / kMusicRate;
+    b.overlap = Impl::kMusicOverlap;
+    b.built = IsSoundValid(b.s[0]);
+    b.vol = 0;   // (it fades in)
+    b.playing = false;
+}
+
+int Audio::stingerRequests(int which) const {
+    return which >= 0 && which < music::STING_COUNT ? impl_->stingRequests[which] : 0;
+}
+
+void Audio::playStinger(int which, float volume) {
+    if (which < 0 || which >= music::STING_COUNT) {
+        return;
+    }
+    impl_->stingRequests[which]++;
+    volume *= impl_->channelVol[audiomix::CH_MUSIC];
+    if (!impl_->ready || volume <= 0.003f) {
+        return;
+    }
+    impl_->reapTones();
+    if (impl_->tones.size() >= kMaxToneVoices) {
+        return;
+    }
+    std::vector<int16_t>& data = impl_->stingData[which];
+    if (data.empty()) {
+        data = impl_->stingJob[which].valid() ? impl_->stingJob[which].get() : synthStinger(which);
+    }
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(data.size());
+    w.sampleRate = kMusicRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = data.data();
+    Sound s = impl_->device.fromWave(w);
+    if (!IsSoundValid(s)) {
+        return;
+    }
+    SetSoundVolume(s, std::min(1.0f, volume));
+    PlaySound(s);
+    impl_->tones.push_back(s);
 }

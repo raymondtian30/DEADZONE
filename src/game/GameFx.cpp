@@ -173,6 +173,9 @@ void Game::previewChannel(int ch) {
         case audiomix::CH_UI:
             uiSound(UiSound::Click);
             break;
+        case audiomix::CH_MUSIC:
+            audio.playStinger(music::STING_CLEAR, static_cast<float>(bal::MUSIC_STING_VOL));
+            break;
         default:
             break;
     }

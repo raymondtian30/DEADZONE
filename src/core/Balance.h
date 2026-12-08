@@ -921,6 +921,19 @@ inline constexpr double AMB_ROOM = 0.30;            // room tone indoors (ventil
 inline constexpr double AMB_INDOOR_OUTSIDE = 0.30;  // indoors, the outdoor beds are heard at this share (through walls)
 inline constexpr double AMB_RAMP_S = 1.0;           // seconds a bed takes to reach a new level
 
+// ---- music (#174; core/Music.h, the synthesised layers in audio/Audio.cpp) ----
+inline constexpr double MUSIC_FADE_S = 3.0;         // s for a music layer to cross-fade to a new level
+inline constexpr double MUSIC_FIGHT_HOLD = 9.0;     // s of calm before the combat layer drops to the tension layer
+inline constexpr double MUSIC_SEARCH_HOLD = 12.0;   // s of calm before the tension layer drops to the quiet one
+inline constexpr double MUSIC_SHOT_WINDOW = 4.0;    // s after the player fires that soldiers on alert count as a fight
+inline constexpr double MUSIC_STING_GAP = 30.0;     // s without a fight before a new one plays the SPOTTED stinger
+inline constexpr double MUSIC_MENU_VOL = 0.42;      // layer levels before the MUSIC slider
+inline constexpr double MUSIC_EXPLORE_VOL = 0.16;   // (quiet: footsteps and voices must still carry over it)
+inline constexpr double MUSIC_TENSION_VOL = 0.24;
+inline constexpr double MUSIC_COMBAT_VOL = 0.32;
+inline constexpr double MUSIC_PAUSE_DUCK = 0.5;     // the mission score under the pause menu and the backpack
+inline constexpr double MUSIC_STING_VOL = 0.5;
+
 // ---- tone mapping (core/ToneMap.h, the GPU world and sky shaders; #190) ----
 // Linear light is scaled by the exposure for the time of day, then kept as it is up to the knee and rolled off
 // smoothly toward white above it, so sunlit pale concrete keeps its texture instead of clipping flat.
