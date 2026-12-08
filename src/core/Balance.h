@@ -866,6 +866,15 @@ inline constexpr double UI_SCREEN_FADE = 0.22;       // s for a new screen (paus
 inline constexpr double UI_SCREEN_FADE_PEAK = 0.6;   // how dark it starts
 inline constexpr double UI_HOVER_VOL = 0.14;         // the tick when the pointer comes onto a button, tab or card
 inline constexpr double UI_CLICK_VOL = 0.45;         // a click on one
+// ---- controller (#107; core/Gamepad.h) ----
+inline constexpr double PAD_LOOK_DEAD = 0.15;        // right stick: share of the throw that does nothing (radial)
+inline constexpr double PAD_MOVE_DEAD = 0.22;        // left stick: the same, before it walks
+inline constexpr double PAD_LOOK_CURVE = 2.0;        // look rate = (stick past the dead zone) ^ this: fine aim near the centre
+inline constexpr double PAD_LOOK_SPEED = 540;        // full right stick at CONTROLLER LOOK SPEED 1x, in mouse counts a second (~200 deg/s)
+inline constexpr double PAD_TRIGGER_ON = 0.4;        // share of a trigger's pull that counts as pressed
+inline constexpr double PAD_MENU_STICK = 0.55;       // left stick throw that moves a menu focus
+inline constexpr double PAD_MENU_REPEAT_DELAY = 0.4; // s a held D-pad or stick waits before it repeats in a menu
+inline constexpr double PAD_MENU_REPEAT = 0.12;      // s between repeats after that
 
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
@@ -920,6 +929,19 @@ inline constexpr double AMB_URBAN_RURAL = 0.10;     // the same far off on the o
 inline constexpr double AMB_ROOM = 0.30;            // room tone indoors (ventilation, the hum of the lights)
 inline constexpr double AMB_INDOOR_OUTSIDE = 0.30;  // indoors, the outdoor beds are heard at this share (through walls)
 inline constexpr double AMB_RAMP_S = 1.0;           // seconds a bed takes to reach a new level
+
+// ---- music (#174; core/Music.h, the synthesised layers in audio/Audio.cpp) ----
+inline constexpr double MUSIC_FADE_S = 3.0;         // s for a music layer to cross-fade to a new level
+inline constexpr double MUSIC_FIGHT_HOLD = 9.0;     // s of calm before the combat layer drops to the tension layer
+inline constexpr double MUSIC_SEARCH_HOLD = 12.0;   // s of calm before the tension layer drops to the quiet one
+inline constexpr double MUSIC_SHOT_WINDOW = 4.0;    // s after the player fires that soldiers on alert count as a fight
+inline constexpr double MUSIC_STING_GAP = 30.0;     // s without a fight before a new one plays the SPOTTED stinger
+inline constexpr double MUSIC_MENU_VOL = 0.42;      // layer levels before the MUSIC slider
+inline constexpr double MUSIC_EXPLORE_VOL = 0.16;   // (quiet: footsteps and voices must still carry over it)
+inline constexpr double MUSIC_TENSION_VOL = 0.24;
+inline constexpr double MUSIC_COMBAT_VOL = 0.32;
+inline constexpr double MUSIC_PAUSE_DUCK = 0.5;     // the mission score under the pause menu and the backpack
+inline constexpr double MUSIC_STING_VOL = 0.5;
 
 // ---- tone mapping (core/ToneMap.h, the GPU world and sky shaders; #190) ----
 // Linear light is scaled by the exposure for the time of day, then kept as it is up to the knee and rolled off

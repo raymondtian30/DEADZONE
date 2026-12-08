@@ -2638,7 +2638,13 @@ void finish(m3::Model& m) {
 bool hasModelFiles(int weapon) {
     const loadout::GunStyle st = loadout::def(weapon).style;
     const bool hand = st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol;
-    return hand ? handGun(weapon) != nullptr : customGun(weapon) != nullptr;
+    // Whether the files exist, whatever the last build() asked for (a soldier's gun is built without them, and that
+    // setting stays on this thread until the next build).
+    const bool was = tFileModels;
+    tFileModels = true;
+    const bool has = hand ? handGun(weapon) != nullptr : customGun(weapon) != nullptr;
+    tFileModels = was;
+    return has;
 }
 
 void preload() {

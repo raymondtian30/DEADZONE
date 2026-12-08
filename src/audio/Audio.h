@@ -1,7 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/Mix.h"
 
@@ -87,10 +89,22 @@ public:
     void setBed(int slot, float volume);
     // Tests: the level a bed was last asked for (0 for an unknown slot), kept even with no device.
     float bedTarget(int slot) const;
+    // ---- music (#174) ----
+    // Music layer `layer` (music::Layer: menu theme, explore, tension, combat) toward volume 0..1, scaled here by the
+    // MUSIC channel. Synthesised seamless loops built on first use; a layer cross-fades over bal::MUSIC_FADE_S, starts
+    // when it rises from silence and stops once faded out.
+    void setMusic(int layer, float volume);
+    // Tests: the level a layer was last asked for (before the MUSIC channel; 0 for an unknown layer), kept with no device.
+    float musicTarget(int layer) const;
+    // A one-shot music cue (music::Stinger) at volume 0..1 on the MUSIC channel.
+    void playStinger(int which, float volume);
+    // Tests: how many times each stinger was asked for (counted even with no device).
+    int stingerRequests(int which) const;
     int loadedSamples() const;
     int missingSamples() const;
 
 private:
+    void buildMusic(int layer, const std::vector<int16_t>& data);   // a synthesised layer into its looping voices
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

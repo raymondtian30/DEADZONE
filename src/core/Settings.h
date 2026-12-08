@@ -76,6 +76,7 @@ struct Settings {
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
     double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
+    double padSens = 1.0;       // controller right-stick look speed (core/Gamepad.h, #107), kSensMin..kSensMax
     bool invertY = false;
     int crouchMode = MODE_HOLD;  // HoldMode (#74)
     int sprintMode = MODE_HOLD;
@@ -88,6 +89,7 @@ struct Settings {
     double ambienceVolume = 1.0; // rain, thunder, wind and the other beds
     double voiceVolume = 1.0;    // enemy callouts, radio, pain and death cries
     double uiVolume = 1.0;       // menu clicks, purchase chimes, the stage jingle
+    double musicVolume = 1.0;    // the menu theme, the mission score and its stingers (#174)
     int flashColor = FLASH_WHITE;
     double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
     double cameraShake = 1.0;   // 0..1: how far blasts, falls and vehicles shake the picture (cosmetic; #105)
