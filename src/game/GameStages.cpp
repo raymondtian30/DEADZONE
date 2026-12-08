@@ -286,6 +286,8 @@ void Game::completeStage(int stage, bool overridden) {
         bannerRadio += " NEXT: " + stageLine(stage + 1) + ".";   // the next section's job, on the radio
     }
     bannerT = 5.0;
+    music_.calm();   // the fight is over: the score settles at once, under a resolving cue (#174)
+    audio.playStinger(music::STING_CLEAR, static_cast<float>(bal::MUSIC_STING_VOL));
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
     } else {

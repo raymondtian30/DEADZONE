@@ -12,8 +12,9 @@ namespace audiomix {
 
 // The volume channels of the settings menu (#98). Every one-shot sound plays on one, at master x that channel's level:
 // EFFECTS gunfire, footsteps, impacts, doors and the player's body; AMBIENCE rain, thunder, wind and the other beds;
-// VOICE enemy callouts, radio, pain and death cries; UI menu clicks, purchase chimes and the stage jingle.
-enum Channel { CH_EFFECTS = 0, CH_AMBIENCE, CH_VOICE, CH_UI, CH_COUNT };
+// VOICE enemy callouts, radio, pain and death cries; UI menu clicks, purchase chimes and the stage jingle; MUSIC the
+// menu theme, the adaptive mission score and its stingers (#174).
+enum Channel { CH_EFFECTS = 0, CH_AMBIENCE, CH_VOICE, CH_UI, CH_MUSIC, CH_COUNT };
 
 struct Mixer {
     static constexpr double kWindow = 0.1;      // s: voices started this close together count as one burst

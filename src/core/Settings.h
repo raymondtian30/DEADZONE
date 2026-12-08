@@ -89,6 +89,7 @@ struct Settings {
     double ambienceVolume = 1.0; // rain, thunder, wind and the other beds
     double voiceVolume = 1.0;    // enemy callouts, radio, pain and death cries
     double uiVolume = 1.0;       // menu clicks, purchase chimes, the stage jingle
+    double musicVolume = 1.0;    // the menu theme, the mission score and its stingers (#174)
     int flashColor = FLASH_WHITE;
     double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
     double cameraShake = 1.0;   // 0..1: how far blasts, falls and vehicles shake the picture (cosmetic; #105)

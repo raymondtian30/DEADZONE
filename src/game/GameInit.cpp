@@ -108,6 +108,8 @@ void Game::resetRound() {
     extractT_ = extractNoiseT_ = 0;
     boardT_ = 0;
     resetAlert();
+    music_.calm();   // a new round starts with the quiet layer
+    musicDeathPlayed_ = false;
     inspectT = -1;
     ammoCheckT = -1;
     compassUp = false;

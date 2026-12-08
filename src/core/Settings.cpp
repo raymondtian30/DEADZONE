@@ -155,7 +155,7 @@ void Settings::clamp() {
     verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
-    for (double* v : {&effectsVolume, &ambienceVolume, &voiceVolume, &uiVolume}) {
+    for (double* v : {&effectsVolume, &ambienceVolume, &voiceVolume, &uiVolume, &musicVolume}) {
         *v = std::isnan(*v) ? 1.0 : std::max(0.0, std::min(1.0, *v));
     }
     hitFlinch = std::max(0.0, std::min(1.0, hitFlinch));
@@ -185,6 +185,7 @@ double Settings::channelVolume(int ch) const {
         case audiomix::CH_AMBIENCE: return ambienceVolume;
         case audiomix::CH_VOICE: return voiceVolume;
         case audiomix::CH_UI: return uiVolume;
+        case audiomix::CH_MUSIC: return musicVolume;
         default: return 0.0;
     }
 }
@@ -243,6 +244,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "ambience_volume") ambienceVolume = v;
         else if (key == "voice_volume") voiceVolume = v;
         else if (key == "ui_volume") uiVolume = v;
+        else if (key == "music_volume") musicVolume = v;
         else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
         else if (key == "flash_strength") flashStrength = v;
         else if (key == "hit_flinch") hitFlinch = v;
@@ -320,6 +322,7 @@ bool Settings::save(const std::string& path) const {
             << "ambience_volume " << ambienceVolume << "\n"
             << "voice_volume " << voiceVolume << "\n"
             << "ui_volume " << uiVolume << "\n"
+            << "music_volume " << musicVolume << "\n"
             << "flash_color " << flashColor << "\n"
             << "flash_strength " << flashStrength << "\n"
             << "hit_flinch " << hitFlinch << "\n"

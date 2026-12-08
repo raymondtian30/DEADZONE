@@ -229,3 +229,39 @@ void Game::updateNoiseMeter(double dt) {
         meterLabel = !moving ? "STILL" : player.crouched ? "CROUCH WALK" : player.sprinting ? "SPRINTING" : "WALKING";
     }
 }
+
+// ---- the mission score (#174; core/Music.h) ----
+
+void Game::updateMusic(double dt) {
+    if (player.health <= 0) {
+        if (!musicDeathPlayed_) {
+            musicDeathPlayed_ = true;
+            audio.playStinger(music::STING_DEATH, static_cast<float>(bal::MUSIC_STING_VOL));
+        }
+        return;
+    }
+    musicDeathPlayed_ = false;
+    int searching = 0, engaging = 0;
+    if (!missionDone) {
+        for (const Enemy& e : enemies) {
+            if (e.dead || e.surrendered) {
+                continue;
+            }
+            if (e.aw.state == AwareState::Combat) {
+                engaging++;
+            } else if (e.aw.state == AwareState::Alert) {
+                searching++;
+            }
+        }
+    }
+    if (music_.update(searching, engaging, sinceShot, dt)) {
+        audio.playStinger(music::STING_SPOTTED, static_cast<float>(bal::MUSIC_STING_VOL));
+    }
+}
+
+void Game::applyMusic(music::Mode mode) {
+    const std::array<float, music::LAYER_COUNT> g = music::layerGains(mode, music_.level, player.health <= 0);
+    for (int l = 0; l < music::LAYER_COUNT; l++) {
+        audio.setMusic(l, g[static_cast<size_t>(l)]);
+    }
+}
