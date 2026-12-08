@@ -695,6 +695,7 @@ struct GameTest {
     bool gateSealed(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].sealed; }
     bool gateLocked(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].locked; }
     int stageLeft(int s) { return game.stageEnemiesLeft(s); }
+    std::vector<Game::LastMark> lastMarks(int s) { return game.lastEnemyMarks(s); }
     void killStage(int s) {
         for (Enemy& e : game.enemies) if (e.stage == s) e.dead = true;
         for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s) e.dead = true;

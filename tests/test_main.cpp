@@ -16518,6 +16518,37 @@ TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
     CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
 }
 
+TEST(the_last_enemy_marks_include_soldiers_aboard_the_heli_or_on_its_ropes) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.heliForShot();
+    CHECK(t.heli().phase == Game::Heli::Phase::Hover && t.heli().cargo > 0);
+    // All still aboard: one mark each, at the heli, and as many as LEFT counts.
+    auto marks = t.lastMarks(-1);
+    CHECK_MSG(static_cast<int>(marks.size()) == t.stageLeft(-1), "%zu marks, %d left", marks.size(), t.stageLeft(-1));
+    CHECK(static_cast<int>(marks.size()) == t.heli().cargo);
+    for (const auto& m : marks) {
+        CHECK(m.x == t.heli().x && m.y == t.heli().y && m.dz == 0);
+    }
+    // Once one is on a rope he is marked at its foot, and the count still agrees.
+    bool roping = false;
+    t.run(4.0, {}, [&]() {
+        t.player().health = 100;
+        if (roping || t.heli().ropers.empty()) {
+            return;
+        }
+        roping = true;
+        const Game::Heli::Roper& r = t.heli().ropers.front();
+        marks = t.lastMarks(-1);
+        CHECK_MSG(static_cast<int>(marks.size()) == t.stageLeft(-1), "%zu marks, %d left", marks.size(), t.stageLeft(-1));
+        CHECK(std::any_of(marks.begin(), marks.end(),
+                          [&](const auto& m) { return m.x == r.ground.x && m.y == r.ground.y; }));
+    });
+    CHECK(roping);
+}
+
 TEST(a_blast_on_another_floor_or_indoors_does_not_reach_the_heli) {
     GameTest t;
     t.setMap({});
