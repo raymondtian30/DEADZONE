@@ -866,6 +866,15 @@ inline constexpr double UI_SCREEN_FADE = 0.22;       // s for a new screen (paus
 inline constexpr double UI_SCREEN_FADE_PEAK = 0.6;   // how dark it starts
 inline constexpr double UI_HOVER_VOL = 0.14;         // the tick when the pointer comes onto a button, tab or card
 inline constexpr double UI_CLICK_VOL = 0.45;         // a click on one
+// ---- controller (#107; core/Gamepad.h) ----
+inline constexpr double PAD_LOOK_DEAD = 0.15;        // right stick: share of the throw that does nothing (radial)
+inline constexpr double PAD_MOVE_DEAD = 0.22;        // left stick: the same, before it walks
+inline constexpr double PAD_LOOK_CURVE = 2.0;        // look rate = (stick past the dead zone) ^ this: fine aim near the centre
+inline constexpr double PAD_LOOK_SPEED = 540;        // full right stick at CONTROLLER LOOK SPEED 1x, in mouse counts a second (~200 deg/s)
+inline constexpr double PAD_TRIGGER_ON = 0.4;        // share of a trigger's pull that counts as pressed
+inline constexpr double PAD_MENU_STICK = 0.55;       // left stick throw that moves a menu focus
+inline constexpr double PAD_MENU_REPEAT_DELAY = 0.4; // s a held D-pad or stick waits before it repeats in a menu
+inline constexpr double PAD_MENU_REPEAT = 0.12;      // s between repeats after that
 
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
