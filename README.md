@@ -712,6 +712,7 @@ src/
     ├── GameFx.cpp        #   positional audio, materials, floor / sky shading
     ├── GameScene.cpp     #   wall columns, low cover, depth clipping
     ├── GameWorld3D.cpp   #   the map turned into 3D meshes, lights and sun for the GPU renderer
+    ├── GameWallMesh.cpp  #   each wall and prop as 3D geometry, door and window openings
     ├── GameActorRender.cpp # placing soldiers in the 3D view, shadows, awareness markers
     ├── SoldierModel.cpp  #   the 3D soldier: jointed body, gear, helmets, rifle
     ├── GameGunRender.cpp #   viewmodels
@@ -726,7 +727,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.98.0
+version 12.100.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
