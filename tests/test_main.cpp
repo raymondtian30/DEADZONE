@@ -11634,8 +11634,8 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     t.enemy(0).x += 40;
     actors = t.syncSoldiersInto(armed);
     CHECK(actors.size() == 3 && std::abs(actors[0].x - t.enemy(0).x) < 1e-3);
-    // C04: a killed enemy stays, as a body along his ragdoll, with his dropped rifle; legacy draws bodies itself (CPU)
-    // and does not list them as drawn.
+    // C04: a killed enemy stays, as a body along his ragdoll, with his dropped rifle. #211: legacy skins this floor's
+    // bodies too (and lists them, so drawEnemies does not draw the procedural figure over them)...
     size_t listed = 0;
     CHECK(t.legacySoldiers(listed) == 2 && listed == 2);   // within 850 and alive
     const size_t before = armed.v.size();
@@ -11644,7 +11644,38 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     actors = t.syncSoldiersInto(armed);
     CHECK(actors.size() == 3);
     CHECK(armed.v.size() + 20 > before);   // his rifle is still there, now lying
+    CHECK(t.legacySoldiers(listed) == 2 && listed == 2);
+    // ...except while it fades out: legacy cannot blend a skinned body, so drawSoldier3D fades the CPU figure.
+    t.enemy(0).deathT = t.enemy(0).bodyLife - bal::BODY_FADE_TIME * 0.5;
     CHECK(t.legacySoldiers(listed) == 1 && listed == 1);
+    CHECK(t.syncSoldiersInto(armed).size() == 3);   // OGRE fades the skinned body itself
+}
+
+// #211: the Character tab caches its figure by soldierLookKey, so every part of the look must change the key (the
+// cache once keyed on the colours only: a new helmet, face gear or pack kept showing the old figure).
+TEST(soldier_look_key_changes_with_every_part_of_the_look) {
+    SoldierLook base;
+    base.uniform = RGBA(80, 90, 60);
+    const uint64_t k = soldierLookKey(base);
+    CHECK(soldierLookKey(base) == k);
+    auto differs = [&](auto change) {
+        SoldierLook l = base;
+        change(l);
+        return soldierLookKey(l) != k;
+    };
+    CHECK(differs([](SoldierLook& l) { l.uniform.g++; }));
+    CHECK(differs([](SoldierLook& l) { l.uniformDark.r++; }));
+    CHECK(differs([](SoldierLook& l) { l.pants.b++; }));
+    CHECK(differs([](SoldierLook& l) { l.vest.r++; }));
+    CHECK(differs([](SoldierLook& l) { l.helmet.g++; }));
+    CHECK(differs([](SoldierLook& l) { l.gear.b++; }));
+    CHECK(differs([](SoldierLook& l) { l.skin.r++; }));
+    CHECK(differs([](SoldierLook& l) { l.helmetStyle = 2; }));
+    CHECK(differs([](SoldierLook& l) { l.nvgType = 1; }));
+    CHECK(differs([](SoldierLook& l) { l.nvgDown = true; }));
+    CHECK(differs([](SoldierLook& l) { l.face = 3; }));
+    CHECK(differs([](SoldierLook& l) { l.pack = 1; }));
+    CHECK(differs([](SoldierLook& l) { l.hostile = true; }));
 }
 
 // C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its

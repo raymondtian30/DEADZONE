@@ -2854,11 +2854,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
             look.skin = pal::White;
         }
         if (enemy.dead) {
-            // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
-            if (bodies && skins && enemy.rag.active) {
+            // C04: the body lies where its physics skeleton lies, as the same skinned body he wore alive. #211: the
+            // legacy GPU renderer too, for this floor's bodies, so a soldier no longer turns into the procedural
+            // figure as he dies. Legacy has no blended skinned pass, so there a body fading out (its last
+            // BODY_FADE_TIME seconds) is left to drawSoldier3D, and so are the other floors' bodies (drawEnemies).
+            if ((bodies || own) && skins && enemy.rag.active) {
                 // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent.
                 const float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
-                if (alpha <= 0) return;
+                if (alpha <= 0 || (!bodies && alpha < 1)) return;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
                 const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : 0.0f;
@@ -2872,6 +2875,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 ragdollToModel(enemy.rag, enemy.x, enemy.y, tall, joints);
                 soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, static_cast<int>(enemy.type)),
                                    static_cast<float>(enemy.x), static_cast<float>(enemy.y), dz, 0, static_cast<float>(tall));
+                if (own) gpuSoldierActors.push_back(&enemy);
             }
             return;
         }
@@ -2900,7 +2904,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
             actors.push_back(soldiergpu::actor(pose,look,ex,ey,ez,ef,eh));
             // The rifle is a small dynamic attachment; the uniform and equipment use GPU skinning.
             soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),ex,ey,ez,ef,eh);
-        } else {
+        } else {   // fallback only: no skinned body loaded (body.mhsk missing or GPU skinning unavailable)
             soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1),
                                ex,ey,ez,ef,eh);
         }
