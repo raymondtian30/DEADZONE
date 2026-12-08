@@ -10837,6 +10837,41 @@ TEST(a_car_has_500_hp_then_burns_out_blows_up_and_stays) {
     CHECK(p.hp(4) < 0 && !p.isFree(1780, 1040, 20));
 }
 
+TEST(parked_car_rounds_pass_over_the_bonnet_and_stop_on_the_body_or_cabin) {
+    GameTest t;
+    placeProp(t, WallMat::Car, {1700, 1000, 176, 82});
+
+    Bullet bonnet(1710, 960, cfg::kPi / 2);
+    bonnet.y = 1120;
+    bonnet.height01 = 0.3;
+    const double initialPower = bonnet.power;
+    const BulletPath clear = t.sweepRound(bonnet, 0.3);
+    CHECK(!clear.stopped && clear.struck.empty() && clear.holes.empty());
+    CHECK(bonnet.y == 1120 && bonnet.power == initialPower);
+
+    Bullet body(1710, 960, cfg::kPi / 2);
+    body.y = 1120;
+    body.height01 = 0.1;
+    const BulletPath bodyHit = t.sweepRound(body, 0.1);
+    CHECK(bodyHit.stopped && bodyHit.stopWall == 4);
+    CHECK(std::fabs(body.y - 1000) < 1e-6);
+
+    Bullet cabin(1660, 1041, 0);
+    cabin.x = 1820;
+    cabin.height01 = 0.3;
+    const BulletPath cabinHit = t.sweepRound(cabin, 0.3);
+    CHECK(cabinHit.stopped && cabinHit.stopWall == 4);
+    CHECK(std::fabs(cabin.x - (1700 + 176 * 0.18)) < 1e-6);
+
+    Bullet dropping(1710, 960, cfg::kPi / 2);
+    dropping.y = 1120;
+    dropping.height01 = 0.1;
+    dropping.power = 20;
+    const BulletPath bonnetHit = t.sweepRound(dropping, 0.34);
+    CHECK(bonnetHit.stopped && bonnetHit.stopWall == 4);
+    CHECK(dropping.y > 1000 && dropping.y < 1082);
+}
+
 TEST(shooting_through_the_cabin_shoots_out_a_parked_cars_windows_for_good) {
     GameTest low;
     placeProp(low, WallMat::Car, {1700, 1000, 176, 82});

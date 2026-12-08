@@ -750,10 +750,21 @@ double Game::supportAt(double x, double y, double margin) const {
 // RAYCASTING
 // ============================================================
 
+// Intersect one axis of a box with the ray's current interval.
+static bool clipRayAxis(double origin, double dir, double lo, double hi, double& entry, double& exit) {
+    if (std::fabs(dir) < 1e-12) {
+        return origin >= lo && origin <= hi;
+    }
+    const double a = (lo - origin) / dir, b = (hi - origin) / dir;
+    entry = std::max(entry, std::min(a, b));
+    exit = std::min(exit, std::max(a, b));
+    return entry < exit;
+}
+
 // Open (kicked / slid-away) doors don't block sight or shots at all; only
 // closed footprints do. Thread-safe: reads only immutable per-frame data.
 RayHit Game::raycast(double x, double y, double angle, double maxDist, double minHeight, LowHits* low,
-                   int skipWall) const {
+                   int skipWall, const BulletRay* bulletRay) const {
     const double ca = std::cos(angle);
     const double sa = std::sin(angle);
 
@@ -773,13 +784,15 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
     // Exact ray / box entry against the walls of each crossed grid cell.
     double best = std::min(maxDist, doorT);
     int bestWall = -1;
+    double bestCarExit = -1;
     traverseGrid(x, y, ca, sa, best, gridW, gridH, [&](int k, double, double tExit) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
             if (i == skipWall || (wallTint[i] & kTintVoid)) {
                 continue;   // the open air round an upper floor: seen and shot through
             }
-            double t = rayBoxEntry(x, y, ca, sa, walls[i]);
+            const bool bulletCar = bulletRay && wallMat[i] == WallMat::Car;
+            double t = bulletCar ? 0.0 : rayBoxEntry(x, y, ca, sa, walls[i]);
             // Stair pieces are drawn, never hit: however low the bar is set, a tread is scenery.
             if (t >= 0 && (wallHeight[i] < minHeight || (wallTint[i] & kTintStep))) {
                 if (low != nullptr && t < best) {
@@ -793,16 +806,40 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
                 }
                 continue;
             }
+            double carExit = -1;
+            if (bulletCar) {
+                GrenadePart parts[3];
+                const int count = grenadeParts(i, parts);
+                t = std::numeric_limits<double>::infinity();
+                for (int p = 0; p < count; p++) {
+                    const GrenadePart& part = parts[p];
+                    double entry = 0, exit = std::numeric_limits<double>::infinity();
+                    if (!clipRayAxis(x, ca, part.x0, part.x1, entry, exit)
+                        || !clipRayAxis(y, sa, part.y0, part.y1, entry, exit)
+                        || !clipRayAxis(bulletRay->height, bulletRay->slope, part.z0, part.z1, entry, exit)) {
+                        continue;
+                    }
+                    // Merge the intervals when the round crosses the waist inside the cabin.
+                    if (entry <= carExit && exit >= t) {
+                        t = std::min(t, entry);
+                        carExit = std::max(carExit, exit);
+                    } else if (entry < t) {
+                        t = entry;
+                        carExit = exit;
+                    }
+                }
+            }
             if (t >= 0 && (t < best || (t == best && bestWall >= 0 && i < bestWall))) {
                 best = t;
                 bestWall = i;
+                bestCarExit = carExit;
             }
         }
         return bestWall >= 0 && best <= tExit;
     });
 
     if (bestWall >= 0 && (doorIdx < 0 || best <= doorT)) {
-        return RayHit{best, bestWall, -1, x + ca * best, y + sa * best};
+        return RayHit{best, bestWall, -1, x + ca * best, y + sa * best, bestCarExit};
     }
     if (doorIdx >= 0) {
         return RayHit{doorT, -1, doorIdx, x + ca * doorT, y + sa * doorT};
@@ -1230,10 +1267,10 @@ bool Game::grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const {
 }
 
 // Strictly inside a wall or prop (more than a unit from every face), so not on any face a decal could sit on.
-bool Game::insideSolid(double px, double py) const {
+bool Game::insideSolid(double px, double py, int skipWall) const {
     for (size_t i = 0; i < walls.size(); i++) {
         const IRect& r = walls[i];
-        if (wallHeight[i] > 0 && !(wallTint[i] & (kTintStep | kTintVoid)) && px > r.x + 1 && px < r.x + r.width - 1
+        if (static_cast<int>(i) != skipWall && wallHeight[i] > 0 && !(wallTint[i] & (kTintStep | kTintVoid)) && px > r.x + 1 && px < r.x + r.width - 1
             && py > r.y + 1 && py < r.y + r.height - 1) {
             return true;
         }
@@ -1258,18 +1295,19 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
     };
     for (int pass = 0; pass < 8 && remaining > 0; pass++) {
         const double done = total - remaining;
-        const RayHit h = raycast(x, y, bullet.angle, remaining, std::min(heightAt(done), h1));
+        const BulletRay ray{heightAt(done), (h1 - hStart) / total};
+        const RayHit h = raycast(x, y, bullet.angle, remaining, std::min(ray.height, h1), nullptr, -1, &ray);
         if (h.idx < 0 && h.door < 0) {
             path.legs.push_back({x, y, x + ca * remaining, y + sa * remaining});
             return;
         }
         path.legs.push_back({x, y, h.hx, h.hy});
         const IRect& box = h.idx >= 0 ? walls[static_cast<size_t>(h.idx)] : doorBoxes[static_cast<size_t>(h.door)].r;
-        const double exitT = rayBoxExit(x, y, ca, sa, box);
+        const double exitT = h.carExit >= 0 ? h.carExit : rayBoxExit(x, y, ca, sa, box);
         const double thickness = std::max(0.0, exitT - h.dist);
         const double hAt = heightAt(done + h.dist);   // the round's height where it meets this wall
         // A low prop the round, climbing along the step, is already over when it gets there.
-        if (h.idx >= 0 && wallHeight[static_cast<size_t>(h.idx)] < hAt) {
+        if (h.carExit < 0 && h.idx >= 0 && wallHeight[static_cast<size_t>(h.idx)] < hAt) {
             const double advance = exitT + 0.5;
             x += ca * advance;
             y += sa * advance;
@@ -1325,10 +1363,11 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
         // (or the odd hit reported inside the piece itself) are hidden, so a thick wall built of pieces gets one
         // entry and one exit, not a decal for every piece.
         const double ox = x + ca * exitT, oy = y + sa * exitT;
-        if (!insideSolid(h.hx, h.hy)) {
+        const int skipWall = h.carExit >= 0 ? h.idx : -1;
+        if (!insideSolid(h.hx, h.hy, skipWall)) {
             path.holes.push_back({h.hx, h.hy, hAt, h.idx});
         }
-        if (!insideSolid(ox, oy)) {
+        if (!insideSolid(ox, oy, skipWall)) {
             path.holes.push_back({ox, oy, heightAt(done + exitT), h.idx});
         }
         const double advance = exitT + 0.5;

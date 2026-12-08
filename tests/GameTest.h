@@ -836,6 +836,11 @@ struct GameTest {
         game.cars = cars;
     }
     bool carGlassOut(size_t i) const { return game.cars[i].glassOut; }
+    BulletPath sweepRound(Bullet& bullet, double startHeight) const {
+        BulletPath path;
+        game.sweepBullet(bullet, path, startHeight);
+        return path;
+    }
     bool roundThroughCar(size_t i, double height01) {
         const Car& c = game.cars[i];
         Bullet b(c.x, c.y, 0.0);
