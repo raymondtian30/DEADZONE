@@ -518,6 +518,16 @@ std::vector<Game::LastMark> Game::lastEnemyMarks(int cur) const {
             marks.push_back({t.arrive.x, t.arrive.y, dzOf(t.toLevel)});
         }
     }
+    // Still aboard the reinforcement helicopter or on its ropes (heliPending): at the heli or the rope's foot, on
+    // the ground floor's map. While it is still waiting to fly in it has no place on the map yet.
+    if (heliPending(cur) > 0 && heli_.phase != Heli::Phase::Waiting) {
+        for (int i = 0; i < heli_.cargo; i++) {
+            marks.push_back({heli_.x, heli_.y, dzOf(0)});
+        }
+        for (const Heli::Roper& r : heli_.ropers) {
+            marks.push_back({r.ground.x, r.ground.y, dzOf(0)});
+        }
+    }
     return marks;
 }
 
