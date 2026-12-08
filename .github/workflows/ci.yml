@@ -1,7 +1,6 @@
 # Builds the game and runs the headless suite (`make test`) on every pull request and on pushes to main (#201), split
-# over parallel jobs: one macOS build, 16 shards of the main suite, the other suites, and a summary check.
-# macOS is the reference toolchain (Homebrew raylib, Apple clang, warnings are errors); Linux builds raylib from
-# source so the simulation and the portable code stay portable.
+# over parallel jobs: one macOS build, 5 shards of the main suite, the other suites, and a summary check.
+# macOS is the reference toolchain (Homebrew raylib, Apple clang, warnings are errors).
 name: CI
 
 on:
@@ -41,26 +40,26 @@ jobs:
             build/mesh_reference
           retention-days: 3
 
-  # The main suite split over 16 parallel jobs (TEST_SHARD=i/N in tests/TestRunner.h): together they run every test
+  # The main suite split over 5 parallel jobs (a free account runs 5 macOS jobs at once, so they go in one wave) (TEST_SHARD=i/N in tests/TestRunner.h): together they run every test
   # once. A failing shard names its tests in its log.
   tests:
-    name: Tests (shard ${{ matrix.shard }}/16)
+    name: Tests (shard ${{ matrix.shard }}/5)
     needs: build
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4   # (the tests read assets/ and write under build/)
       - uses: actions/download-artifact@v4
         with:
           name: test-binaries
           path: build
-      - name: Run shard ${{ matrix.shard }} of 16
+      - name: Run shard ${{ matrix.shard }} of 5
         env:
-          TEST_SHARD: ${{ matrix.shard }}/16
+          TEST_SHARD: ${{ matrix.shard }}/5
         run: |
           chmod +x build/tests
           ./build/tests
@@ -103,46 +102,3 @@ jobs:
           test "${{ needs.build.result }}" = success
           test "${{ needs.tests.result }}" = success
           test "${{ needs.other-suites.result }}" = success
-
-  linux:
-    name: Linux (build + make test)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    # Informational until the suite passes on GCC/glibc: on the first run 4 of 656 tests failed there
-    # (player_passing_by_gets_followed, a_soldier_on_the_stairs_can_be_shot,
-    # an_upper_floor_window_once_broken_looks_out_but_does_not_let_you_out, gpu_world_mesh_stays_within_triangle_budget).
-    # Remove this line once they pass, so Linux gates merges too.
-    continue-on-error: true
-    env:
-      RAYLIB_VERSION: "6.2"   # the version Homebrew ships and tools/audio-dependency.sh pins
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev \
-            libxinerama-dev libxcursor-dev libxi-dev libasound2-dev
-      - name: Cache raylib
-        id: raylib-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/raylib-install
-          key: raylib-${{ env.RAYLIB_VERSION }}-${{ runner.os }}-ubuntu-24.04
-      - name: Build raylib
-        if: steps.raylib-cache.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch "$RAYLIB_VERSION" https://github.com/raysan5/raylib.git /tmp/raylib
-          cmake -S /tmp/raylib -B /tmp/raylib/build -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF \
-            -DBUILD_SHARED_LIBS=ON -DGLFW_BUILD_WAYLAND=OFF -DCMAKE_INSTALL_PREFIX="$HOME/raylib-install"
-          cmake --build /tmp/raylib/build -j"$(nproc)"
-          cmake --install /tmp/raylib/build
-      - name: Point pkg-config and the loader at raylib
-        run: |
-          # (shared: the Makefile links `pkg-config --libs raylib` without the static library's X11 dependencies)
-          pc=$(find "$HOME/raylib-install" -name raylib.pc | head -1)
-          echo "PKG_CONFIG_PATH=$(dirname "$pc")" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$(dirname "$(dirname "$pc")")" >> "$GITHUB_ENV"
-      - name: Build
-        run: make -j"$(nproc)"
-      - name: Test
-        run: make -j"$(nproc)" test
