@@ -10872,6 +10872,17 @@ TEST(parked_car_rounds_pass_over_the_bonnet_and_stop_on_the_body_or_cabin) {
     CHECK(dropping.y > 1000 && dropping.y < 1082);
 }
 
+TEST(a_parked_truck_still_stops_a_round_on_its_whole_box) {
+    // A truck's cab is at one end, not where a car's cabin is, so a round high over either end still meets the box.
+    GameTest t;
+    placeProp(t, WallMat::Car, {1700, 1000, 176, 82}, kTintTruck);
+    Bullet high(1860, 960, cfg::kPi / 2);
+    high.y = 1120;
+    high.height01 = 0.6;
+    const BulletPath hit = t.sweepRound(high, 0.6);
+    CHECK(hit.stopped && hit.stopWall == 4);
+}
+
 TEST(shooting_through_the_cabin_shoots_out_a_parked_cars_windows_for_good) {
     GameTest low;
     placeProp(low, WallMat::Car, {1700, 1000, 176, 82});

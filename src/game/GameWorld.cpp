@@ -791,7 +791,8 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
             if (i == skipWall || (wallTint[i] & kTintVoid)) {
                 continue;   // the open air round an upper floor: seen and shot through
             }
-            const bool bulletCar = bulletRay && wallMat[i] == WallMat::Car;
+            // A truck's cab sits at one end, unlike a car's cabin, so a round still meets its whole box.
+            const bool bulletCar = bulletRay && wallMat[i] == WallMat::Car && !(wallTint[i] & kTintTruck);
             double t = bulletCar ? 0.0 : rayBoxEntry(x, y, ca, sa, walls[i]);
             // Stair pieces are drawn, never hit: however low the bar is set, a tread is scenery.
             if (t >= 0 && (wallHeight[i] < minHeight || (wallTint[i] & kTintStep))) {
