@@ -50,8 +50,10 @@
 #include "core/Settings.h"
 #include "core/WheelSteps.h"
 #include "core/Mix.h"
+#include "core/Music.h"
 #include "core/Mirror.h"
 #include "core/HeldInput.h"
+#include "core/Gamepad.h"
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
@@ -1789,6 +1791,40 @@ TEST(every_building_wing_opens_into_its_main_block) {
     }
     CHECK(wings > 0);
     CHECK_MSG(shut == 0, "%d of %d wings shut off", shut, wings);
+}
+
+// buildWorldMesh is a dispatcher over named passes (#208): run one at a time they produce exactly the whole mesh, in
+// order, each pass that every map has (floors, walls, openings) draws something, and all but the floors (which
+// carry the ground beyond the map edge) stay within the map.
+TEST(world_mesh_passes_add_up_to_the_whole_world_mesh) {
+    for (int layout : {0, 3, 5}) {
+        GameTest t(layout, 1);
+        const w3d::MeshData whole = t.worldMesh();
+        w3d::MeshData joined;
+        for (const auto& [name, part] : t.worldMeshPasses()) {
+            const uint32_t base = static_cast<uint32_t>(joined.v.size());
+            joined.v.insert(joined.v.end(), part.v.begin(), part.v.end());
+            for (uint32_t k : part.idx) {
+                CHECK_MSG(k < part.v.size(), "layout %d, %s: index past its own vertices", layout, name);
+                joined.idx.push_back(base + k);
+            }
+            const std::string n = name;
+            if (n == "surfaces" || n == "walls" || n == "openings") {
+                CHECK_MSG(!part.idx.empty(), "layout %d: the %s pass drew nothing", layout, name);
+            }
+            if (n == "surfaces") {
+                continue;   // it carries the ground beyond the map edge on purpose
+            }
+            int outside = 0;
+            for (const w3d::Vert& v : part.v) {
+                outside += v.x < -400 || v.y < -400 || v.x > t.mapWidth() + 400 || v.y > t.mapHeight() + 400;
+            }
+            CHECK_MSG(outside == 0, "layout %d, %s: %d vertices far outside the map", layout, name, outside);
+        }
+        CHECK(joined.v.size() == whole.v.size());
+        CHECK(joined.idx == whole.idx);
+        CHECK(meshHash(joined) == meshHash(whole));   // every vertex field, as the mesh manifest hashes it
+    }
 }
 
 // The panel over a door in an outside wall is plastered on the room side, like the rest of that wall's inside, not
@@ -11680,8 +11716,8 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     t.enemy(0).x += 40;
     actors = t.syncSoldiersInto(armed);
     CHECK(actors.size() == 3 && std::abs(actors[0].x - t.enemy(0).x) < 1e-3);
-    // C04: a killed enemy stays, as a body along his ragdoll, with his dropped rifle; legacy draws bodies itself (CPU)
-    // and does not list them as drawn.
+    // C04: a killed enemy stays, as a body along his ragdoll, with his dropped rifle. #211: legacy skins this floor's
+    // bodies too (and lists them, so drawEnemies does not draw the procedural figure over them)...
     size_t listed = 0;
     CHECK(t.legacySoldiers(listed) == 2 && listed == 2);   // within 850 and alive
     const size_t before = armed.v.size();
@@ -11690,7 +11726,38 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     actors = t.syncSoldiersInto(armed);
     CHECK(actors.size() == 3);
     CHECK(armed.v.size() + 20 > before);   // his rifle is still there, now lying
+    CHECK(t.legacySoldiers(listed) == 2 && listed == 2);
+    // ...except while it fades out: legacy cannot blend a skinned body, so drawSoldier3D fades the CPU figure.
+    t.enemy(0).deathT = t.enemy(0).bodyLife - bal::BODY_FADE_TIME * 0.5;
     CHECK(t.legacySoldiers(listed) == 1 && listed == 1);
+    CHECK(t.syncSoldiersInto(armed).size() == 3);   // OGRE fades the skinned body itself
+}
+
+// #211: the Character tab caches its figure by soldierLookKey, so every part of the look must change the key (the
+// cache once keyed on the colours only: a new helmet, face gear or pack kept showing the old figure).
+TEST(soldier_look_key_changes_with_every_part_of_the_look) {
+    SoldierLook base;
+    base.uniform = RGBA(80, 90, 60);
+    const uint64_t k = soldierLookKey(base);
+    CHECK(soldierLookKey(base) == k);
+    auto differs = [&](auto change) {
+        SoldierLook l = base;
+        change(l);
+        return soldierLookKey(l) != k;
+    };
+    CHECK(differs([](SoldierLook& l) { l.uniform.g++; }));
+    CHECK(differs([](SoldierLook& l) { l.uniformDark.r++; }));
+    CHECK(differs([](SoldierLook& l) { l.pants.b++; }));
+    CHECK(differs([](SoldierLook& l) { l.vest.r++; }));
+    CHECK(differs([](SoldierLook& l) { l.helmet.g++; }));
+    CHECK(differs([](SoldierLook& l) { l.gear.b++; }));
+    CHECK(differs([](SoldierLook& l) { l.skin.r++; }));
+    CHECK(differs([](SoldierLook& l) { l.helmetStyle = 2; }));
+    CHECK(differs([](SoldierLook& l) { l.nvgType = 1; }));
+    CHECK(differs([](SoldierLook& l) { l.nvgDown = true; }));
+    CHECK(differs([](SoldierLook& l) { l.face = 3; }));
+    CHECK(differs([](SoldierLook& l) { l.pack = 1; }));
+    CHECK(differs([](SoldierLook& l) { l.hostile = true; }));
 }
 
 // C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
@@ -12840,6 +12907,98 @@ TEST(volume_channels_scale_by_master_save_and_reach_the_audio) {
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_VOICE) - 0.6) < 1e-6 && t.audio.channelVolume(audiomix::CH_UI) == 1.0f);
 }
 
+// Music (#174): the intensity rises at once and falls a level at a time after its hold; SPOTTED only after a quiet spell.
+TEST(music_intensity_rises_at_once_and_holds_before_falling) {
+    music::Intensity m;
+    CHECK(m.level == music::CALM);
+    CHECK(!m.update(1, 0, 99, 0.1) && m.level == music::SEARCHING);   // a soldier on alert: tension, no stinger
+    CHECK(m.update(1, 0, 1.0, 0.1) && m.level == music::FIGHTING);    // the player fires while they hunt: a fight
+    // The fight ends: combat holds for MUSIC_FIGHT_HOLD, then tension, which holds for MUSIC_SEARCH_HOLD.
+    double t = 0;
+    while (m.level == music::FIGHTING && t < 100) {
+        m.update(0, 0, 99, 0.1);
+        t += 0.1;
+    }
+    CHECK(std::fabs(t - bal::MUSIC_FIGHT_HOLD) < 0.15 && m.level == music::SEARCHING);
+    t = 0;
+    while (m.level == music::SEARCHING && t < 100) {
+        m.update(0, 0, 99, 0.1);
+        t += 0.1;
+    }
+    CHECK(std::fabs(t - bal::MUSIC_SEARCH_HOLD) < 0.15 && m.level == music::CALM);
+    // A blip of calm shorter than the hold does not drop the level (no flicker).
+    music::Intensity f;
+    f.update(0, 2, 99, 0.1);
+    for (int i = 0; i < 20; i++) {
+        f.update(0, i % 10 == 0 ? 0 : 1, 99, 0.2);   // engaging most of the time, a frame of calm now and then
+        f.update(0, 0, 99, 0.2);
+        f.update(0, 1, 99, 0.2);
+    }
+    CHECK(f.level == music::FIGHTING);
+    // A new fight soon after the last one plays no stinger; after MUSIC_STING_GAP without one it does.
+    music::Intensity g;
+    CHECK(g.update(0, 1, 99, 0.1));
+    for (double s = 0; s < bal::MUSIC_FIGHT_HOLD + 1; s += 0.1) g.update(1, 0, 99, 0.1);
+    CHECK(g.level == music::SEARCHING && !g.update(0, 1, 99, 0.1));
+    for (double s = 0; s < bal::MUSIC_FIGHT_HOLD + bal::MUSIC_SEARCH_HOLD + bal::MUSIC_STING_GAP; s += 0.1) g.update(0, 0, 99, 0.1);
+    CHECK(g.level == music::CALM && g.update(0, 1, 99, 0.1));
+    // Shots alone, with nobody hunting, are not a fight (a silenced kill on an unaware guard).
+    music::Intensity q;
+    CHECK(!q.update(0, 0, 0.0, 0.1) && q.level == music::CALM);
+    q.update(0, 1, 99, 0.1);
+    q.calm();
+    CHECK(q.level == music::CALM && q.update(0, 1, 99, 0.1));   // calm() (a section cleared) makes the next fight fresh
+}
+
+TEST(music_layer_gains_follow_the_screen) {
+    const auto menu = music::layerGains(music::MODE_MENU, music::FIGHTING, false);
+    CHECK(menu[music::MENU] > 0 && menu[music::COMBAT] == 0 && menu[music::EXPLORE] == 0);
+    const auto play = music::layerGains(music::MODE_PLAY, music::SEARCHING, false);
+    CHECK(play[music::MENU] == 0 && play[music::TENSION] > 0 && play[music::EXPLORE] == 0 && play[music::COMBAT] == 0);
+    const auto paused = music::layerGains(music::MODE_PAUSED, music::SEARCHING, false);
+    CHECK(paused[music::TENSION] > 0 && paused[music::TENSION] < play[music::TENSION]);
+    const auto calm = music::layerGains(music::MODE_PLAY, music::CALM, false);
+    const auto fight = music::layerGains(music::MODE_PLAY, music::FIGHTING, false);
+    CHECK(calm[music::EXPLORE] > 0 && fight[music::COMBAT] > play[music::TENSION] && play[music::TENSION] > calm[music::EXPLORE]);
+    for (const auto& g : {music::layerGains(music::MODE_SILENT, music::FIGHTING, false), music::layerGains(music::MODE_PLAY, music::FIGHTING, true)}) {
+        for (float x : g) CHECK(x == 0);   // silent screens and a dead player
+    }
+}
+
+TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
+    GameTest t(0, 1, true, true);
+    CHECK(t.game.musicLevel() == music::CALM);
+    if (t.enemies().empty()) {
+        CHECK(!"the map has soldiers");
+        return;
+    }
+    t.game.applyMusic(music::MODE_MENU);
+    CHECK(t.audio.musicTarget(music::MENU) > 0 && t.audio.musicTarget(music::EXPLORE) == 0);
+    t.game.applyMusic(music::MODE_PLAY);
+    CHECK(t.audio.musicTarget(music::MENU) == 0 && t.audio.musicTarget(music::EXPLORE) > 0);
+    t.enemy(0).aw.state = AwareState::Combat;   // a soldier fights the player
+    t.game.advance(1.0 / 60);
+    t.game.applyMusic(music::MODE_PLAY);
+    CHECK(t.game.musicLevel() == music::FIGHTING && t.audio.stingerRequests(music::STING_SPOTTED) == 1);
+    CHECK(t.audio.musicTarget(music::COMBAT) > 0 && t.audio.musicTarget(music::EXPLORE) == 0);
+    t.setHealth(0);   // killed: one DEATH stinger, then the score is silent
+    t.game.advance(1.0 / 60);
+    t.game.advance(1.0 / 60);
+    t.game.applyMusic(music::MODE_PLAY);
+    CHECK(t.audio.stingerRequests(music::STING_DEATH) == 1 && t.audio.musicTarget(music::COMBAT) == 0);
+    // The MUSIC slider: its own channel, saved, previewed, and passed to the audio.
+    settings::Settings a;
+    a.musicVolume = 0.35;
+    CHECK(a.channelVolume(audiomix::CH_MUSIC) == 0.35 && settings::volumePreviewChannel(settings::Settings(), a) == audiomix::CH_MUSIC);
+    const std::string path = "build/test_settings_music.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && std::fabs(b.musicVolume - 0.35) < 1e-9);
+    std::remove(path.c_str());
+    t.game.setSettings(a);
+    CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
+}
+
 TEST(settings_clamp_roundtrip_and_defaults) {
     settings::Settings s;
     CHECK(s.mouseSens == 1.0 && s.masterVolume == 1.0 && s.flashColor == settings::FLASH_WHITE && !s.invertY);
@@ -12873,6 +13032,185 @@ TEST(settings_clamp_roundtrip_and_defaults) {
     std::remove(path.c_str());
     CHECK(!b.load("build/does_not_exist.txt") && !b.save(""));
     CHECK(settings::flashColorRgb(settings::FLASH_BLACK).r == 0 && settings::flashColorRgb(settings::FLASH_WHITE).r > 240);
+}
+
+// Controller (#107): the stick maths, the trigger rest check, the sprint latch, the button map and menu repeats.
+TEST(gamepad_stick_dead_zone_and_curve) {
+    CHECK(pad::shapeStick(0.1, 0.05, 0.15, 2).x == 0 && pad::shapeStick(0.1, 0.05, 0.15, 2).y == 0);   // inside: nothing
+    const pad::Vec2 full = pad::shapeStick(1, 0, 0.15, 2);
+    CHECK(std::fabs(full.x - 1) < 1e-9 && full.y == 0);
+    const pad::Vec2 diag = pad::shapeStick(0.9, 0.9, 0.15, 1);   // past full throw: clipped to 1, direction kept
+    CHECK(std::fabs(std::hypot(diag.x, diag.y) - 1) < 1e-9 && std::fabs(diag.x - diag.y) < 1e-12);
+    // Halfway through the live range gives a quarter with the square curve, a half linear.
+    const double half = 0.15 + 0.85 * 0.5;
+    CHECK(std::fabs(pad::shapeStick(0, -half, 0.15, 2).y + 0.25) < 1e-9);
+    CHECK(std::fabs(pad::shapeStick(0, -half, 0.15, 1).y + 0.5) < 1e-9);
+    // Just past the edge starts from zero (no jump).
+    CHECK(std::fabs(pad::shapeStick(0.151, 0, 0.15, 1).x) < 0.01);
+}
+
+TEST(gamepad_look_speed_follows_its_own_setting) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.axis[pad::RIGHT_X] = 1;
+    r.next(s, 0.016);
+    settings::Settings set;
+    const double base = r.lookCounts(set, 0.5).x;
+    CHECK(std::fabs(base - bal::PAD_LOOK_SPEED * 0.5) < 1e-6 && r.lookCounts(set, 0.5).y == 0);
+    set.mouseSens = 2;   // the game multiplies by mouse sensitivity: divided out, so the stick turns the same
+    CHECK(std::fabs(r.lookCounts(set, 0.5).x * set.mouseSens - base) < 1e-6);
+    set.mouseSens = 1;
+    set.padSens = 1.5;
+    CHECK(std::fabs(r.lookCounts(set, 0.5).x - base * 1.5) < 1e-6);
+    s.axis[pad::RIGHT_X] = 0.1;   // a resting, slightly worn stick does not drift
+    r.next(s, 0.016);
+    CHECK(r.lookCounts(set, 1).x == 0);
+}
+
+TEST(gamepad_triggers_need_a_rest_reading_before_the_axis_counts) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.axis[pad::RIGHT_TRIGGER] = 0;   // some drivers read 0 until the trigger is first touched
+    r.next(s, 0.016);
+    CHECK(!r.down(pad::RT_BUTTON) && !r.actionPressed(settings::ACT_FIRE));
+    s.axis[pad::RIGHT_TRIGGER] = -1;
+    r.next(s, 0.016);
+    s.axis[pad::RIGHT_TRIGGER] = 0.2;   // 60 % of the pull
+    r.next(s, 0.016);
+    CHECK(r.down(pad::RT_BUTTON) && r.actionPressed(settings::ACT_FIRE));
+    r.next(s, 0.016);
+    CHECK(r.down(pad::RT_BUTTON) && !r.actionPressed(settings::ACT_FIRE));   // held: one press
+    s.axis[pad::RIGHT_TRIGGER] = -1;
+    r.next(s, 0.016);
+    CHECK(r.actionReleased(settings::ACT_FIRE));
+    s.button[pad::LT_BUTTON] = true;   // a digital trigger button counts as well
+    r.next(s, 0.016);
+    InputState in;
+    r.addHeld(in, settings::Settings());
+    CHECK(in.aimHeld && !in.fireHeld);
+}
+
+TEST(gamepad_left_stick_walks_eight_ways_and_l3_latches_sprint) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    settings::Settings set;
+    auto held = [&] {
+        InputState in;
+        r.addHeld(in, set);
+        return in;
+    };
+    s.axis[pad::LEFT_Y] = -0.1f;   // inside the dead zone
+    r.next(s, 0.016);
+    CHECK(!held().forward);
+    s.axis[pad::LEFT_Y] = -0.8f;
+    s.axis[pad::LEFT_X] = 0.7f;    // forward and right
+    r.next(s, 0.016);
+    CHECK(held().forward && held().right && !held().left && !held().back && !held().sprint);
+    s.axis[pad::LEFT_X] = 0.1f;    // nearly straight ahead: forward only
+    r.next(s, 0.016);
+    CHECK(held().forward && !held().right);
+    s.button[pad::L3] = true;      // click the stick: sprint stays on after letting go of the click
+    r.next(s, 0.016);
+    s.button[pad::L3] = false;
+    r.next(s, 0.016);
+    CHECK(held().sprint);
+    s.axis[pad::LEFT_Y] = 0;       // the stick lets go: sprint ends
+    s.axis[pad::LEFT_X] = 0;
+    r.next(s, 0.016);
+    s.axis[pad::LEFT_Y] = -1;
+    r.next(s, 0.016);
+    CHECK(held().forward && !held().sprint);
+    set.sprintMode = settings::MODE_TOGGLE;   // on TOGGLE the click itself goes through (the game latches it)
+    s.button[pad::L3] = true;
+    r.next(s, 0.016);
+    CHECK(held().sprint);
+    // A keyboard key held stays held: the controller only adds.
+    InputState kb;
+    kb.back = true;
+    r.addHeld(kb, set);
+    CHECK(kb.back && kb.forward);
+}
+
+TEST(gamepad_buttons_reach_the_actions_and_a_disconnect_lets_go) {
+    using namespace settings;
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = a + 1; b < ACTION_COUNT; b++) {
+            CHECK(pad::Reader::buttonOf(a) == pad::BTN_NONE || pad::Reader::buttonOf(a) != pad::Reader::buttonOf(b));   // one action a button
+        }
+    }
+    CHECK(pad::Reader::buttonOf(ACT_JUMP) == pad::FACE_A && pad::Reader::buttonOf(ACT_FIRE) == pad::RT_BUTTON);
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.button[pad::FACE_X] = true;
+    s.button[pad::DPAD_LEFT] = true;
+    r.next(s, 0.016);
+    CHECK(r.actionPressed(ACT_RELOAD) && !r.actionPressed(ACT_JUMP) && r.lastInputWasGamepad());
+    InputState in;
+    r.addHeld(in, Settings());
+    CHECK(in.leanLeft && !in.leanRight);
+    r.keyboardMouseUsed();
+    CHECK(!r.lastInputWasGamepad());
+    r.next(pad::State(), 0.016);   // unplugged mid-press: everything is let go
+    InputState none;
+    r.addHeld(none, Settings());
+    CHECK(!none.leanLeft && !r.down(pad::FACE_X) && r.actionReleased(ACT_RELOAD) && !r.connected());
+    s = pad::State();
+    s.connected = true;
+    s.button[pad::MENU] = true;
+    r.next(s, 0.016);
+    CHECK(r.pausePressed());
+}
+
+TEST(gamepad_drives_menus_with_repeats) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.button[pad::DPAD_DOWN] = true;
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyDown) && !r.menuKeyPressed(pad::kKeyUp));
+    int presses = 0;
+    double t = 0;
+    while (t < bal::PAD_MENU_REPEAT_DELAY - 0.02) {   // held: nothing more until the repeat delay
+        r.next(s, 0.016);
+        t += 0.016;
+        presses += r.menuKeyPressed(pad::kKeyDown);
+    }
+    CHECK(presses == 0);
+    for (int i = 0; i < 60; i++) {   // then one about every PAD_MENU_REPEAT
+        r.next(s, 0.016);
+        presses += r.menuKeyPressed(pad::kKeyDown);
+    }
+    CHECK(presses >= 6 && presses <= 9);
+    s.button[pad::DPAD_DOWN] = false;
+    s.axis[pad::LEFT_X] = -0.9f;   // the stick works too, with a fresh press for a new direction
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyLeft));
+    s.axis[pad::LEFT_X] = 0;
+    s.button[pad::FACE_A] = true;
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyEnter) && !r.menuKeyPressed(pad::kKeyEscape));
+    s.button[pad::FACE_A] = false;
+    s.button[pad::FACE_B] = true;
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyEscape) && !r.menuKeyPressed(pad::kKeyEnter));
+}
+
+TEST(settings_controller_look_speed_saves_and_clamps) {
+    settings::Settings a;
+    CHECK(a.padSens == 1.0);
+    a.padSens = 1.6;
+    const std::string path = "build/test_settings_pad.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && std::fabs(b.padSens - 1.6) < 1e-9);
+    std::remove(path.c_str());
+    b.padSens = 50;
+    b.clamp();
+    CHECK(b.padSens == settings::Settings::kSensMax);
 }
 
 TEST(lens_setting_defaults_clamps_and_saves) {

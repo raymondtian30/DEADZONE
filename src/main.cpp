@@ -79,6 +79,7 @@
 
 #include "audio/Audio.h"
 #include "core/Config.h"
+#include "core/Gamepad.h"
 #include "core/PerfStats.h"
 #include "core/HeldInput.h"
 #include "game/ActionKeys.h"
@@ -145,6 +146,26 @@ bool bindReleased(int code) {
         return IsMouseButtonReleased(code - settings::kMouseBase);
     }
     return IsKeyReleased(code) || (code == KEY_LEFT_SHIFT && IsKeyReleased(KEY_RIGHT_SHIFT));
+}
+
+// The first connected controller as it is this frame (#107). raylib numbers buttons and axes as pad::State does.
+pad::State readGamepad() {
+    pad::State s;
+    for (int g = 0; g < 4; g++) {
+        if (!IsGamepadAvailable(g)) {
+            continue;
+        }
+        s.connected = true;
+        const int axes = std::min(GetGamepadAxisCount(g), static_cast<int>(pad::AXIS_COUNT));
+        for (int a = 0; a < axes; a++) {
+            s.axis[a] = GetGamepadAxisMovement(g, a);
+        }
+        for (int b = 1; b < pad::BUTTON_COUNT; b++) {
+            s.button[b] = IsGamepadButtonDown(g, b);
+        }
+        break;
+    }
+    return s;
 }
 
 } // namespace
@@ -240,6 +261,11 @@ int main(int argc, char** argv) {
             const double dt = scripted && launch.fixedStep ? 1.0 / 60.0
                     : std::min(scripted ? 0.05 : bal::MAX_FRAME_TIME, static_cast<double>(GetFrameTime()));
             menuTime += dt;
+            pad::Reader& gamepad = pad::reader();
+            gamepad.next(scripted ? pad::State() : readGamepad(), dt);
+            if (!scripted && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
+                gamepad.keyboardMouseUsed();   // (prompts in controller glyphs can follow this, #63)
+            }
             gWheelStep = screen == Screen::Playing ? gWheel.step(GetMouseWheelMove(), dt) : 0;
             if (screen != Screen::Playing) {
                 gWheel = WheelSteps();
@@ -288,7 +314,7 @@ int main(int argc, char** argv) {
                         enterMenu(Screen::Paused);
                         break;
                     }
-                    if (!scripted && IsKeyPressed(KEY_ESCAPE)) {
+                    if (!scripted && (IsKeyPressed(KEY_ESCAPE) || gamepad.pausePressed())) {
                         enterMenu(Screen::Paused);
                         break;
                     }
@@ -300,16 +326,21 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (!scripted) {
-                        game.setInput(heldInput(game.settings(), bindDown));
+                        InputState held = heldInput(game.settings(), bindDown);
+                        gamepad.addHeld(held, game.settings());   // a controller holds the same actions (#107)
+                        game.setInput(held);
                         const auto& keys = game.settings().keys;
                         // Aiming a variable scope the wheel changes its power; otherwise it is a bindable press (#114).
                         if (gWheelStep != 0 && game.wheelZoomsNow()) {
                             game.adjustScopeZoom(gWheelStep);   // variable scope magnification
                             gWheelStep = 0;
                         }
-                        handleActionKeys(game, [&](settings::Action a) { return bindPressed(keys[a]); },
-                                         bindReleased(keys[settings::ACT_FIRE]));
+                        handleActionKeys(game, [&](settings::Action a) { return bindPressed(keys[a]) || gamepad.actionPressed(a); },
+                                         bindReleased(keys[settings::ACT_FIRE]) || gamepad.actionReleased(settings::ACT_FIRE));
                         Vector2 look = GetMouseDelta();
+                        const pad::Vec2 stick = gamepad.lookCounts(game.settings(), dt);
+                        look.x += static_cast<float>(stick.x);
+                        look.y += static_cast<float>(stick.y);
                         // Third person: the middle button (or the right one with empty hands) drags the camera round.
                         const bool orbit = game.orbitAllowed()
                                 && (bindDown(game.settings().keys[settings::ACT_ORBIT]) || (game.unarmed() && bindDown(game.settings().keys[settings::ACT_AIM])));
@@ -430,6 +461,15 @@ int main(int argc, char** argv) {
                 } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && menuHover().anyHot()) {
                     game.uiSound(Game::UiSound::Click);
                 }
+            }
+            {
+                // Music (#174): the menu theme on the start menu and the debrief, the mission score in play (held down
+                // under the pause menu, the backpack and settings opened from pause). Screenshot runs stay silent.
+                const bool overMission = screen == Screen::Paused || screen == Screen::Inventory
+                        || (screen == Screen::Settings && settingsFrom == Screen::Paused);
+                game.applyMusic(scripted ? music::MODE_SILENT
+                                : screen == Screen::Playing ? music::MODE_PLAY
+                                : overMission ? music::MODE_PAUSED : music::MODE_MENU);
             }
             audio.update();
 

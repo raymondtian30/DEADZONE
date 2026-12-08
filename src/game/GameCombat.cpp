@@ -1391,6 +1391,7 @@ void Game::updateGame(double dt) {
     stepDt_ = dt;
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);
     hitMarkerT = std::max(0.0, hitMarkerT - dt);
+    updateMusic(dt);
     updateInjury(dt);
     updateNavigation(dt);
     for (FeedItem& f : killFeed) {

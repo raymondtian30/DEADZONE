@@ -40,6 +40,7 @@
 #include "gfx/HeldGunMesh.h"
 #include "game/SoldierTypes.h"
 #include "core/Mix.h"
+#include "core/Music.h"
 #include "core/Difficulty.h"
 #include "core/HudFade.h"
 #include "game/SoundKinds.h"
@@ -175,6 +176,9 @@ m3::Model buildSoldierWeapon(const SoldierPose& pose, int detail);
 m3::Model buildSoldierWeaponUncached(const SoldierPose& pose, int detail);
 int soldierRifleBuilds();
 void clearSoldierRifleCache();
+// A key for everything in a SoldierLook (colours, helmet style, night vision, face gear, pack, side): the Character
+// tab caches its preview figure by it, so any change to the look builds a new one.
+uint64_t soldierLookKey(const SoldierLook& look);
 // Optional MPFB CC0 face mesh used at middle and close detail; fall back to procedural heads if unavailable.
 void setSoldierModelDir(const std::string& assetsDir);
 // Close-up detail (some 30k polygons) only once a figure stands about half the screen tall: below that its extra
@@ -432,6 +436,9 @@ public:
     enum class UiSound { Hover, Click, Tab, Buy };
     void uiSound(UiSound s);
     void previewChannel(int ch);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
+    // The music for the screen on show (#174): the platform layer calls it every frame, paused or not.
+    void applyMusic(music::Mode mode);
+    int musicLevel() const { return music_.level; }   // music::Level of the mission score
     const difficulty::Scales& diff() const { return difficulty::scales(difficulty_); }
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
@@ -1839,6 +1846,9 @@ private:
         return (ambientSeed >> 8) / 16777216.0;
     }
     void updateAmbient(double dt);
+    void updateMusic(double dt);   // the mission score's level and its stingers (#174; GameSound.cpp)
+    music::Intensity music_;
+    bool musicDeathPlayed_ = false;
     // Gunshot environment tails (#78): the space round the player and the tails waiting to play.
     shotspace::Space shotSpace() const;
     struct PendingSound {
@@ -1970,11 +1980,12 @@ private:
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
     std::vector<float> groundDepth;   // depth of the pixels pixDepth leaves open because they show this floor's ground
     mutable std::vector<float> floorDepth;   // pixDepth with the ground in it: hides a soldier on another floor
-    mutable std::vector<const Enemy*> gpuSoldierActors; // live soldiers already drawn into the GPU world frame
+    mutable std::vector<const Enemy*> gpuSoldierActors; // soldiers (and bodies) already drawn into the GPU world frame
     // The soldiers a GPU world draws this frame (GameWorld3D.cpp): enemies within reach and, in third person, the
     // player. With skins, each is a bone palette in `actors` and its rifle goes into `dynamic`; without, the whole
     // CPU-posed model goes into `dynamic`. Each enemy drawn is listed in gpuSoldierActors.
-    // bodies (C04, OGRE only): dead enemies lying in their ragdolls are skinned along it too.
+    // Dead enemies lying in their ragdolls are skinned along it too (C04). bodies (OGRE): also the fading ones and
+    // the other floors' soldiers; without it (legacy, #211) only this floor's bodies not yet fading.
     void appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach = 850.0,
                         bool bodies = false) const;
     // C10: soldiers on another floor (C09d) are drawn only this near; each is a full skinned body, and through the
