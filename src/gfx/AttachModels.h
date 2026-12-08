@@ -26,8 +26,11 @@ struct Part {
 
 // The folder name under assets/models/attachments for an attachment id ("" when it has none).
 const char* folder(int id);
+// Resolves the folder for an attachment. Empty when disabled or the id has no folder.
+std::string modelDir(int id);
 // The model for an attachment, or nullptr when its folder has no file (the built-in model is drawn). Read on first
-// use; FPS_MODELS=off turns every file model off.
+// use. FPS_MODELS=off disables file models. FPS_MODELS=<dir> uses <dir>/attachments/<name>/ when that folder
+// exists and falls back to assets/models/attachments/<name>/ otherwise. This also applies to micro().
 const Part* get(int id);
 // The handgun's own red dot (folder micro_dot): small enough for a slide, which the rifle-sized red_dot is not. Read
 // on first use; nullptr when there is no file.

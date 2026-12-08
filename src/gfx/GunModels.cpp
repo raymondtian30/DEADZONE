@@ -2842,6 +2842,8 @@ std::unique_ptr<m3::Model> loadFileModel(const std::string& dir, RGBA fallback) 
 const char* kMeleeFolder[loadout::MELEE_COUNT] = {"knife", "machete", "crowbar", "tomahawk"};
 const char* kGrenadeFolder[loadout::UTIL_COUNT] = {"frag", "flashbang", "decoy", "smoke", "breach"};
 
+} // namespace
+
 // Where a one-piece model's folder is: with FPS_MODELS=<dir>, <dir>/<sub>/<name> when that folder exists (the guns
 // read <dir>/<gun>), otherwise assets/models/<sub>/<name>.
 std::string onePieceDir(const char* sub, const char* name) {
@@ -2854,8 +2856,6 @@ std::string onePieceDir(const char* sub, const char* name) {
     }
     return std::string("assets/models/") + sub + "/" + name;
 }
-
-} // namespace
 
 std::string meleeModelDir(int kind) {
     return kind >= 0 && kind < loadout::MELEE_COUNT ? onePieceDir("melee", kMeleeFolder[kind]) : std::string();

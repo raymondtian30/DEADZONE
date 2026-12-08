@@ -13920,16 +13920,23 @@ TEST(a_multi_kill_writes_the_profile_once_next_frame) {
     CHECK(!t.game.profileDirty());  // one write at the start of the next frame
 }
 
-TEST(fps_models_dir_is_honoured_for_melee_and_grenades) {
+TEST(fps_models_dir_is_honoured_for_melee_grenades_and_attachments) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "fps_models_test";
     std::error_code ec;
     fs::create_directories(root / "grenades" / "frag", ec);
+    fs::create_directories(root / "attachments" / "red_dot", ec);
+    fs::create_directories(root / "attachments" / "micro_dot", ec);
     const char* old = std::getenv("FPS_MODELS");
     const std::string keep = old ? old : "";
     setenv("FPS_MODELS", root.string().c_str(), 1);
     CHECK(gunmodel::grenadeModelDir(0) == (root / "grenades" / "frag").string());   // there: read from it
     CHECK(gunmodel::meleeModelDir(0).rfind("assets/models/melee/", 0) == 0);      // not there: the game's own
+    CHECK(attachmodel::modelDir(attach::RED_DOT) == (root / "attachments" / "red_dot").string());
+    CHECK(attachmodel::modelDir(attach::MICRO_DOT) == (root / "attachments" / "micro_dot").string());
+    CHECK(attachmodel::modelDir(attach::HOLO) == "assets/models/attachments/holo");
+    setenv("FPS_MODELS", "off", 1);
+    CHECK(attachmodel::modelDir(attach::RED_DOT).empty());
     if (old) {
         setenv("FPS_MODELS", keep.c_str(), 1);
     } else {
