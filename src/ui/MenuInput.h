@@ -2,6 +2,11 @@
 
 #ifndef DEADZONE_METAL_CANVAS
 #include "raylib.h"
+#include "core/Gamepad.h"
+// A controller drives the menus too (#107): the key presses main.cpp worked out from it this frame (D-pad or left
+// stick as the arrow keys, A as ENTER, B and MENU as ESCAPE, RB as TAB) count as the keys themselves here.
+inline bool menuKeyPressed(int key) { return IsKeyPressed(key) || pad::reader().menuKeyPressed(key); }
+#define IsKeyPressed(key) menuKeyPressed(key)
 #else
 #include "platform/Platform.h"
 #include <algorithm>

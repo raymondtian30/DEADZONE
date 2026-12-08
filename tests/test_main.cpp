@@ -52,6 +52,7 @@
 #include "core/Mix.h"
 #include "core/Mirror.h"
 #include "core/HeldInput.h"
+#include "core/Gamepad.h"
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
@@ -12827,6 +12828,185 @@ TEST(settings_clamp_roundtrip_and_defaults) {
     std::remove(path.c_str());
     CHECK(!b.load("build/does_not_exist.txt") && !b.save(""));
     CHECK(settings::flashColorRgb(settings::FLASH_BLACK).r == 0 && settings::flashColorRgb(settings::FLASH_WHITE).r > 240);
+}
+
+// Controller (#107): the stick maths, the trigger rest check, the sprint latch, the button map and menu repeats.
+TEST(gamepad_stick_dead_zone_and_curve) {
+    CHECK(pad::shapeStick(0.1, 0.05, 0.15, 2).x == 0 && pad::shapeStick(0.1, 0.05, 0.15, 2).y == 0);   // inside: nothing
+    const pad::Vec2 full = pad::shapeStick(1, 0, 0.15, 2);
+    CHECK(std::fabs(full.x - 1) < 1e-9 && full.y == 0);
+    const pad::Vec2 diag = pad::shapeStick(0.9, 0.9, 0.15, 1);   // past full throw: clipped to 1, direction kept
+    CHECK(std::fabs(std::hypot(diag.x, diag.y) - 1) < 1e-9 && std::fabs(diag.x - diag.y) < 1e-12);
+    // Halfway through the live range gives a quarter with the square curve, a half linear.
+    const double half = 0.15 + 0.85 * 0.5;
+    CHECK(std::fabs(pad::shapeStick(0, -half, 0.15, 2).y + 0.25) < 1e-9);
+    CHECK(std::fabs(pad::shapeStick(0, -half, 0.15, 1).y + 0.5) < 1e-9);
+    // Just past the edge starts from zero (no jump).
+    CHECK(std::fabs(pad::shapeStick(0.151, 0, 0.15, 1).x) < 0.01);
+}
+
+TEST(gamepad_look_speed_follows_its_own_setting) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.axis[pad::RIGHT_X] = 1;
+    r.next(s, 0.016);
+    settings::Settings set;
+    const double base = r.lookCounts(set, 0.5).x;
+    CHECK(std::fabs(base - bal::PAD_LOOK_SPEED * 0.5) < 1e-6 && r.lookCounts(set, 0.5).y == 0);
+    set.mouseSens = 2;   // the game multiplies by mouse sensitivity: divided out, so the stick turns the same
+    CHECK(std::fabs(r.lookCounts(set, 0.5).x * set.mouseSens - base) < 1e-6);
+    set.mouseSens = 1;
+    set.padSens = 1.5;
+    CHECK(std::fabs(r.lookCounts(set, 0.5).x - base * 1.5) < 1e-6);
+    s.axis[pad::RIGHT_X] = 0.1;   // a resting, slightly worn stick does not drift
+    r.next(s, 0.016);
+    CHECK(r.lookCounts(set, 1).x == 0);
+}
+
+TEST(gamepad_triggers_need_a_rest_reading_before_the_axis_counts) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.axis[pad::RIGHT_TRIGGER] = 0;   // some drivers read 0 until the trigger is first touched
+    r.next(s, 0.016);
+    CHECK(!r.down(pad::RT_BUTTON) && !r.actionPressed(settings::ACT_FIRE));
+    s.axis[pad::RIGHT_TRIGGER] = -1;
+    r.next(s, 0.016);
+    s.axis[pad::RIGHT_TRIGGER] = 0.2;   // 60 % of the pull
+    r.next(s, 0.016);
+    CHECK(r.down(pad::RT_BUTTON) && r.actionPressed(settings::ACT_FIRE));
+    r.next(s, 0.016);
+    CHECK(r.down(pad::RT_BUTTON) && !r.actionPressed(settings::ACT_FIRE));   // held: one press
+    s.axis[pad::RIGHT_TRIGGER] = -1;
+    r.next(s, 0.016);
+    CHECK(r.actionReleased(settings::ACT_FIRE));
+    s.button[pad::LT_BUTTON] = true;   // a digital trigger button counts as well
+    r.next(s, 0.016);
+    InputState in;
+    r.addHeld(in, settings::Settings());
+    CHECK(in.aimHeld && !in.fireHeld);
+}
+
+TEST(gamepad_left_stick_walks_eight_ways_and_l3_latches_sprint) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    settings::Settings set;
+    auto held = [&] {
+        InputState in;
+        r.addHeld(in, set);
+        return in;
+    };
+    s.axis[pad::LEFT_Y] = -0.1f;   // inside the dead zone
+    r.next(s, 0.016);
+    CHECK(!held().forward);
+    s.axis[pad::LEFT_Y] = -0.8f;
+    s.axis[pad::LEFT_X] = 0.7f;    // forward and right
+    r.next(s, 0.016);
+    CHECK(held().forward && held().right && !held().left && !held().back && !held().sprint);
+    s.axis[pad::LEFT_X] = 0.1f;    // nearly straight ahead: forward only
+    r.next(s, 0.016);
+    CHECK(held().forward && !held().right);
+    s.button[pad::L3] = true;      // click the stick: sprint stays on after letting go of the click
+    r.next(s, 0.016);
+    s.button[pad::L3] = false;
+    r.next(s, 0.016);
+    CHECK(held().sprint);
+    s.axis[pad::LEFT_Y] = 0;       // the stick lets go: sprint ends
+    s.axis[pad::LEFT_X] = 0;
+    r.next(s, 0.016);
+    s.axis[pad::LEFT_Y] = -1;
+    r.next(s, 0.016);
+    CHECK(held().forward && !held().sprint);
+    set.sprintMode = settings::MODE_TOGGLE;   // on TOGGLE the click itself goes through (the game latches it)
+    s.button[pad::L3] = true;
+    r.next(s, 0.016);
+    CHECK(held().sprint);
+    // A keyboard key held stays held: the controller only adds.
+    InputState kb;
+    kb.back = true;
+    r.addHeld(kb, set);
+    CHECK(kb.back && kb.forward);
+}
+
+TEST(gamepad_buttons_reach_the_actions_and_a_disconnect_lets_go) {
+    using namespace settings;
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = a + 1; b < ACTION_COUNT; b++) {
+            CHECK(pad::Reader::buttonOf(a) == pad::BTN_NONE || pad::Reader::buttonOf(a) != pad::Reader::buttonOf(b));   // one action a button
+        }
+    }
+    CHECK(pad::Reader::buttonOf(ACT_JUMP) == pad::FACE_A && pad::Reader::buttonOf(ACT_FIRE) == pad::RT_BUTTON);
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.button[pad::FACE_X] = true;
+    s.button[pad::DPAD_LEFT] = true;
+    r.next(s, 0.016);
+    CHECK(r.actionPressed(ACT_RELOAD) && !r.actionPressed(ACT_JUMP) && r.lastInputWasGamepad());
+    InputState in;
+    r.addHeld(in, Settings());
+    CHECK(in.leanLeft && !in.leanRight);
+    r.keyboardMouseUsed();
+    CHECK(!r.lastInputWasGamepad());
+    r.next(pad::State(), 0.016);   // unplugged mid-press: everything is let go
+    InputState none;
+    r.addHeld(none, Settings());
+    CHECK(!none.leanLeft && !r.down(pad::FACE_X) && r.actionReleased(ACT_RELOAD) && !r.connected());
+    s = pad::State();
+    s.connected = true;
+    s.button[pad::MENU] = true;
+    r.next(s, 0.016);
+    CHECK(r.pausePressed());
+}
+
+TEST(gamepad_drives_menus_with_repeats) {
+    pad::Reader r;
+    pad::State s;
+    s.connected = true;
+    s.button[pad::DPAD_DOWN] = true;
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyDown) && !r.menuKeyPressed(pad::kKeyUp));
+    int presses = 0;
+    double t = 0;
+    while (t < bal::PAD_MENU_REPEAT_DELAY - 0.02) {   // held: nothing more until the repeat delay
+        r.next(s, 0.016);
+        t += 0.016;
+        presses += r.menuKeyPressed(pad::kKeyDown);
+    }
+    CHECK(presses == 0);
+    for (int i = 0; i < 60; i++) {   // then one about every PAD_MENU_REPEAT
+        r.next(s, 0.016);
+        presses += r.menuKeyPressed(pad::kKeyDown);
+    }
+    CHECK(presses >= 6 && presses <= 9);
+    s.button[pad::DPAD_DOWN] = false;
+    s.axis[pad::LEFT_X] = -0.9f;   // the stick works too, with a fresh press for a new direction
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyLeft));
+    s.axis[pad::LEFT_X] = 0;
+    s.button[pad::FACE_A] = true;
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyEnter) && !r.menuKeyPressed(pad::kKeyEscape));
+    s.button[pad::FACE_A] = false;
+    s.button[pad::FACE_B] = true;
+    r.next(s, 0.016);
+    CHECK(r.menuKeyPressed(pad::kKeyEscape) && !r.menuKeyPressed(pad::kKeyEnter));
+}
+
+TEST(settings_controller_look_speed_saves_and_clamps) {
+    settings::Settings a;
+    CHECK(a.padSens == 1.0);
+    a.padSens = 1.6;
+    const std::string path = "build/test_settings_pad.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && std::fabs(b.padSens - 1.6) < 1e-9);
+    std::remove(path.c_str());
+    b.padSens = 50;
+    b.clamp();
+    CHECK(b.padSens == settings::Settings::kSensMax);
 }
 
 TEST(lens_setting_defaults_clamps_and_saves) {
