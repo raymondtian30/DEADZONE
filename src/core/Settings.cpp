@@ -151,6 +151,7 @@ bool validBinding(int code) {
 void Settings::clamp() {
     mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
+    padSens = std::isnan(padSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, padSens));
     verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
@@ -229,6 +230,7 @@ bool Settings::load(const std::string& path) {
         if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
+        else if (key == "pad_sens") padSens = v;
         else if (key == "vertical_sens") { verticalSens = v; sawVertical = true; }
         else if (key == "mouse_smoothing") mouseSmoothing = v != 0;
         else if (key == "invert_y") invertY = v != 0;
@@ -307,6 +309,7 @@ bool Settings::save(const std::string& path) const {
             << "mouse_sens " << mouseSens << "\n"
             << "aim_sens " << aimSens << "\n"
             << "vertical_sens " << verticalSens << "\n"
+            << "pad_sens " << padSens << "\n"
             << "mouse_smoothing " << mouseSmoothing << "\n"
             << "invert_y " << (invertY ? 1 : 0) << "\n"
             << "crouch_mode " << crouchMode << "\n"

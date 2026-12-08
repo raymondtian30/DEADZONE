@@ -76,6 +76,7 @@ struct Settings {
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
     double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
+    double padSens = 1.0;       // controller right-stick look speed (core/Gamepad.h, #107), kSensMin..kSensMax
     bool invertY = false;
     int crouchMode = MODE_HOLD;  // HoldMode (#74)
     int sprintMode = MODE_HOLD;
