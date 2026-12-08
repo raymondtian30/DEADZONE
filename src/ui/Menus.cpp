@@ -2708,12 +2708,13 @@ constexpr int kSettingsPages = 2;
 const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO"};
 constexpr int kSectionPage[3] = {0, 1, 0};
 
-enum Row { R_SENS, R_AIM, R_VERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
     {"VERTICAL SENSITIVITY", RowKind::Slider, 0, 0},
+    {"CONTROLLER LOOK SPEED", RowKind::Slider, 0, 0},
     {"INVERT Y AXIS", RowKind::Choice, 2, 0},
     {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
     {"CROUCH", RowKind::Choice, settings::MODE_COUNT, 0},
@@ -2726,6 +2727,7 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
     {"VOICES", RowKind::Slider, 0, 1},
     {"MENU SOUNDS", RowKind::Slider, 0, 1},
+    {"MUSIC", RowKind::Slider, 0, 1},
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
     {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
@@ -2793,17 +2795,17 @@ double tabX(int page) {
 }
 
 double sliderMin(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_VERT ? Settings::kVertMin
+    return row == R_SENS || row == R_AIM || row == R_PAD ? Settings::kSensMin : row == R_VERT ? Settings::kVertMin
          : row == R_FLASH_STRENGTH ? Settings::kFlashMin : row == R_FOV ? Settings::kFovMin : 0.0;
 }
 double sliderMax(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMax : row == R_VERT ? Settings::kVertMax
+    return row == R_SENS || row == R_AIM || row == R_PAD ? Settings::kSensMax : row == R_VERT ? Settings::kVertMax
          : row == R_FOV ? Settings::kFovMax : 1.0;
 }
 // The sensitivities move in steps of 0.01 (fine enough to match another game); the field of view in whole degrees;
 // everything else in 0.05.
 double sliderStep(int row) {
-    return row == R_SENS || row == R_AIM || row == R_VERT ? 0.01 : row == R_FOV ? 1.0 : 0.05;
+    return row == R_SENS || row == R_AIM || row == R_VERT || row == R_PAD ? 0.01 : row == R_FOV ? 1.0 : 0.05;
 }
 template <class S>
 auto& sliderRef(S& s, int row) {
@@ -2811,12 +2813,14 @@ auto& sliderRef(S& s, int row) {
         case R_SENS: return s.mouseSens;
         case R_AIM: return s.aimSens;
         case R_VERT: return s.verticalSens;
+        case R_PAD: return s.padSens;
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
         case R_EFFECTS: return s.effectsVolume;
         case R_AMBIENCE: return s.ambienceVolume;
         case R_VOICE: return s.voiceVolume;
         case R_UI: return s.uiVolume;
+        case R_MUSIC: return s.musicVolume;
         case R_FLINCH: return s.hitFlinch;
         case R_SHAKE: return s.cameraShake;
         case R_BOB: return s.viewBob;
@@ -2837,7 +2841,7 @@ void setSliderNorm(Settings& s, int row, double t) {
 std::string sliderText(const Settings& s, int row) {
     char buf[16];
     double v = sliderRef(s, row);
-    if (row == R_SENS || row == R_AIM || row == R_VERT) {
+    if (row == R_SENS || row == R_AIM || row == R_VERT || row == R_PAD) {
         std::snprintf(buf, sizeof buf, "%.2fx", v);
     } else if (row == R_FOV) {
         std::snprintf(buf, sizeof buf, "%d DEG", static_cast<int>(std::lround(v)));
@@ -3110,7 +3114,7 @@ MenuAction SettingsMenu::update(Settings& s) {
         }
     }
 
-    const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
+    const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens || before.padSens != s.padSens ||
                          before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||

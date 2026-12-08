@@ -196,7 +196,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     // The flat work on the ground (shadow, blood) is drawn in the slid picture and carried into a tilted one.
     std::unique_ptr<TiltScope> groundTilt = std::make_unique<TiltScope>(g, *this, pose.x, pose.feetY);
-    if (enemy.dead) {
+    // Already in the GPU world frame (appendSoldiers): skinned, with its own shadow there.
+    const bool onGpu = std::find(gpuSoldierActors.begin(), gpuSoldierActors.end(), &enemy) != gpuSoldierActors.end();
+    if (enemy.dead && !onGpu) {
         // The shadow stays flat on the ground: drawn here, before the body topples, not inside the rotated figure.
         g.setColor(RGBA(0, 0, 0, static_cast<int>(70 * pose.alpha)));
         g.fillOval(pose.x - pose.height * 0.4, pose.feetY - pose.height * 0.03, pose.height * 0.8, pose.height * 0.08);
@@ -215,7 +217,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         g.setColor(RGBA(130, 14, 16, static_cast<int>(120 * pose.alpha)));
         g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
     }
-    if (groundTilt->ok && std::find(gpuSoldierActors.begin(), gpuSoldierActors.end(), &enemy) == gpuSoldierActors.end()) {
+    if (groundTilt->ok && !onGpu) {
         drawSoldierShadow(g, pose);
     }
     groundTilt.reset();
@@ -229,7 +231,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.rag = joints;
         facing = 0;
     }
-    if (std::find(gpuSoldierActors.begin(), gpuSoldierActors.end(), &enemy) == gpuSoldierActors.end()) {
+    if (!onGpu) {
         drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop - lift) * WALL_WORLD_HEIGHT, facing, 0, 1, drop != 0);
     }
 
@@ -526,18 +528,8 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     SoldierLook look = lookFromProfile(p);
     look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
 
-    // Cache key based on look (appearance). The model is the same regardless of time/rotation.
-    uint64_t lookKey = 0;
-    auto hashColor = [&](RGBA c) {
-        return static_cast<uint64_t>(c.r) * 1315423911u + static_cast<uint64_t>(c.g) * 2654435761u + static_cast<uint64_t>(c.b) * 3266489917u;
-    };
-    lookKey = hashColor(look.uniform);
-    lookKey = lookKey * 31 + hashColor(look.pants);
-    lookKey = lookKey * 31 + hashColor(look.vest);
-    lookKey = lookKey * 31 + hashColor(look.helmet);
-    lookKey = lookKey * 31 + hashColor(look.gear);
-    lookKey = lookKey * 31 + hashColor(look.skin);
-    lookKey = lookKey * 31 + static_cast<uint64_t>(look.nvgDown ? 1 : 0);
+    // Cache key: everything the figure is built from (the pose here is fixed; only the turn changes over time).
+    const uint64_t lookKey = soldierLookKey(look);
 
     // Thread-local cache (max 8 entries, LRU)
     struct CachedPreviewModel {
