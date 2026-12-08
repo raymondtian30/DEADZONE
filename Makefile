@@ -19,7 +19,7 @@ SIM_SRCS := $(addprefix src/,$(addsuffix .cpp, \
     game/GameNavigation game/GameSound game/GameObjectives game/GameStages game/GameTraffic game/GameWorld \
     game/GameView game/GameViewmodel game/SoldierLooks))
 MESH_SRCS := $(addprefix src/,$(addsuffix .cpp, \
-    game/GameWorld3D game/SoldierModel gfx/AttachModels gfx/GltfLoader gfx/GunModels \
+    game/GameWallMesh game/GameWorld3D game/SoldierModel gfx/AttachModels gfx/GltfLoader gfx/GunModels \
     gfx/Model3D gfx/Raster3D gfx/SoldierGpu gfx/WorldMesh gfx/WorldModel))
 AUDIO_SRCS := src/audio/Audio.cpp
 RENDER_SRCS := $(addprefix src/,$(addsuffix .cpp, \

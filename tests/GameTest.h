@@ -48,6 +48,25 @@ struct GameTest {
         game.buildWorldMesh(m);
         return m;
     }
+    // buildWorldMesh's passes one at a time, each into its own mesh, in the order buildWorldMesh runs them (#208).
+    std::vector<std::pair<const char*, w3d::MeshData>> worldMeshPasses() const {
+        std::vector<IRect> floorHoles, ceilHoles;
+        for (const Stair& st : game.stairs) {
+            (st.up ? ceilHoles : floorHoles).push_back(st.rect);
+        }
+        std::vector<std::pair<const char*, w3d::MeshData>> p = {{"surfaces", {}}, {"walls", {}}, {"openings", {}},
+            {"decor", {}}, {"ceiling lights", {}}, {"warehouse roofs", {}}, {"adjacent floors", {}}};
+        game.appendWorldSurfaces(p[0].second, floorHoles, ceilHoles);
+        for (size_t i = 0; i < game.walls.size(); ++i) {
+            game.appendWorldWall(p[1].second, i);
+        }
+        game.appendWorldOpenings(p[2].second);
+        game.appendDecor(p[3].second);
+        game.appendCeilingLights(p[4].second, ceilHoles);
+        game.appendWarehouseRoofs(p[5].second);
+        game.appendAdjacentFloors(p[6].second);
+        return p;
+    }
     w3d::MeshData wallMesh(size_t wall) const {
         w3d::MeshData mesh;
         game.appendWorldWall(mesh, wall);

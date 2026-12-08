@@ -1791,6 +1791,40 @@ TEST(every_building_wing_opens_into_its_main_block) {
     CHECK_MSG(shut == 0, "%d of %d wings shut off", shut, wings);
 }
 
+// buildWorldMesh is a dispatcher over named passes (#208): run one at a time they produce exactly the whole mesh, in
+// order, each pass that every map has (floors, walls, openings) draws something, and all but the floors (which
+// carry the ground beyond the map edge) stay within the map.
+TEST(world_mesh_passes_add_up_to_the_whole_world_mesh) {
+    for (int layout : {0, 3, 5}) {
+        GameTest t(layout, 1);
+        const w3d::MeshData whole = t.worldMesh();
+        w3d::MeshData joined;
+        for (const auto& [name, part] : t.worldMeshPasses()) {
+            const uint32_t base = static_cast<uint32_t>(joined.v.size());
+            joined.v.insert(joined.v.end(), part.v.begin(), part.v.end());
+            for (uint32_t k : part.idx) {
+                CHECK_MSG(k < part.v.size(), "layout %d, %s: index past its own vertices", layout, name);
+                joined.idx.push_back(base + k);
+            }
+            const std::string n = name;
+            if (n == "surfaces" || n == "walls" || n == "openings") {
+                CHECK_MSG(!part.idx.empty(), "layout %d: the %s pass drew nothing", layout, name);
+            }
+            if (n == "surfaces") {
+                continue;   // it carries the ground beyond the map edge on purpose
+            }
+            int outside = 0;
+            for (const w3d::Vert& v : part.v) {
+                outside += v.x < -400 || v.y < -400 || v.x > t.mapWidth() + 400 || v.y > t.mapHeight() + 400;
+            }
+            CHECK_MSG(outside == 0, "layout %d, %s: %d vertices far outside the map", layout, name, outside);
+        }
+        CHECK(joined.v.size() == whole.v.size());
+        CHECK(joined.idx == whole.idx);
+        CHECK(meshHash(joined) == meshHash(whole));   // every vertex field, as the mesh manifest hashes it
+    }
+}
+
 // The panel over a door in an outside wall is plastered on the room side, like the rest of that wall's inside, not
 // left in facade brick (#412).
 TEST(the_wall_over_a_door_is_plastered_on_the_room_side) {
