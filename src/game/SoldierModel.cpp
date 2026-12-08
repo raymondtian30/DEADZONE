@@ -545,6 +545,25 @@ static void addTorso(Model& up, const SoldierLook& lk, int detail) {
     up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
 }
 
+uint64_t soldierLookKey(const SoldierLook& look) {
+    uint64_t key = 1469598103934665603ull;   // FNV-1a over every field buildSoldierModel reads
+    auto mix = [&](uint64_t v) {
+        for (int i = 0; i < 8; i++) {
+            key = (key ^ ((v >> (8 * i)) & 0xff)) * 1099511628211ull;
+        }
+    };
+    for (RGBA c : {look.uniform, look.uniformDark, look.pants, look.vest, look.helmet, look.gear, look.skin}) {
+        mix(static_cast<uint64_t>(c.r) | static_cast<uint64_t>(c.g) << 8 | static_cast<uint64_t>(c.b) << 16 |
+            static_cast<uint64_t>(c.a) << 24);
+    }
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(look.helmetStyle)));
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(look.nvgType)));
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(look.face)));
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(look.pack)));
+    mix((look.nvgDown ? 1u : 0u) | (look.hostile ? 2u : 0u));
+    return key;
+}
+
 Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail) {
     Model body;
     body.detail = lodSides(detail);
