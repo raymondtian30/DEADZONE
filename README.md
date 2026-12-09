@@ -352,7 +352,7 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 
 **Bullets whizzing past.** A soldier's round that misses you by less than 1.3 m makes the supersonic flyby crack (once per round, from where it passed). Sound: Bullet_Flyby_3 by kMoon (CC-BY, see [assets/sounds/OPENVERSE_CREDITS.md](assets/sounds/OPENVERSE_CREDITS.md)).
 
-**Cars have 500 HP.** Every car, driving or parked, takes damage from your rounds (`CAR_HP` in [src/core/Balance.h](src/core/Balance.h)) and from blasts. At zero it blows up (a blast of 260 units radius that hurts you and soldiers, and sets off cars next to it) and the burnt-out shell stays where it stands, dark and smoking, as cover; a thin plume keeps rising from it until the level changes. Traffic turns round rather than wait behind a wreck.
+**Cars have 500 HP.** Every car, driving or parked, takes damage from your rounds (`CAR_HP` in [src/core/Balance.h](src/core/Balance.h)) and from blasts. At zero it blows up (a blast of 260 units radius that hurts you and soldiers, and sets off cars next to it; a car or a drum a soldier's round blows up is not your doing, so the men its blast kills are nobody's kill, shown as HIS SIDE'S FIRE in the kill feed) and the burnt-out shell stays where it stands, dark and smoking, as cover; a thin plume keeps rising from it until the level changes. Traffic turns round rather than wait behind a wreck.
 
 ### Aiming up and down
 
@@ -727,7 +727,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.100.3
+version 12.100.4
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
