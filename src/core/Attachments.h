@@ -24,7 +24,7 @@ enum Id {
     EXTENDED_MAG,                           // magazines
     // Added later (the ids above are in saved profiles, so new ones go on the end):
     SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
-    RAIL_KIT,                               // retired: every gun has rails now (kept so saved ids stay put)
+    RAIL_KIT,                               // side and under rails for a gun with none of its own (Fit::rails); fits only mountable guns
     FLASHLIGHT,                             // a white light in its own slot (toggled with the laser key)
     SUPPRESSOR,                             // muzzle slot: quiet shots, softer flash, a little less punch
     IRON_SIGHTS,                            // optic slot, free: the open sights on a gun that comes with a red dot or scope
