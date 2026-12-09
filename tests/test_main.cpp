@@ -10911,7 +10911,8 @@ TEST(parked_car_rounds_pass_over_the_bonnet_and_stop_on_the_body_or_cabin) {
 TEST(a_parked_truck_still_stops_a_round_on_its_whole_box) {
     // A truck's cab is at one end, not where a car's cabin is, so a round high over either end still meets the box.
     GameTest t;
-    placeProp(t, WallMat::Car, {1700, 1000, 176, 82}, kTintTruck);
+    t.setMap({{1700, 1000, 176, 82}}, {}, ZoneType::Street, {0.84f});   // a truck is 0.84 high (MapGeneratorOutside)
+    t.setProp(4, WallMat::Car, kTintTruck | 2);
     Bullet high(1860, 960, cfg::kPi / 2);
     high.y = 1120;
     high.height01 = 0.6;
