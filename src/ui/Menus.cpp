@@ -97,7 +97,7 @@ RGBA zoneTint(ZoneType z) {
 
 MenuInput readMenuInput() {
     MenuInput in;
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     in.mx = m.x;
     in.my = m.y;
     in.esc = IsKeyPressed(KEY_ESCAPE);
@@ -1610,7 +1610,7 @@ MenuAction MainMenu::update(Profile& profile) {
 }
 
 MenuAction MainMenu::updateFrame(Profile& profile) {
-    Vector2 m = GetMousePosition();
+    Vector2 m = menuInput::pointerPosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
     if (quitPrompt_.isOpen()) {
         return quitStep(readMenuInput());   // the prompt takes every key and click
@@ -2702,13 +2702,25 @@ struct SettingsRow {
     int section;
 };
 
-const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 // The settings come on pages (#98): the tabs under the title pick one. A section sits on one page.
-constexpr int kSettingsPages = 2;
-const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO"};
-constexpr int kSectionPage[3] = {0, 1, 0};
+constexpr int kSectionPage[] = {0, 1, 0,
+#ifndef DEADZONE_METAL_CANVAS
+    2,
+#endif
+};
+const char* const kSectionNames[] = {"CONTROLS", "AUDIO", "COMFORT", "WINDOW"};
+const char* const kPageNames[] = {"GAME", "AUDIO"
+#ifndef DEADZONE_METAL_CANVAS
+    , "DISPLAY"
+#endif
+};
+constexpr int kSettingsPages = sizeof(kPageNames) / sizeof(kPageNames[0]);
 
-enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND,
+#ifndef DEADZONE_METAL_CANVAS
+    R_DISPLAY_MODE, R_WINDOW_RESOLUTION,
+#endif
+    R_COUNT };
 
 constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2740,6 +2752,10 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
     {"COLOR BLIND PALETTE", RowKind::Choice, settings::CB_COUNT, 2},
+#ifndef DEADZONE_METAL_CANVAS
+    {"WINDOW MODE", RowKind::Choice, settings::DISPLAY_MODE_COUNT, 3},
+    {"WINDOWED RESOLUTION", RowKind::Choice, settings::kWindowResolutionCount, 3},
+#endif
 };
 
 constexpr double kPanelW = 760;
@@ -2865,6 +2881,10 @@ int choiceValue(const Settings& s, int row) {
         case R_LENS: return s.lens;
         case R_HUD: return s.hud;
         case R_COLORBLIND: return s.colorblind;
+#ifndef DEADZONE_METAL_CANVAS
+        case R_DISPLAY_MODE: return s.displayMode;
+        case R_WINDOW_RESOLUTION: return s.windowResolution;
+#endif
         default: return s.lightning;
     }
 }
@@ -2882,11 +2902,25 @@ void setChoice(Settings& s, int row, int v) {
         case R_LENS: s.lens = v; break;
         case R_HUD: s.hud = v; break;
         case R_COLORBLIND: s.colorblind = v; break;
+#ifndef DEADZONE_METAL_CANVAS
+        case R_DISPLAY_MODE: s.displayMode = v; break;
+        case R_WINDOW_RESOLUTION: s.windowResolution = v; break;
+#endif
         default: s.lightning = v; break;
     }
     s.clamp();
 }
-const char* choiceName(int row, int i) {
+std::string choiceName(int row, int i) {
+#ifndef DEADZONE_METAL_CANVAS
+    if (row == R_DISPLAY_MODE) {
+        constexpr const char* names[] = {"WINDOWED", "BORDERLESS", "FULLSCREEN"};
+        return names[i];
+    }
+    if (row == R_WINDOW_RESOLUTION) {
+        const auto size = settings::kWindowResolutions[i];
+        return std::to_string(size.width) + " x " + std::to_string(size.height);
+    }
+#endif
     if (row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row >= R_CROUCH_MODE && row <= R_AIM_MODE) return settings::holdModeName(i);
@@ -3019,7 +3053,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     if (keysPage_) {
         return updateKeys(s);
     }
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     const Settings before = s;
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
@@ -3088,6 +3122,10 @@ MenuAction SettingsMenu::update(Settings& s) {
         if (hoverButton_ == 1) {
             Settings fresh;
             std::copy(s.keys, s.keys + settings::ACTION_COUNT, fresh.keys);   // keybinds have their own reset
+#ifdef DEADZONE_METAL_CANVAS
+            fresh.displayMode = s.displayMode;
+            fresh.windowResolution = s.windowResolution;
+#endif
             s = fresh;
         } else if (at >= 0) {
             focus_ = at;
@@ -3119,7 +3157,8 @@ MenuAction SettingsMenu::update(Settings& s) {
                          before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
-                         before.hud != s.hud || before.colorblind != s.colorblind;
+                         before.hud != s.hud || before.colorblind != s.colorblind ||
+                         before.displayMode != s.displayMode || before.windowResolution != s.windowResolution;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
@@ -3145,7 +3184,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         centered(g, kPageNames[p], tabX(p) + kPageTabW / 2.0, kPageTabY + kPageTabH - 8);
     }
 
-    for (int sec = 0; sec < 3; sec++) {
+    for (int sec = 0; sec < static_cast<int>(sizeof(kSectionPage) / sizeof(kSectionPage[0])); sec++) {
         if (kSectionPage[sec] != page_) {
             continue;
         }
@@ -3225,6 +3264,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         g.setColor(RGBA(255, 255, 255, 120));
         g.drawString(page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
                                   "flashes, OFF removes them."
+                                : page_ == 2 ? "ALT + ENTER toggles fullscreen. Windowed sizes fit within the desktop."
                                 : "EFFECTS: guns, footsteps, doors. VOICES: callouts, radio, cries. A moved slider plays a "
                                   "sample.", kPanelX + 36, y);
     }
@@ -3240,7 +3280,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {
     using settings::ACTION_COUNT;
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
     lastMy_ = m.y;
@@ -3420,7 +3460,7 @@ MenuAction DebriefMenu::update(double dt) {
     if (fresh) {
         return MenuAction::None;
     }
-    Vector2 m = GetMousePosition();
+    Vector2 m = menuInput::pointerPosition();
     const int at = itemAt(m.x, m.y);
     if (at >= 0) {
         hover_ = at;

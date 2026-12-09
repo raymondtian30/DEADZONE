@@ -7,6 +7,20 @@
 // stick as the arrow keys, A as ENTER, B and MENU as ESCAPE, RB as TAB) count as the keys themselves here.
 inline bool menuKeyPressed(int key) { return IsKeyPressed(key) || pad::reader().menuKeyPressed(key); }
 #define IsKeyPressed(key) menuKeyPressed(key)
+
+namespace menuInput {
+inline Rectangle pointerViewport{};
+inline Vector2 pointerUnits{1, 1};
+inline void setPointerViewport(Rectangle viewport, Vector2 units) {
+    pointerViewport = viewport;
+    pointerUnits = units;
+}
+inline Vector2 pointerPosition() {
+    const Vector2 mouse = GetMousePosition();
+    return {(mouse.x - pointerViewport.x) * pointerUnits.x,
+            (mouse.y - pointerViewport.y) * pointerUnits.y};
+}
+} // namespace menuInput
 #else
 #include "platform/Platform.h"
 #include <algorithm>
@@ -68,7 +82,7 @@ inline double GetTime() {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
 inline float GetFrameTime() { return frame.dt; }
-inline Vector2 GetMousePosition() { return {frame.pointerX, frame.pointerY}; }
+inline Vector2 pointerPosition() { return {frame.pointerX, frame.pointerY}; }
 inline Vector2 GetMouseDelta() { return {frame.pointerDx, frame.pointerDy}; }
 inline float GetMouseWheelMove() { return frame.wheel; }
 inline bool IsKeyDown(int key) { return frame.down.count(key); }

@@ -443,11 +443,13 @@ The classic HUD reserves room for reload progress so the noise meter stays in pl
 
 ## Settings
 
+On the raylib renderer, **DISPLAY** offers Windowed, Borderless, and Fullscreen. Select a windowed resolution from 960 × 640 up to 1920 × 1080. Windowed sizes fit the desktop when needed. Borderless and fullscreen use the monitor, and the game centers its 1200 × 800 layout with black bars when the aspect ratio differs. Press **Alt+Enter** to toggle fullscreen. The mode and windowed resolution are saved and restored on launch.
+
 Mouse look responds immediately by default. Enable **Mouse Smoothing** under Controls to ease turns over several frames.
 
 Menu and HUD panels use a thin top highlight so the backdrop stays even behind previews and text.
 
-Open **Settings** from the start menu or the pause menu. The settings come on two pages, GAME (controls and comfort) and AUDIO: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
+Open **Settings** from the start menu or the pause menu. The settings come on three pages, GAME (controls and comfort), AUDIO, and DISPLAY: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
 
 | Setting | What it does |
 |---|---|
@@ -684,7 +686,7 @@ The rain is a synthesised noise loop (indoors the falling rain is hidden and the
 - **Everything else** (particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens. Menu and HUD text uses the bundled **Barlow Semi Condensed** typeface (regular and bold, SIL Open Font Licence, licence in [assets/fonts/OFL.txt](assets/fonts/OFL.txt)), so it looks the same on every machine; `assets/fonts/regular.ttf` and `bold.ttf` override it, and system fonts (Arial, DejaVu Sans) are only a fallback when the file is missing.
 - **Lens preview without a window**: `make lensview`, then `build/lensview out.png [--outside --time 1 --health 40 --hit 90 --sweat 4 ...]` draws a frame with the CPU raycaster (or `--in shot.png`, a screenshot taken with `--lens 0`) and runs it through a CPU copy of the lens shader with the injury look. The options are listed at the top of [tools/lensview.cpp](tools/lensview.cpp). Keep it in step with the shader.
 - **Review tools on the Metal build**: `build/fpsgame-ogre --gunview DIR [options] [ids]`, `--soldierview [out.png [yaw]]` and `--lensview out.png [options]` write the same pictures as `build/gunview`, `build/soldierview` and `build/lensview`, drawn by OGRE (the lens view runs the real game frame through the Metal lens; no `--in`).
-- **Lens** ([src/gfx/LensPass.cpp](src/gfx/LensPass.cpp), numbers in [src/core/Lens.cpp](src/core/Lens.cpp)): the world, sprites and the gun in hand are drawn into an offscreen picture at the window's real resolution. A bright-pass copy of it is made at half size and mipmapped, so it can be read blurred by any amount. One GLSL shader then puts the picture on the screen with barrel distortion, colour fringing, glare, the ghost, dust and scratches (a map generated once at start) and the vignette. The HUD and menus are drawn after it, without the lens.
+- **Lens** ([src/gfx/LensPass.cpp](src/gfx/LensPass.cpp), numbers in [src/core/Lens.cpp](src/core/Lens.cpp)): the world, sprites and the gun in hand are drawn into an offscreen picture at the canvas's render resolution. A bright-pass copy of it is made at half size and mipmapped, so it can be read blurred by any amount. One GLSL shader then puts the picture on the screen with barrel distortion, colour fringing, glare, the ghost, dust and scratches (a map generated once at start) and the vignette. The HUD and menus are drawn after it, without the lens.
 
 ## Project structure
 
@@ -727,7 +729,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.100.2
+version 12.102.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

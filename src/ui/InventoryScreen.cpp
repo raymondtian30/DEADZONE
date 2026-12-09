@@ -348,7 +348,7 @@ InventoryScreen::Result InventoryScreen::update(Bag& bag, bool closeKey) {
         reset();
         return Result::Close;
     }
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     Result res = Result::None;
     const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     Ref clicked;
@@ -410,7 +410,7 @@ InventoryScreen::Result InventoryScreen::update(Bag& bag, bool closeKey) {
 }
 
 void InventoryScreen::draw(Canvas& g, const Bag& bag, const settings::Settings& keys) const {
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     const Layout L = layoutFor(bag);
     const Rect panel = panelRect(bag);
     // The paused view stays readable behind a softer veil; the panel itself is see-through.
