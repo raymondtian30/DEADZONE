@@ -52,8 +52,7 @@ static uint64_t ownSeed(const IRect& r) {
 }
 constexpr int kOuterT = 30;
 constexpr int kInnerT = 22;
-constexpr int kDoorW = 135;
-constexpr int kOpenW = 170;
+constexpr int kArchW = MapGenerator::kDoubleDoorW;   // a doorless opening between rooms or into a building
 constexpr int kTintCount = 5;
 
 const char* const kLayoutNames[MapGenerator::kLayoutCount] = {
@@ -465,8 +464,8 @@ void MapGenerator::buildWarehouse() {
     // Hall shell: two wide loading bays south, doors north / west, an open
     // passage east into the office annex.
     runX(hall.x, hall.x + hall.width, hall.y, 34, WallMat::Brick,
-         {{hall.x + hall.width / 4 + range(-120, 120), kDoorW, true},
-          {hall.x + hall.width * 3 / 4 + range(-120, 120), kDoorW, true}});
+         {{snapGapPos(hall.x + hall.width / 4 + range(-120, 120), kDoorW), kDoorW, true},
+          {snapGapPos(hall.x + hall.width * 3 / 4 + range(-120, 120), kDoorW), kDoorW, true}});
     const int bay1 = hall.x + hall.width / 3;
     const int bay2 = hall.x + hall.width * 2 / 3 + range(-80, 80);
     runTint_ = kTintWindows;
@@ -796,7 +795,7 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
         if (b - a < 360 || gaps[s].size() >= 2) {
             return false;
         }
-        int width = rand_.nextDouble() < 0.55 ? kDoorW : kOpenW;
+        int width = rand_.nextDouble() < 0.55 ? kDoorW : kArchW;
         for (int tries = 0; tries < 8; tries++) {
             Gap g = randomGap(a, b, width);
             bool clash = std::any_of(gaps[s].begin(), gaps[s].end(),
@@ -970,31 +969,39 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
         forceKind_ = BuildingKind::Office;
         buildings_.back().wing = true;
         // The way through: a wide doorless opening in the shared wall, where both sides are open floor.
-        const int ow = 150;
-        for (int x = wing.x + wing.width / 2 - ow / 2, tries = 0; tries < 12; tries++) {
-            const int cx = wing.x + kOuterT + 40 + (tries * 97) % std::max(1, wing.width - 2 * kOuterT - 80 - ow);
-            const int ox = tries == 0 ? x : cx;
-            const IRect hole{ox, sharedY, ow, kOuterT};
-            const IRect approach{ox - 20, sharedY - 90, ow + 40, kOuterT + 180};
-            bool clear = true;
-            for (size_t i = 0; i < L.walls.size() && clear; i++) {
-                const IRect& w = L.walls[i];
-                const bool sharedWall = w.y == sharedY && w.height == kOuterT;
-                clear = sharedWall ? true : !w.intersects(approach);
+        const int ow = kArchW;
+        // The middle of the wing first, then every 20 units along it (a sparse sample can miss the one clear stretch
+        // between a main-block partition and the wing's own walls). A second pass, if need be, lets it stand next to
+        // another doorless opening: a wing must never be shut off.
+        const int lo = wing.x + kOuterT + 40, room = std::max(1, wing.width - 2 * kOuterT - 80 - ow);
+        bool made = false;
+        for (int pass = 0; pass < 2 && !made; pass++) {
+            for (int tries = 0; tries <= room / 20 + 1; tries++) {
+                const int at = tries == 0 ? wing.x + wing.width / 2 - ow / 2 : lo + std::min(room, (tries - 1) * 20);
+                const int ox = snapGapPos(at + ow / 2, ow) - ow / 2;
+                const IRect hole{ox, sharedY, ow, kOuterT};
+                const IRect approach{ox - 20, sharedY - 90, ow + 40, kOuterT + 180};
+                bool clear = true;
+                for (size_t i = 0; i < L.walls.size() && clear; i++) {
+                    const IRect& w = L.walls[i];
+                    const bool sharedWall = w.y == sharedY && w.height == kOuterT;
+                    clear = sharedWall ? true : !w.intersects(pass == 0 ? approach : IRect{ox, approach.y, ow, approach.height});
+                }
+                for (const Door& d : L.doors) {
+                    clear = clear && !d.rect().intersects(approach);
+                }
+                for (const IRect& a : L.arches) {
+                    clear = clear && (pass == 1 || !a.intersects(approach));
+                }
+                if (!clear) {
+                    continue;
+                }
+                carve(hole);
+                L.arches.push_back(hole);
+                addOpening({ox + ow / 2, ow, false}, ox + ow / 2.0, sharedY + kOuterT / 2.0, true, kOuterT);
+                made = true;
+                break;
             }
-            for (const Door& d : L.doors) {
-                clear = clear && !d.rect().intersects(approach);
-            }
-            for (const IRect& a : L.arches) {
-                clear = clear && !a.intersects(approach);
-            }
-            if (!clear) {
-                continue;
-            }
-            carve(hole);
-            L.arches.push_back(hole);
-            addOpening({ox + ow / 2, ow, false}, ox + ow / 2.0, sharedY + kOuterT / 2.0, true, kOuterT);
-            break;
         }
     }
 }
@@ -1009,7 +1016,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         return;
     }
     bool vertical = canV && (!canH || (a.width >= a.height ? rand_.nextDouble() < 0.8 : rand_.nextDouble() < 0.2));
-    int width = rand_.nextDouble() < 0.45 ? kDoorW : 150;
+    int width = rand_.nextDouble() < 0.45 ? kDoorW : kArchW;
 
     for (int tries = 0; tries < 14; tries++) {
         if (vertical) {
@@ -1046,7 +1053,9 @@ bool MapGenerator::splitConflicts(double along, double end0, double end1, bool w
         double oAlong = wallAlongX ? o.y : o.x;
         double oAcross = wallAlongX ? o.x : o.y;
         bool atEnd = std::fabs(oAcross - end0) < 45 || std::fabs(oAcross - end1) < 45;
-        if (atEnd && std::fabs(oAlong - along) < o.half + t / 2.0 + 35) {
+        // (At least the old 135-wide doorway's half: narrower doors (#184) must not pack in more partitions, which
+        // would leave a small building no room for its stairs.)
+        if (atEnd && std::fabs(oAlong - along) < std::max(o.half, 68) + t / 2.0 + 35) {
             return true;
         }
     }
@@ -1621,13 +1630,21 @@ void MapGenerator::furnishRoom(const Room& room) {
 
 MapGenerator::Gap MapGenerator::randomGap(int a, int b, int width) {
     if (width < 0) {
-        width = rand_.nextDouble() < 0.5 ? kDoorW : kOpenW;
+        width = rand_.nextDouble() < 0.5 ? kDoorW : kArchW;
     }
     int margin = width / 2 + 90;
     int lo = a + margin;
     int hi = b - margin;
     int pos = hi > lo ? lo + rand_.nextInt(hi - lo) : (a + b) / 2;
-    return {pos, width, width == kDoorW};
+    return {snapGapPos(pos, width), width, width == kDoorW};
+}
+
+int MapGenerator::snapGapPos(int pos, int width) {
+    const int cell = 40;   // NavGrid::CELL (the world library does not depend on ai/)
+    const int pad = (width % cell) / 2;   // margin each side of the whole cells
+    const int start = pos - width / 2 + pad;   // where the first whole cell should begin
+    const int down = ((start % cell) + cell) % cell;
+    return down <= cell / 2 ? pos - down : pos + (cell - down);
 }
 
 void MapGenerator::runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap> gaps) {
@@ -1649,7 +1666,7 @@ void MapGenerator::runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap
         if (g.door) {
             // Exactly as thick as the wall: a sliding door must never
             // sweep past the wall face into someone standing against it.
-            L.doors.emplace_back(gs, y, g.width, t, 120, 0);
+            L.doors.emplace_back(gs, y, g.width, t, g.width, 0);   // (slides its own width into the wall)
         }
         cur = ge;
     }
@@ -1675,7 +1692,7 @@ void MapGenerator::runY(int y0, int y1, int x, int t, WallMat m, std::vector<Gap
             L.arches.push_back({x, gs, t, g.width});
         }
         if (g.door) {
-            L.doors.emplace_back(x, gs, t, g.width, 0, 120);
+            L.doors.emplace_back(x, gs, t, g.width, 0, g.width);
         }
         cur = ge;
     }

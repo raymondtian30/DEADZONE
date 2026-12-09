@@ -11,7 +11,7 @@
 namespace worldmesh {
 
 inline constexpr float kH = static_cast<float>(cfg::WALL_WORLD_HEIGHT);   // one storey, in map units
-inline constexpr float kDoorH = kH * 0.68f;
+inline constexpr float kDoorH = kH * static_cast<float>(cfg::DOOR_HEIGHT_FRAC);
 
 // A stable hash of two integers (a wall's index and position, a seed and a step).
 uint32_t hash2(int a, int b);

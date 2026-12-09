@@ -24,6 +24,15 @@
 class MapGenerator {
 public:
     static constexpr int kLayoutCount = 9;
+    // Doorway widths (#184). People in this game stand about 88 units tall (a soldier is 0.52 of a 170-unit storey),
+    // so a single door of 64 is about 1.3 m to them and a double door or doorless opening of 100 about 2 m; only
+    // loading bays, garages and yard gates are wider. 64 is the least that still takes the player's 44-unit body
+    // with room to spare and always holds one whole 40-unit nav cell (see snapGapPos).
+    static constexpr int kDoorW = 64;
+    static constexpr int kDoubleDoorW = 100;
+    // The middle of a gap `width` wide moved (by at most 20) so the gap holds as many whole NavGrid cells as it can
+    // (an equal margin each side of them): a narrow doorway then always has a walkable cell column through it.
+    static int snapGapPos(int pos, int width);
 
     // layout < 0 picks one at random.
     static MapLayout generate(Rng& rand, int layout = -1);
