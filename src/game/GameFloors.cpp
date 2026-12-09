@@ -251,6 +251,25 @@ void Game::breakPaneOn(int level, int key, double x, double y, double z) {
     if (std::hypot(x - player.x, y - player.y) < 1800) {
         glassSound(x, y);
     }
+    // The soldiers up there hear it like a pane broken on their own floor (breakPane): the noise waits in that
+    // floor's events until it is next run (simulateEnemies there processes them).
+    std::vector<SoundEvent>& events = levels[static_cast<size_t>(level)].soundEvents;
+    if (static_cast<int>(events.size()) >= bal::MAX_SOUND_EVENTS) {
+        auto oldest = std::find_if(events.begin(), events.end(), [](const SoundEvent& e) { return e.processed; });
+        if (oldest == events.end()) {
+            return;
+        }
+        events.erase(oldest);
+    }
+    SoundEvent ev;
+    ev.x = x;
+    ev.y = y;
+    ev.db = 90;
+    ev.cat = sound::Category::Impact;
+    ev.source = -1;
+    ev.life = 0.8;
+    ev.radius = sound::audibleRadius(ev.db, bal::HEARING_FLOOR_DB);
+    events.push_back(ev);
 }
 
 bool Game::roundIntoUpperFloor(Bullet& bullet, double sky0) {
