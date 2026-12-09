@@ -13,6 +13,7 @@
 
 #include "core/Attachments.h"
 #include "gfx/GltfLoader.h"
+#include "gfx/GunModels.h"
 
 namespace attachmodel {
 namespace {
@@ -38,15 +39,6 @@ double expectedLength(int id) {
         case attach::BIPOD: return 16;
         default: return 9;
     }
-}
-
-std::string baseDir() {
-    if (const char* env = std::getenv("FPS_MODELS")) {
-        if (std::string(env) == "off") {
-            return std::string();
-        }
-    }
-    return "assets/models/attachments";
 }
 
 } // namespace
@@ -85,6 +77,15 @@ const char* folder(int id) {
         case attach::LAM: return "lam";
         default: return "";
     }
+}
+
+std::string modelDir(int id) {
+    const char* name = folder(id);
+    const char* env = std::getenv("FPS_MODELS");
+    if (name[0] == '\0' || (env && std::string(env) == "off")) {
+        return {};
+    }
+    return gunmodel::onePieceDir("attachments", name);
 }
 
 bool loadFrom(const std::string& dir, int id, Part& out) {
@@ -241,12 +242,8 @@ const Part* get(int id) {
     static std::once_flag once[attach::COUNT];
     static Part* parts[attach::COUNT] = {};   // never freed: the preload thread may still be writing at exit
     std::call_once(once[id], [&]() {
-        const std::string base = baseDir();
-        if (base.empty()) {
-            return;
-        }
         auto p = std::make_unique<Part>();
-        if (loadFrom(base + "/" + folder(id), id, *p)) {
+        if (loadFrom(modelDir(id), id, *p)) {
             parts[id] = p.release();
         }
     });
@@ -257,12 +254,8 @@ const Part* micro() {
     static std::once_flag once;
     static Part* part = nullptr;   // never freed, as above
     std::call_once(once, [&]() {
-        const std::string base = baseDir();
-        if (base.empty()) {
-            return;
-        }
         auto p = std::make_unique<Part>();
-        if (loadFrom(base + "/micro_dot", attach::RED_DOT, *p)) {
+        if (loadFrom(modelDir(attach::MICRO_DOT), attach::RED_DOT, *p)) {
             part = p.release();
         }
     });

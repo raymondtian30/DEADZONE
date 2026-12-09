@@ -714,6 +714,7 @@ struct GameTest {
     bool gateSealed(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].sealed; }
     bool gateLocked(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].locked; }
     int stageLeft(int s) { return game.stageEnemiesLeft(s); }
+    std::vector<Game::LastMark> lastMarks(int s) { return game.lastEnemyMarks(s); }
     void killStage(int s) {
         for (Enemy& e : game.enemies) if (e.stage == s) e.dead = true;
         for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s) e.dead = true;
@@ -855,6 +856,11 @@ struct GameTest {
         game.cars = cars;
     }
     bool carGlassOut(size_t i) const { return game.cars[i].glassOut; }
+    BulletPath sweepRound(Bullet& bullet, double startHeight) const {
+        BulletPath path;
+        game.sweepBullet(bullet, path, startHeight);
+        return path;
+    }
     bool roundThroughCar(size_t i, double height01) {
         const Car& c = game.cars[i];
         Bullet b(c.x, c.y, 0.0);

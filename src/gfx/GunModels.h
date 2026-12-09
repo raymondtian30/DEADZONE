@@ -76,7 +76,7 @@ struct Result {
 
 Result build(const Params& p);
 // Does this gun come from model files in assets/models/guns/<gun>/ (read once per run)? Set FPS_MODELS=off to use the
-// built-in models, or FPS_MODELS=<dir> to read them from elsewhere.
+// built-in models, or FPS_MODELS=<dir> to use <dir>/<gun>/ when that folder exists.
 bool hasModelFiles(int weapon);
 // Reads every gun's model files on a background thread, so the first draw of a gun does not wait for them.
 void preload();
@@ -91,6 +91,8 @@ m3::Model buildMelee(int meleeKind, RGBA glove, RGBA sleeve);
 // folders exist.
 const m3::Model* meleeModel(int meleeKind);
 const m3::Model* grenadeModel(int utilKind);
+// Resolves an existing override folder or the bundled path for melee, grenades and attachments.
+std::string onePieceDir(const char* sub, const char* name);
 std::string meleeModelDir(int meleeKind);    // the folder meleeModel reads
 std::string grenadeModelDir(int utilKind);   // the folder grenadeModel reads
 double grenadeRadius(int utilKind);   // the grenade model's largest distance from its centre, metres

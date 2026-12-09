@@ -96,6 +96,7 @@ struct RayHit {
     int idx;   // wall index, or -1
     int door;  // door index, or -1
     double hx, hy;
+    double carExit = -1;  // exit distance for a bullet through a parked car
 };
 
 // One frame of a round's flight, swept through the world: the stretches it
@@ -953,8 +954,9 @@ private:
     // Walls lower than this do not stop the player: what is underfoot plus a low step, or, in a jump, anything below the feet.
     float footClear() const;
     // Walls lower than minHeight are ignored (or reported in low, if given).
+    struct BulletRay { double height, slope; };
     RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
-                   LowHits* low = nullptr, int skipWall = -1) const;
+                   LowHits* low = nullptr, int skipWall = -1, const BulletRay* bulletRay = nullptr) const;
     // Line of sight at a height: only walls at least minHeight tall block it.
     // glassClear: a window pane, intact or not, does not block (eyes see through glass; rounds and blasts do not
     // go through it unbroken, so they use los without it).
@@ -1052,7 +1054,7 @@ private:
     // along the step from there to bullet.height01 (the end). Left out, the round is level.
     void sweepBullet(Bullet& bullet, BulletPath& path, double h0 = -100) const;
     bool holeCovered(const BulletPath& path, double x, double y) const;
-    bool insideSolid(double px, double py) const;   // strictly inside a wall or prop: no face there for a decal   // a decal for that struck point is made elsewhere
+    bool insideSolid(double px, double py, int skipWall) const;   // strictly inside a wall or prop: no face there for a decal   // a decal for that struck point is made elsewhere
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
     // ---- the tilted camera ----

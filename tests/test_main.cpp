@@ -10873,6 +10873,53 @@ TEST(a_car_has_500_hp_then_burns_out_blows_up_and_stays) {
     CHECK(p.hp(4) < 0 && !p.isFree(1780, 1040, 20));
 }
 
+TEST(parked_car_rounds_pass_over_the_bonnet_and_stop_on_the_body_or_cabin) {
+    GameTest t;
+    placeProp(t, WallMat::Car, {1700, 1000, 176, 82});
+
+    Bullet bonnet(1710, 960, cfg::kPi / 2);
+    bonnet.y = 1120;
+    bonnet.height01 = 0.3;
+    const double initialPower = bonnet.power;
+    const BulletPath clear = t.sweepRound(bonnet, 0.3);
+    CHECK(!clear.stopped && clear.struck.empty() && clear.holes.empty());
+    CHECK(bonnet.y == 1120 && bonnet.power == initialPower);
+
+    Bullet body(1710, 960, cfg::kPi / 2);
+    body.y = 1120;
+    body.height01 = 0.1;
+    const BulletPath bodyHit = t.sweepRound(body, 0.1);
+    CHECK(bodyHit.stopped && bodyHit.stopWall == 4);
+    CHECK(std::fabs(body.y - 1000) < 1e-6);
+
+    Bullet cabin(1660, 1041, 0);
+    cabin.x = 1820;
+    cabin.height01 = 0.3;
+    const BulletPath cabinHit = t.sweepRound(cabin, 0.3);
+    CHECK(cabinHit.stopped && cabinHit.stopWall == 4);
+    CHECK(std::fabs(cabin.x - (1700 + 176 * 0.18)) < 1e-6);
+
+    Bullet dropping(1710, 960, cfg::kPi / 2);
+    dropping.y = 1120;
+    dropping.height01 = 0.1;
+    dropping.power = 20;
+    const BulletPath bonnetHit = t.sweepRound(dropping, 0.34);
+    CHECK(bonnetHit.stopped && bonnetHit.stopWall == 4);
+    CHECK(dropping.y > 1000 && dropping.y < 1082);
+}
+
+TEST(a_parked_truck_still_stops_a_round_on_its_whole_box) {
+    // A truck's cab is at one end, not where a car's cabin is, so a round high over either end still meets the box.
+    GameTest t;
+    t.setMap({{1700, 1000, 176, 82}}, {}, ZoneType::Street, {0.84f});   // a truck is 0.84 high (MapGeneratorOutside)
+    t.setProp(4, WallMat::Car, kTintTruck | 2);
+    Bullet high(1860, 960, cfg::kPi / 2);
+    high.y = 1120;
+    high.height01 = 0.6;
+    const BulletPath hit = t.sweepRound(high, 0.6);
+    CHECK(hit.stopped && hit.stopWall == 4);
+}
+
 TEST(shooting_through_the_cabin_shoots_out_a_parked_cars_windows_for_good) {
     GameTest low;
     placeProp(low, WallMat::Car, {1700, 1000, 176, 82});
@@ -14258,16 +14305,23 @@ TEST(a_multi_kill_writes_the_profile_once_next_frame) {
     CHECK(!t.game.profileDirty());  // one write at the start of the next frame
 }
 
-TEST(fps_models_dir_is_honoured_for_melee_and_grenades) {
+TEST(fps_models_dir_is_honoured_for_melee_grenades_and_attachments) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "fps_models_test";
     std::error_code ec;
     fs::create_directories(root / "grenades" / "frag", ec);
+    fs::create_directories(root / "attachments" / "red_dot", ec);
+    fs::create_directories(root / "attachments" / "micro_dot", ec);
     const char* old = std::getenv("FPS_MODELS");
     const std::string keep = old ? old : "";
     setenv("FPS_MODELS", root.string().c_str(), 1);
     CHECK(gunmodel::grenadeModelDir(0) == (root / "grenades" / "frag").string());   // there: read from it
     CHECK(gunmodel::meleeModelDir(0).rfind("assets/models/melee/", 0) == 0);      // not there: the game's own
+    CHECK(attachmodel::modelDir(attach::RED_DOT) == (root / "attachments" / "red_dot").string());
+    CHECK(attachmodel::modelDir(attach::MICRO_DOT) == (root / "attachments" / "micro_dot").string());
+    CHECK(attachmodel::modelDir(attach::HOLO) == "assets/models/attachments/holo");
+    setenv("FPS_MODELS", "off", 1);
+    CHECK(attachmodel::modelDir(attach::RED_DOT).empty());
     if (old) {
         setenv("FPS_MODELS", keep.c_str(), 1);
     } else {
@@ -16819,6 +16873,37 @@ TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
         t.player().angle = std::atan2(h.y - e.y, h.x - e.x);
     });
     CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
+}
+
+TEST(the_last_enemy_marks_include_soldiers_aboard_the_heli_or_on_its_ropes) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.heliForShot();
+    CHECK(t.heli().phase == Game::Heli::Phase::Hover && t.heli().cargo > 0);
+    // All still aboard: one mark each, at the heli, and as many as LEFT counts.
+    auto marks = t.lastMarks(-1);
+    CHECK_MSG(static_cast<int>(marks.size()) == t.stageLeft(-1), "%zu marks, %d left", marks.size(), t.stageLeft(-1));
+    CHECK(static_cast<int>(marks.size()) == t.heli().cargo);
+    for (const auto& m : marks) {
+        CHECK(m.x == t.heli().x && m.y == t.heli().y && m.dz == 0);
+    }
+    // Once one is on a rope he is marked at its foot, and the count still agrees.
+    bool roping = false;
+    t.run(4.0, {}, [&]() {
+        t.player().health = 100;
+        if (roping || t.heli().ropers.empty()) {
+            return;
+        }
+        roping = true;
+        const Game::Heli::Roper& r = t.heli().ropers.front();
+        marks = t.lastMarks(-1);
+        CHECK_MSG(static_cast<int>(marks.size()) == t.stageLeft(-1), "%zu marks, %d left", marks.size(), t.stageLeft(-1));
+        CHECK(std::any_of(marks.begin(), marks.end(),
+                          [&](const auto& m) { return m.x == r.ground.x && m.y == r.ground.y; }));
+    });
+    CHECK(roping);
 }
 
 TEST(a_blast_on_another_floor_or_indoors_does_not_reach_the_heli) {
