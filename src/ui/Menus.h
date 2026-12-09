@@ -199,6 +199,7 @@ private:
     bool hoverViewReset_ = false;
     mutable bool hasOpticHandle_ = false, hasLaserHandle_ = false, hasGripHandle_ = false, hasLightHandle_ = false;
     mutable bool hasMagHandle_ = false;
+    mutable bool laserFar_ = false, lightFar_ = false;   // the part is on the side turned away: its handle is drawn faint
     mutable double magHx_ = 0, magHy_ = 0;
     mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, gripHx_ = 0, gripHy_ = 0, pxPerCm_ = 1;
     mutable double lightHx_ = 0, lightHy_ = 0;
