@@ -880,10 +880,32 @@ void Game::checkAmmo() {
     ammoCheckT = 0;
     // The report: a word for the magazine and for the spares (REALISTIC), exact counts (CLASSIC).
     const int ms = std::max(1, wdef().magSize);
-    const int ready = std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);   // spares with rounds in
-    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, ready));
+    const magwords::Feed feed = ammoFeed();
+    // Spares: magazines with rounds in, or a tube's or a cylinder's loose rounds.
+    const int spare = magwords::looseFed(feed)
+                              ? player.reserve[player.weapon]
+                              : std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);
+    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, spare, feed));
     hudMsgT = 2.2;
     ammoCheckSlot = player.weapon;
+}
+
+// What feeds the gun in hand: a pump gun's tube or a revolver's cylinder (loaded shell by shell), a belt-fed
+// gun's box, a fitted drum, or a magazine.
+magwords::Feed Game::ammoFeed() const {
+    const int w = player.slotWeapon[player.weapon];
+    const loadout::WeaponDef& wd = wdef();
+    if (loadout::traits(w).shellFed) {
+        return wd.style == loadout::GunStyle::Revolver ? magwords::Feed::Cylinder : magwords::Feed::Tube;
+    }
+    if (wd.style == loadout::GunStyle::Lmg) {
+        return magwords::Feed::Box;
+    }
+    const int mag = slotFit[player.weapon].id[attach::MAG];
+    if (mag == attach::DRUM_MAG && attach::fits(w, mag)) {
+        return magwords::Feed::Drum;
+    }
+    return magwords::Feed::Magazine;
 }
 
 namespace {
