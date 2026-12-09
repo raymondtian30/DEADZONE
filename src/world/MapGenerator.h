@@ -37,6 +37,9 @@ public:
     // the landing itself is blocked.
     // flightBlocks false: as if the flight were not there (how well the spot was connected before the stairs).
     static double reachShare(const MapLayout& L, const IRect& area, const IRect& stair, bool upHere, bool flightBlocks = true);
+    // Share of the open floor inside building shell `shell` (its outer walls kOuterT thick) a body reaches from the
+    // street through its entrances: the same flood, started from every open cell of a ring just outside the shell.
+    static double reachFromOutside(const MapLayout& L, const IRect& shell);
     // How many doors and doorless openings on level L have flight `stair` (with its rails) standing in the 70 units
     // in front of or behind them.
     static int openingsCrowdedByStair(const MapLayout& L, const IRect& stair);
@@ -167,6 +170,11 @@ private:
     std::vector<Opening> openings_;
     std::vector<Room> rooms_;
     std::vector<BuildingInfo> buildings_;   // every building shell put up (candidates for upper floors / basements)
+    struct Shed {
+        IRect r;
+        bool cars = false;   // a garage: the cars parked in it stay
+    };
+    std::vector<Shed> sheds_;               // warehouse shells and halls (no street props inside: dropStreetPropsIndoors)
     int mapW_ = cfg::MAP_W, mapH_ = cfg::MAP_H;   // this map's size (most are the standard 4800 x 3600)
     IRect compound_{};                     // the layout proper, once the outside has been put round it
     int innerArea_ = cfg::MAP_W * cfg::MAP_H;   // the layout's own area (densities that should not grow with the outside)
@@ -200,5 +208,5 @@ private:
     bool addDecor(const IRect& r, DecorKind kind, int facing, bool keepOffDoors);
     bool workstation(const IRect& a);
     void dressOffice(const IRect& a);
-    bool placeFurniture(const IRect& room, int w, int h, WallMat m, float height, int clearance);
+    bool placeFurniture(const IRect& room, int w, int h, WallMat m, float height, int clearance, uint8_t tint = 0);
 };

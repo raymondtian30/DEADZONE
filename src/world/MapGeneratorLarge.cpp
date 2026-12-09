@@ -233,6 +233,7 @@ void MapGenerator::buildEstate() {
     }
     const IRect garage{500, 2750, 1700, 560};
     building(garage, WallMat::Concrete, WallMat::Plaster, ZoneType::Warehouse, 0, kTop | kRight, 2, false);
+    sheds_.back().cars = true;   // (its cars are parked in it on purpose)
     placeCover(kCar, garage.x + 120, garage.y + 100, 20);
     placeCover(kCar, garage.x + 560, garage.y + 100, 20);
     placeCover(kCar, garage.x + 1000, garage.y + 100, 20);

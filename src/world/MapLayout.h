@@ -53,6 +53,14 @@ inline constexpr uint8_t kTintTruck = 0x10;
 inline constexpr uint8_t kTintSiteCabin = 0x08;
 // The same bit on WallMat::Desk: a filing cabinet (a drawer unit against a wall), not a desk. Solid like a desk.
 inline constexpr uint8_t kTintCabinet = 0x08;
+// wallTint bits 0..2 on WallMat::Desk: what piece of furniture it is (a desk unless a building's use says otherwise).
+// All are solid low furniture like a desk; only the look differs.
+enum class Furniture : uint8_t { Desk = 0, Bed, Counter, Table, Bench };
+inline constexpr uint8_t kTintFurniture = 0x07;
+inline Furniture furnitureOf(uint8_t tint) {
+    const uint8_t f = tint & kTintFurniture;
+    return f <= static_cast<uint8_t>(Furniture::Bench) ? static_cast<Furniture>(f) : Furniture::Desk;
+}
 // The same bit on WallMat::Rock: one ring of a hill, a step of a slope that soldiers walk up and down like the player
 // (it is open to the nav grid and to their movement; it still blocks sight and rounds below its top). Bits 0..2 are
 // the rock's look (6 ledge, 7 earth bank).

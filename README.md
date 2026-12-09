@@ -609,6 +609,8 @@ The map browser places scroll instructions and the scrollbar below its tabs.
 
 There are nine randomised layouts, each built from buildings with several entrances, rooms split so every room is reachable, and cover placed with clearance from doorways.
 
+Refitted interiors use furniture suited to their rooms, including clinic beds, shop counters, house tables and workshop benches. Warehouse halls keep randomly scattered street vehicles and containers outside.
+
 - **Compound:** a walled base. A parade ground, offices, barracks, a warehouse and motor pools are laid out on a ring road.
 - **Warehouse:** a racked hall with long aisles and cross aisles, a staging area, an office annex, a container yard and a gate checkpoint.
 - **Office:** a corridor grid with furnished offices (desks at the walls with chairs, filing cabinets, plants, whiteboards), cubicle floors and an open-air atrium.
@@ -727,7 +729,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.100.2
+version 12.103.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

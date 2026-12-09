@@ -126,6 +126,7 @@ void MapGenerator::shiftLayout(int dx, int dy) {
         move(b.r);
         move(b.in);
     }
+    for (Shed& sh : sheds_) move(sh.r);
     if (featured_.width > 0) move(featured_);
     for (IRect& r : reserved_) move(r);
     for (Opening& o : openings_) {
