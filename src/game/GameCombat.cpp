@@ -456,7 +456,10 @@ void Game::shootOne() {
         // It closes on the crosshair line where it is when it leaves the gun: the muzzle is a little ahead of the eye,
         // where looking up or down has already lifted (or dropped) that line by the slope times that distance.
         // (Steep, it started mostly on the line already: what is left is small, and it is all closed.)
-        bullet.vConv = (0.52 + eyeLift + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
+        // The line is the eye's (the crosshair is on the horizon, drawn at the eye's height: see projectHeight), 0.02
+        // over it as it always was standing. Crouched it is the crouched eye: closing on the standing 0.52 put a
+        // crouched round 0.17 of a storey over the crosshair (#21).
+        bullet.vConv = (eyeFrac() + 0.02 + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
@@ -1236,18 +1239,27 @@ Vec2 Game::barrelProbe(double& reachOut) const {
 
 // A round flying `legs` this frame, at height hEnd (storeys over this floor) where the last leg ends, against the
 // soldiers on a flight of stairs (Transits, drawn on the treads). The height is taken where it passes each one: a
-// steep round climbs a lot in one frame. True when one is hit (he is hurt, or falls on this floor).
-bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped) {
+// steep round climbs a lot in one frame. True when one is hit (he is hurt, or falls on this floor). The one the round
+// meets first is hit, and only if that is less than `within` units along the legs.
+bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped,
+                         double within) {
     const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
             / std::max(1.0, bullet.speed);
+    size_t best = transits.size();
+    double bestAt = within, bestH = 0, bestRel = 0, bestX = 0, bestY = 0;   // (where he is, on the treads)
     for (size_t ti = 0; ti < transits.size(); ti++) {
         Enemy walker = transits[ti].enemy;   // (placed on the treads by transitOnFlight)
         double rise = 0;
         if (!transitOnFlight(transits[ti], walker, rise)) {
             continue;
         }
+        double before = 0;   // (how far along the legs this leg starts)
         for (const BulletLeg& leg : legs) {
             const Bullet probe = alongLeg(bullet, leg);
+            const double lx = leg.x1 - leg.x0, ly = leg.y1 - leg.y0, legLen = std::hypot(lx, ly);
+            const double at = before + (legLen > 1e-6 ? std::clamp(((walker.x - leg.x0) * lx + (walker.y - leg.y0) * ly)
+                                                                   / legLen, 0.0, legLen) : 0.0);
+            before += legLen;
             // Ground from where it passes him to the end of the last leg, along the flight (so the stretches the
             // sweep skips, through glass, a low prop or a wall it punched, count too).
             double hAt = hEnd;
@@ -1257,34 +1269,43 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 hAt = hEnd - slope * std::max(0.0, toEnd);
             }
             const double rel = hAt - rise;   // the round's height over the tread he is on
-            if (std::fabs(rel - 0.52) >= 0.32 || !lineHits(probe, walker)) {
+            if (at >= bestAt || std::fabs(rel - 0.52) >= 0.32 || !lineHits(probe, walker)) {
                 continue;
             }
-            const bool head = rel > 0.74;
-            createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
-            shotsHit++;
-            hitMarkerT = 0.22;
-            hitMarkerKill = false;
-            Transit& tr = transits[ti];
-            tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
-            flinchEnemy(tr.enemy, bullet.damage, bullet.px - walker.x, bullet.py - walker.y);
-            tr.enemy.flash = 0.12;
-            if (tr.enemy.health <= 0) {
-                // Down on the flight: he falls where he was, on this floor.
-                Enemy body = tr.enemy;
-                body.x = walker.x;
-                body.y = walker.y;
-                body.health = 1;
-                transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(ti));
-                enemies.push_back(body);
-                killEnemy(enemies.back(), head);
-                hitMarkerKill = true;
-            }
-            hitSound(head, hitMarkerKill);
-            return true;
+            best = ti;
+            bestAt = at;
+            bestH = hAt;
+            bestRel = rel;
+            bestX = walker.x;
+            bestY = walker.y;
+            break;
         }
     }
-    return false;
+    if (best == transits.size()) {
+        return false;
+    }
+    const bool head = bestRel > 0.74;
+    createHitParticles(bestX, bestY, bestH);   // (a body: no wall flash, #123)
+    shotsHit++;
+    hitMarkerT = 0.22;
+    hitMarkerKill = false;
+    Transit& tr = transits[best];
+    tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
+    flinchEnemy(tr.enemy, bullet.damage, bullet.px - bestX, bullet.py - bestY);
+    tr.enemy.flash = 0.12;
+    if (tr.enemy.health <= 0) {
+        // Down on the flight: he falls where he was, on this floor.
+        Enemy body = tr.enemy;
+        body.x = bestX;
+        body.y = bestY;
+        body.health = 1;
+        transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(best));
+        enemies.push_back(body);
+        killEnemy(enemies.back(), head);
+        hitMarkerKill = true;
+    }
+    hitSound(head, hitMarkerKill);
+    return true;
 }
 
 // World position the crosshair is aimed at: the wall/door point under the
@@ -1999,11 +2020,16 @@ int Game::grenadeParts(size_t i, GrenadePart out[3]) const {
                 out[1].y1 = y1 - r.height * 0.22;
             }
             return 2;
-        case WallMat::Desk:                // the top: a throw rolls under it, between the legs
-            // (A filing cabinet is solid all the way down: a throw, and a bullet hole, meet its sides.)
-            out[0] = {x0, y0, x1, y1, (wallTint[i] & kTintCabinet) ? 0.0 : std::max(0.0, top - 5.0 / cfg::WALL_WORLD_HEIGHT),
-                      top};
+        case WallMat::Desk: {              // the top: a throw rolls under it, between the legs
+            // (A filing cabinet and a counter are solid all the way down: a throw, and a bullet hole, meet their
+            // sides. A bed is solid from its frame up: see GameWallMesh appendBed.)
+            const Furniture f = furnitureOf(wallTint[i]);
+            const double z0 = (wallTint[i] & kTintCabinet) || f == Furniture::Counter ? 0.0
+                    : f == Furniture::Bed ? top * 0.45
+                    : std::max(0.0, top - 5.0 / cfg::WALL_WORLD_HEIGHT);
+            out[0] = {x0, y0, x1, y1, z0, top};
             return 1;
+        }
         case WallMat::Tree: {              // the trunk (it tapers into the crown, which a throw goes through)
             const double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, hr = r.width * 0.5 * 0.8;
             out[0] = {cx - hr, cy - hr, cx + hr, cy + hr, 0, top * 0.55};
@@ -3194,8 +3220,6 @@ void Game::destroyWall(int wallIdx) {
 }
 
 void Game::updateProjectiles(double dt) {
-    const Vec2 e = eye();
-
     // ---- player bullets ----
     size_t keep = 0;
     for (size_t bi = 0; bi < bullets.size(); bi++) {
@@ -3360,49 +3384,69 @@ void Game::updateProjectiles(double dt) {
                       sound::Category::Impact, -1, 0.3);
         }
 
+        // The soldier the round meets first (nearest along its legs), here or on a flight of stairs below.
         bool hit = false;
-        for (const BulletLeg& leg : path.legs) {
-            const Bullet probe = alongLeg(bullet, leg);
-            // Screen-space Y of this bullet from its real 3D height, so hits
-            // line up with the rendered tracer and crosshair.
-            double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
-            int bulletScreenY = projectHeight(bDist, bullet.height01).y;
+        {
             // Height gained per unit of ground covered (a steep round changes height a lot within one frame's leg).
             const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
                     / std::max(1.0, bullet.speed);
-            const double legLen = std::hypot(probe.x - probe.px, probe.y - probe.py);
-            for (Enemy& enemy : enemies) {
-                if (enemy.dead) {
-                    continue;
-                }
-                double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
-                // The round's height where it passes the soldier, not at the end of the leg.
-                double hAt = bullet.height01;
-                const bool clamped = std::fabs(bullet.height01 - 0.05) < 1e-4 || std::fabs(bullet.height01) >= 1.1999;   // skimming the floor or ceiling
-                if (legLen > 1e-6 && !clamped) {
-                    const double t = std::max(0.0, std::min(1.0, ((enemy.x - probe.px) * (probe.x - probe.px)
-                                                                + (enemy.y - probe.py) * (probe.y - probe.py)) / (legLen * legLen)));
-                    hAt = bullet.height01 - slope * legLen * (1.0 - t);
-                    bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y;
-                }
-                const double ez = standZ(enemy);   // up on a hill: his body is that much higher
-                const double tall = 1.0 - bal::DUCK_SHORTER * enemy.crouch;   // ducked: a smaller, lower target (#120)
-                if (std::fabs(hAt - ez - 0.52 * tall) < 0.30 * tall
-                        && lineHits(probe, enemy)
-                        && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
-                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
-                    createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
-                    damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
-                    shotsHit++;
-                    hitMarkerT = 0.22;
-                    hitMarkerKill = enemy.dead;
-                    hitSound(head, hitMarkerKill);
-                    hit = true;
-                    break;
-                }
+            const bool clamped = std::fabs(bullet.height01 - 0.05) < 1e-4 || std::fabs(bullet.height01) >= 1.1999;   // skimming the floor or ceiling
+            double after = 0;   // ground the round covers after the leg being looked at (bullet.height01 is at the end)
+            for (const BulletLeg& leg : path.legs) {
+                after += std::hypot(leg.x1 - leg.x0, leg.y1 - leg.y0);
             }
-            if (hit) {
-                break;
+            Enemy* first = nullptr;
+            double firstAt = 1e18, firstH = 0, before = 0;
+            int firstY = 0;
+            for (const BulletLeg& leg : path.legs) {
+                const Bullet probe = alongLeg(bullet, leg);
+                const double legLen = std::hypot(probe.x - probe.px, probe.y - probe.py);
+                after -= legLen;
+                for (Enemy& enemy : enemies) {
+                    if (enemy.dead) {
+                        continue;
+                    }
+                    const double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
+                    const double t = legLen > 1e-6 ? std::max(0.0, std::min(1.0, ((enemy.x - probe.px) * (probe.x - probe.px)
+                                                                + (enemy.y - probe.py) * (probe.y - probe.py)) / (legLen * legLen))) : 0.0;
+                    const double at = before + t * legLen;
+                    if (at >= firstAt) {
+                        continue;
+                    }
+                    // The round's height where it passes the soldier: less what it still climbs on the rest of this
+                    // leg and on every later leg of the frame.
+                    const double hAt = clamped ? bullet.height01 : bullet.height01 - slope * (legLen * (1.0 - t) + after);
+                    // Screen-space Y of the round from its real 3D height, so hits line up with the rendered tracer
+                    // and crosshair.
+                    const int bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y;
+                    const double ez = standZ(enemy);   // up on a hill: his body is that much higher
+                    const double tall = 1.0 - bal::DUCK_SHORTER * enemy.crouch;   // ducked: a smaller, lower target (#120)
+                    if (std::fabs(hAt - ez - 0.52 * tall) < 0.30 * tall
+                            && lineHits(probe, enemy)
+                            && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
+                        first = &enemy;
+                        firstAt = at;
+                        firstH = hAt;
+                        firstY = bulletScreenY;
+                    }
+                }
+                before += legLen;
+            }
+            // A soldier on a flight of stairs (between floors: a Transit, drawn on the treads) can be shot there too,
+            // when the round meets him before anyone on this floor.
+            hit = shootTransits(bullet, path.legs, bullet.height01, clamped, firstAt);
+            if (!hit && first) {
+                Enemy& enemy = *first;
+                const double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
+                const double tall = 1.0 - bal::DUCK_SHORTER * enemy.crouch;
+                const bool head = headshotY(firstY, enemyDistance, -standZ(enemy), tall);
+                createHitParticles(enemy.x, enemy.y, firstH);   // (no wall flash or ring on a body, #123)
+                damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
+                shotsHit++;
+                hitMarkerT = 0.22;
+                hitMarkerKill = enemy.dead;
+                hitSound(head, hitMarkerKill);
+                hit = true;
             }
         }
         // A round that goes by a soldier close but misses rattles him (suppression): the closest approach over the
@@ -3437,11 +3481,6 @@ void Game::updateProjectiles(double dt) {
                                                                        bal::ENEMY_SUPPRESS_FLINCH_MAX));
                 }
             }
-        }
-        // A soldier on a flight of stairs (between floors: a Transit, drawn on the treads) can be shot there too.
-        if (!hit) {
-            const bool clamped = std::fabs(bullet.height01 - 0.05) < 1e-4 || std::fabs(bullet.height01) >= 1.1999;
-            hit = shootTransits(bullet, path.legs, bullet.height01, clamped);
         }
         if (!hit && bulletHitsCar(bullet, path, h0)) {
             hit = true;

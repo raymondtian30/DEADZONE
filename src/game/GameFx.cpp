@@ -949,6 +949,22 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
             break;
         }
         case WallMat::Desk: {
+            const Furniture f = furnitureOf(wallTint[wallIdx]);
+            if (f == Furniture::Bed) {
+                r = 226; g = 226; b = 220;   // white sheet over a grey frame
+                if (v01 > 0.55) {
+                    r = 140; g = 144; b = 150;
+                }
+                break;
+            }
+            if (f != Furniture::Desk) {
+                r = 122; g = 86; b = 54;     // a counter, table or workbench: wood all the way down
+                if (v01 < 0.12) {
+                    const bool worktop = f == Furniture::Counter;
+                    r = worktop ? 206 : 168; g = worktop ? 198 : 128; b = worktop ? 180 : 84;
+                }
+                break;
+            }
             r = 58; g = 56; b = 54;
             if (v01 < 0.14) {
                 r = 128; g = 98; b = 66;  // desktop edge
@@ -1119,7 +1135,13 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
             r = 40 + leaf / 2; g = 92 + leaf; b = 42 + leaf / 3;
             break;
         }
-        case WallMat::Desk: r = 132; g = 102; b = 70; break;
+        case WallMat::Desk:
+            switch (furnitureOf(wallTint[wallIdx])) {
+                case Furniture::Bed: r = 230; g = 230; b = 224; break;      // the sheet
+                case Furniture::Counter: r = 206; g = 198; b = 180; break;  // a pale worktop
+                default: r = 132; g = 102; b = 70; break;
+            }
+            break;
         case WallMat::Cardboard: {
             const bool tape = std::abs((wx & 63) - 32) < 3;
             r = tape ? 214 : 190; g = tape ? 190 : 152; b = tape ? 140 : 100;

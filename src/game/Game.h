@@ -1020,7 +1020,9 @@ private:
     double otherFloorWallHit(int level, double x0, double y0, double x1, double y1, double h) const;
     // A player round flying in the floor up or down the stairwell: false when it stopped.
     bool flyWellRound(Bullet& bullet);
-    bool shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped);   // soldiers on a flight
+    // soldiers on a flight (only one met within `within` units along the legs: something nearer was hit first)
+    bool shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped,
+                       double within = 1e18);
     // Soldiers on the floor up or down a stairwell who can see you through it shoot at you.
     void updateWellFire(double dt);
     // Whether soldier e on `level` (a storey up, dz +1, or down, -1, through flight s) has a clear line to your eye.
