@@ -243,28 +243,27 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
                        const gunmodel::GrenadeInWorld* world) {
     if (gunmodel::grenadeModel(kind) != nullptr) {
         static thread_local m3::RasterOut out;
-        if (gunmodel::rasterGrenade(kind, cx, cy, r, roll, lit, WIDTH, HEIGHT, world, out)) {
-            g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
-        }
-        const double tx = cx + std::sin(roll) * r * 0.82, ty = cy - std::cos(roll) * r * 0.82;
-        if (blink > 0 && world != nullptr && world->sceneDepth != nullptr && tx >= 0 && ty >= 0 && tx < WIDTH && ty < HEIGHT
+        m3::V3 lightScreen;
+        if (!gunmodel::rasterGrenade(kind, cx, cy, r, roll, lit, WIDTH, HEIGHT, world, out,
+                                     blink > 0 ? &lightScreen : nullptr)) return;
+        g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+        if (blink <= 0) return;
+        const double tx = lightScreen.x, ty = lightScreen.y;
+        if (world != nullptr && world->sceneDepth != nullptr && tx >= 0 && ty >= 0 && tx < WIDTH && ty < HEIGHT
             && world->sceneDepth[static_cast<size_t>(ty) * WIDTH + static_cast<size_t>(tx)] < world->depth - std::max(2.0, world->depth * 0.02)) {
-            blink = 0;   // the fuse is behind scenery
+            return;   // the fuse is behind scenery
         }
-        if (blink > 0) {
-            // The fuse light (or the flashbang's glint) pulsing on top: the top turns with the grenade as it rolls.
-            const bool flash = kind == loadout::UTIL_FLASH;
-            const double haze = world != nullptr ? std::clamp(world->haze, 0.0, 1.0) : 0.0;
-            const auto hazed = [&](RGBA c, int a) {   // the fog takes the glint like the grenade under it
-                const RGBA f = world != nullptr ? world->fog : c;
-                return RGBA(static_cast<int>(c.r + (f.r - c.r) * haze), static_cast<int>(c.g + (f.g - c.g) * haze),
-                            static_cast<int>(c.b + (f.b - c.b) * haze), static_cast<int>(a * (1.0 - haze)));
-            };
-            g.setColor(flash ? hazed(RGBA(255, 255, 220), static_cast<int>(170 * blink)) : hazed(RGBA(255, 70, 40), static_cast<int>(190 * blink)));
-            g.fillOval(tx - r * 0.18, ty - r * 0.18, r * 0.36, r * 0.36);
-            g.setColor(flash ? hazed(RGBA(255, 255, 220), static_cast<int>(60 * blink)) : hazed(RGBA(255, 90, 50), static_cast<int>(60 * blink)));
-            g.fillOval(tx - r * 0.5, ty - r * 0.5, r, r);
-        }
+        const bool flash = kind == loadout::UTIL_FLASH;
+        const double haze = world != nullptr ? std::clamp(world->haze, 0.0, 1.0) : 0.0;
+        const auto hazed = [&](RGBA c, int a) {   // the fog takes the glint like the grenade under it
+            const RGBA f = world != nullptr ? world->fog : c;
+            return RGBA(static_cast<int>(c.r + (f.r - c.r) * haze), static_cast<int>(c.g + (f.g - c.g) * haze),
+                        static_cast<int>(c.b + (f.b - c.b) * haze), static_cast<int>(a * (1.0 - haze)));
+        };
+        g.setColor(flash ? hazed(RGBA(255, 255, 220), static_cast<int>(170 * blink)) : hazed(RGBA(255, 70, 40), static_cast<int>(190 * blink)));
+        g.fillOval(tx - r * 0.18, ty - r * 0.18, r * 0.36, r * 0.36);
+        g.setColor(flash ? hazed(RGBA(255, 255, 220), static_cast<int>(60 * blink)) : hazed(RGBA(255, 90, 50), static_cast<int>(60 * blink)));
+        g.fillOval(tx - r * 0.5, ty - r * 0.5, r, r);
         return;
     }
     if (kind == loadout::UTIL_FLASH) {

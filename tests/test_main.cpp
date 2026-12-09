@@ -10268,6 +10268,22 @@ TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     CHECK(t.veilVerts() >= 4 * 41);
 }
 
+TEST(rolling_grenade_light_tracks_the_visible_model) {
+    constexpr int size = 240;
+    for (int kind : {loadout::UTIL_FRAG, loadout::UTIL_FLASH, loadout::UTIL_DECOY}) {
+        for (int i = 0; i < 8; ++i) {
+            m3::V3 light;
+            m3::RasterOut out;
+            CHECK(gunmodel::rasterGrenade(kind, 120, 120, 50, i * 3.141592653589793 / 4, 1, size, size,
+                                          nullptr, out, &light));
+            const int x = static_cast<int>(light.x) - out.x0, y = static_cast<int>(light.y) - out.y0;
+            CHECK(x >= 0 && x < out.w && y >= 0 && y < out.h && (out.rgba[y * out.w + x] >> 24) != 0);
+            if (i == 2) CHECK(light.x < 120);
+            if (i == 6) CHECK(light.x > 120);
+        }
+    }
+}
+
 // #50: a grenade in the world is hidden where scenery is nearer and fades into the fog, like a soldier there.
 TEST(grenade_models_in_the_world_take_the_depth_test_and_the_fog) {
     CHECK(gunmodel::grenadeModel(loadout::UTIL_FRAG) != nullptr);
