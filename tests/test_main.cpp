@@ -1850,7 +1850,7 @@ TEST(the_wall_over_a_door_is_plastered_on_the_room_side) {
             for (const w3d::Vert& v : m.v) {
                 // The patch's lower edge at the door head: the neighbouring wall's own skin runs floor to ceiling and
                 // has no corner there.
-                if (static_cast<int>(v.mat + 0.5f) != w3d::kPlaster || std::fabs(v.z - cfg::WALL_WORLD_HEIGHT * 0.68) > 0.5) continue;
+                if (static_cast<int>(v.mat + 0.5f) != w3d::kPlaster || std::fabs(v.z - cfg::WALL_WORLD_HEIGHT * cfg::DOOR_HEIGHT_FRAC) > 0.5) continue;
                 const double along = alongX ? v.x : v.y, across = alongX ? v.y : v.x;
                 const double a0 = alongX ? d.x : d.y, a1 = alongX ? d.x + d.w : d.y + d.h;
                 if (along >= a0 - 0.5 && along <= a1 + 0.5 && std::fabs(across - face0) < 0.35) {
@@ -14286,6 +14286,92 @@ TEST(every_door_on_the_large_maps_opens_onto_floor_on_both_sides) {
     }
 }
 
+TEST(generated_doors_are_person_sized_and_always_hold_a_whole_nav_cell) {
+    // #184: a single door is kDoorW (64) wide, a double door or a doorless opening between rooms kDoubleDoorW (100);
+    // only the large maps' stage gates (120) are wider doors. Every doorway of 100 or less keeps a whole 40-unit
+    // NavGrid cell inside it, so a soldier's route always has a walkable cell column through it.
+    int singles = 0, doubles = 0;
+    std::function<void(const MapLayout&, int, int)> walk = [&](const MapLayout& m, int layout, int seed) {
+        auto holdsCell = [&](int start, int width, const char* what) {
+            const int first = (start + NavGrid::CELL - 1) / NavGrid::CELL * NavGrid::CELL;
+            CHECK_MSG(first + NavGrid::CELL <= start + width, "layout %d seed %d: %s at %d, %d wide holds no nav cell",
+                      layout, seed, what, start, width);
+        };
+        for (const Door& d : m.doors) {
+            const bool alongX = d.w > d.h;
+            const int width = static_cast<int>(alongX ? d.w : d.h), start = static_cast<int>(alongX ? d.x : d.y);
+            CHECK_MSG(width <= MapGenerator::kDoubleDoorW || width == 120, "layout %d seed %d: a door %d wide", layout,
+                      seed, width);
+            singles += width == MapGenerator::kDoorW;
+            doubles += width == MapGenerator::kDoubleDoorW;
+            if (width <= MapGenerator::kDoubleDoorW) holdsCell(start, width, "door");
+            // It slides its own width, so it never pokes out past a short wall end.
+            CHECK(std::abs(alongX ? d.slideX : d.slideY) <= width);
+        }
+        for (const IRect& a : m.arches) {
+            const int width = std::max(a.width, a.height);
+            if (width <= MapGenerator::kDoubleDoorW) holdsCell(a.width > a.height ? a.x : a.y, width, "opening");
+        }
+        for (const auto& f : m.floors) {
+            if (f) walk(*f, layout, seed);
+        }
+    };
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (int seed = 1; seed <= 4; seed++) {
+            Rng rng(static_cast<uint64_t>(seed) * 17 + layout);
+            walk(MapGenerator::generate(rng, layout), layout, seed);
+        }
+    }
+    CHECK_MSG(singles > 50, "%d single doors", singles);
+    CHECK_MSG(doubles > 0, "%d double doors", doubles);
+}
+
+TEST(a_soldier_and_the_player_get_through_a_single_door) {
+    // #184: a 64-wide door in a 22-thick wall at x = 2000, its gap on the nav grid as the generator lays it.
+    const int w = MapGenerator::kDoorW;
+    const int gs = 45 * NavGrid::CELL - 12;
+    CHECK(MapGenerator::snapGapPos(gs + w / 2 + 7, w) == gs + w / 2);
+    CHECK(MapGenerator::snapGapPos(gs + w / 2 - 19, w) == gs + w / 2);
+    const std::vector<IRect> wall{{2000, 1000, 22, gs - 1000}, {2000, gs + w, 22, 1200}};
+    const Door shut(2000, gs, 22, w, 0, w);
+    {
+        // A soldier sent through it opens it and walks on.
+        GameTest t;
+        t.setMap(wall, {shut});
+        t.addEnemy(1800, gs + w / 2, 0, bal::Personality::Cautious, false);
+        t.placePlayer(3800, 3200, 0);
+        t.setGrace(0);
+        const Vec2 goal{2300, gs + w / 2.0};
+        t.run(15.0, {}, [&]() {
+            Enemy& s = t.enemy(0);
+            if (s.x < 2150) {
+                s.aw.state = AwareState::Unaware;
+                t.goTo(s, goal, 1);
+            }
+        });
+        CHECK_MSG(t.enemy(0).x > 2100, "soldier stuck at %.0f,%.0f", t.enemy(0).x, t.enemy(0).y);
+    }
+    Door open = shut;
+    open.open01 = 1;
+    for (double off : {0.0, 9.0, -9.0, 14.0, -14.0}) {
+        // The player walking straight at it, centred or a little off (then he slips round the jamb).
+        GameTest t;
+        t.setMap(wall, {open});
+        t.placePlayer(1880, gs + w / 2 + off, 0);
+        t.run(3.0, held(true));
+        CHECK_MSG(t.player().x > 2100, "offset %.0f: player stuck at %.0f,%.0f", off, t.player().x, t.player().y);
+    }
+    {
+        // Into plain wall he does not slide along it.
+        GameTest t;
+        t.setMap(wall, {open});
+        t.placePlayer(1900, 1400, 0);
+        t.run(2.0, held(true));
+        CHECK(std::abs(t.player().y - 1400) < 0.5);
+        CHECK(t.player().x < 2000 - 21);
+    }
+}
+
 TEST(the_last_soldiers_are_marked_on_other_floors_too) {
     // A soldier of the current section upstairs (or in a basement) gets a marker, with which way he is.
     GameTest t(5, 1, true);
@@ -15311,7 +15397,7 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
 TEST(doorways_are_framed_in_their_own_wall) {
     using namespace w3d;
     GameTest t(0, 1);
-    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT), doorH = H * 0.68f;
+    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT), doorH = H * static_cast<float>(cfg::DOOR_HEIGHT_FRAC);
     for (const WallMat wm : {WallMat::Brick, WallMat::Plaster}) {
         t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
         t.addZone({0, 0, cfg::MAP_W, 900}, ZoneType::Street);

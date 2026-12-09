@@ -38,6 +38,9 @@ inline constexpr double PITCH_MAX_TILT = 1.40;   // about 80 degrees with the GP
 // in pixels serves both axes, so a wall is drawn exactly as tall for its distance as it is wide. Walls, doors,
 // soldiers, projectiles and sun shadows all use it, or sprites detach from walls.
 inline constexpr double WALL_WORLD_HEIGHT = 170.0;
+// A doorway's height as a share of a storey (#184): 102 units, about 1.15 times a soldier's height (0.52 of the storey),
+// as a 2.05 m door is to a 1.8 m man. The lintel above it is drawn wall; the CPU and GPU renderers both use this.
+inline constexpr double DOOR_HEIGHT_FRAC = 0.6;
 
 // Focal length in pixels for a horizontal field of view (rectilinear: straight walls stay straight on screen).
 inline double focalPx(double fov) { return WIDTH * 0.5 / std::tan(fov * 0.5); }
