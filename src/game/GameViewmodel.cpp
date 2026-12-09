@@ -258,6 +258,24 @@ const gunmodel::Result& Game::heldGun() const {
 // and the baked sun shadow, the coloured lamps in line of sight, the flashlight, and the sky or room ambient
 // (dimmed by broken ceiling lights). Colours are normalised so a clear day in open sun comes out near white
 // (the old fixed light); dusk is warm, night and a dead room are dark. Computed once per call.
+double Game::thrownGrenadeLit(double x, double y) const {
+    double lit = 0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(x, y));
+    if (flashlightOn()) {
+        const double rel = normAng(std::atan2(y - player.y, x - player.x) - player.angle);
+        lit *= 1.0 + 0.7 * flashlightBoost(rel, std::hypot(x - player.x, y - player.y));
+    }
+    return std::min(1.1, lit);   // rasterGrenade takes up to 1.1
+}
+
+double Game::heldItemLit() const {
+    const heldgun::Light L = heldLight();
+    double sum = 0;
+    for (int i = 0; i < 3; i++) {   // as the spent cases are shaded (drawShell)
+        sum += std::clamp(L.ambient * L.ambCol[i] + (1 - L.ambient) * L.key[i] * 1.1, 0.25, 1.15) * L.brightness;
+    }
+    return std::clamp(sum / 3.0, 0.25, 1.1);
+}
+
 heldgun::Light Game::heldLight() const {
     heldgun::Light L;
     const env::Look& E = envLook;

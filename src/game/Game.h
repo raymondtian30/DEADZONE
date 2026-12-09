@@ -278,6 +278,9 @@ public:
     // The light the player stands in (#210): sun colour and shadow, nearby lamps, flashlight and the sky or room
     // ambient, as the key direction in the viewmodel's view space. Colours carry the level (brightness stays 1).
     heldgun::Light heldLight() const;
+    // One brightness (0.25..1.1) for a flat item held in view, such as a grenade in the throwing hand: the held
+    // light's ambient and key averaged, so it is dark at night and in a dead room, and lifted by the flashlight.
+    double heldItemLit() const;
     static m3::Light heldLightM3(const heldgun::Light& h) {
         m3::Light l;
         l.dir = h.dir;
@@ -1511,6 +1514,9 @@ private:
     void drawSmokeVeil(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
+    // How bright a grenade lying or flying at (x, y) is drawn (0.42..1.1): the scene's light there, lifted by the
+    // flashlight beam when it is in it, as soldiers are.
+    double thrownGrenadeLit(double x, double y) const;
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
     void drawDoorHintAt(Canvas& g, int idx, int x, int y) const;

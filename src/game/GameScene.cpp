@@ -1338,7 +1338,7 @@ void Game::drawItemDrops(Canvas& g) const {
                 // (in a tilted view the canvas turns the picture, so only the fog applies there)
                 const gunmodel::GrenadeInWorld w = grenadeInWorld(it.x, it.y, 0.05, depth, !tilted());
                 drawGrenadeSprite(g, sx, floorY - r * 0.55, r * 0.55, (it.x + it.y) * 0.04, 0.0, it.util,
-                                  0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(it.x, it.y)), &w);
+                                  thrownGrenadeLit(it.x, it.y), &w);
                 break;
             }
         }
@@ -1369,7 +1369,7 @@ void Game::drawGrenades(Canvas& g) const {
         g.setColor(RGBA(0, 0, 0, static_cast<int>(90 - std::min(60.0, air * 100))));
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
-        const double lit = 0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(gr.x, gr.y));
+        const double lit = thrownGrenadeLit(gr.x, gr.y);
         const double blink = worldsprites::fuseLight(gr, timeNow);
         if (tilted()) {
             // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.
