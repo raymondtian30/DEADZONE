@@ -4854,6 +4854,8 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     }
     CHECK(hints::text(hints::EMPTY, key).find("<" + std::to_string(settings::ACT_CHECK_AMMO) + ">") != std::string::npos);
     CHECK(hints::text(hints::GPS, key).find("<" + std::to_string(settings::ACT_BIG_MAP) + ">") != std::string::npos);
+    CHECK(hints::text(hints::HUD, key).find("<" + std::to_string(settings::ACT_CHECK_AMMO) + ">") != std::string::npos);
+    CHECK(hints::text(hints::HUD, key).find("<" + std::to_string(settings::ACT_COMPASS) + ">") != std::string::npos);
     CHECK(hints::allBits() == (1u << hints::COUNT) - 1u);
 
     const std::string path = "build/test_profile_hints.txt";
@@ -13669,21 +13671,49 @@ TEST(the_realistic_ammo_check_says_a_word_and_never_the_count_classic_says_the_n
     t.setClassicHud(false);
     t.game.checkAmmo();
     const std::string w = t.hudMsg();
-    CHECK(w == "ABOUT HALF  -  A FEW SPARES");
+    CHECK(w == "MAG ABOUT HALF  -  A FEW SPARES  -  AUTO");
     CHECK(w.find_first_of("0123456789") == std::string::npos);
     InputState none;
     t.run(3.0, none);
     t.clearHudMsg();
     t.setClassicHud(true);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2) + "/" + std::to_string(cap) + "  SPARE MAGS 2");
+    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2 - 1) + "/" + std::to_string(cap) + "  -  SPARES 2  -  AUTO");
     // Empty magazines on the rig are not spares: eight held, no rounds in reserve.
     t.run(3.0, none);
-    t.setMag(cap, 8);
+    t.setMag(cap + 1, 8);
     t.setReserve(0);
     t.setClassicHud(false);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "FULL  -  NO SPARES");
+    CHECK(t.hudMsg() == "MAG FULL  -  NO SPARES  -  AUTO");
+}
+
+TEST(ammo_check_names_the_feed_and_keeps_classic_counts) {
+    CHECK(std::string(magwords::feedName(loadout::M4, true)) == "DRUM");
+    CHECK(std::string(magwords::feedName(loadout::RPK, false)) == "DRUM");
+    CHECK(std::string(magwords::feedName(loadout::PKM, false)) == "BELT BOX");
+    CHECK(std::string(magwords::feedName(loadout::SHOTGUN, false)) == "TUBE");
+    CHECK(std::string(magwords::feedName(loadout::M1014, false)) == "TUBE");
+    CHECK(std::string(magwords::feedName(loadout::SAIGA12, false)) == "MAG");
+
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout kit;
+    kit.primary = loadout::SNIPER;
+    t.applyKit(kit);
+    t.setMag(1, 0);   // the only round is chambered
+    t.setClassicHud(true);
+    t.game.checkAmmo();
+    CHECK(t.hudMsg() == "INTERNAL MAG 0/" + std::to_string(t.wdef().magSize) + "  -  SPARES 0  -  SEMI");
+
+    GameTest fitted;
+    fitted.setMap({});
+    fitted.profile().fit[loadout::M4].id[attach::MAG] = attach::DRUM_MAG;
+    fitted.applyKit(loadout::Loadout{});
+    fitted.setMag(fitted.wdef().magSize + 1, 0);
+    fitted.setClassicHud(false);
+    fitted.game.checkAmmo();
+    CHECK(fitted.hudMsg() == "DRUM FULL  -  NO SPARES  -  AUTO");
 }
 
 TEST(the_checked_magazine_shows_brass_down_to_where_the_rounds_end) {

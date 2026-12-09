@@ -528,6 +528,7 @@ public:
     double needle = 0, needleVel = 0;   // the compass card's heading, swinging and settling
     double ammoCheckT = -1;   // seconds into the check, -1 none
     int ammoCheckSlot = 0;
+    int ammoCheckRounds() const;
     double ammoCheckPull() const;   // 0..1 how far the magazine is out
     double ammoCheckGlance() const;  // 0..1 how far you look down at the rig
     void drawGearCheck(Canvas& g) const;
