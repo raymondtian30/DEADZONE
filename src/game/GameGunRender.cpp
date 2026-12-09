@@ -436,7 +436,7 @@ void Game::drawThrowHand(Canvas& g) const {
         kind = player.utilSel;
     }
     sleeve(g, x + r * 0.7, y + r * 0.8, 0.55, 0.84, 340, r * 0.55, r * 0.95);
-    drawGrenadeSprite(g, x, y, r, roll, 0, kind);
+    drawGrenadeSprite(g, x, y, r, roll, 0, kind, heldItemLit());   // lit like the gun in hand, not full-bright
     // Glove: palm under, fingers over the front, thumb on the lever.
     RGBA glove(30, 31, 34, static_cast<int>(255 * fade));
     g.setColor(glove);

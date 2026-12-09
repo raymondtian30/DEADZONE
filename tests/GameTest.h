@@ -809,6 +809,8 @@ struct GameTest {
     static double cone(double a) { return Game::flashlightCone(a); }
     static double fall(double d) { return Game::flashlightFall(d); }
     double flashBoost(double rel, double dist) { return game.flashlightBoost(rel, dist); }
+    double thrownGrenadeLit(double x, double y) { return game.thrownGrenadeLit(x, y); }
+    double heldItemLit() { return game.heldItemLit(); }
     void toggleLaser() { game.toggleLaser(); }
     void toggleFlash() { game.toggleFlashlight(); }
     double throwDistance(double pitch) {   // how far a frag lands from the player over its fuse

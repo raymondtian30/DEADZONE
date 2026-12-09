@@ -12556,6 +12556,32 @@ TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
     CHECK(lob < 3200);                  // but it is still a throw, not artillery
 }
 
+TEST(a_thrown_grenade_in_the_flashlight_beam_is_lit_by_it) {
+    GameTest t(0, 1);
+    t.setMap({});
+    t.setEnvironment(env::NIGHT, env::CLEAR);
+    t.placePlayer(1000, 1800, 0);
+    const double dark = t.thrownGrenadeLit(1300, 1800);
+    CHECK(dark < 0.8);
+    t.fitLaserKind(4);
+    CHECK(t.flashlightOn());
+    const double inBeam = t.thrownGrenadeLit(1300, 1800);
+    CHECK(inBeam > dark * 1.3 && inBeam <= 1.1);
+    CHECK(std::fabs(t.thrownGrenadeLit(1000, 2100) - dark) < 1e-9);   // off to the side: outside the beam
+}
+
+TEST(a_grenade_in_hand_is_dark_at_night_and_bright_by_day) {
+    GameTest t(0, 1);
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.setEnvironment(env::DAY, env::CLEAR);
+    const double day = t.heldItemLit();
+    t.setEnvironment(env::NIGHT, env::CLEAR);
+    const double night = t.heldItemLit();
+    CHECK(day > 0.8 && day <= 1.1);
+    CHECK(night < 0.6 && night >= 0.25);   // no longer the full-bright 1.0 it always was
+}
+
 TEST(classic_flashlight_reaches_the_near_floor_only_when_aimed_down) {
     GameTest t(0, 1);
     t.setMap({});
