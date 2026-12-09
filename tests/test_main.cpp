@@ -13026,6 +13026,37 @@ TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
 }
 
+TEST(display_settings_clamp_and_roundtrip) {
+    using namespace settings;
+    Settings display;
+    CHECK(display.displayMode == DISPLAY_WINDOWED);
+    const auto defaultSize = kWindowResolutions[display.windowResolution];
+    CHECK(defaultSize.width == cfg::WIDTH && defaultSize.height == cfg::HEIGHT);
+    display.displayMode = DISPLAY_BORDERLESS;
+    display.windowResolution = kWindowResolutionCount - 1;
+    const std::string path = "build/test_display_settings.txt";
+    CHECK(display.save(path));
+    Settings loaded;
+    CHECK(loaded.load(path));
+    CHECK(loaded.displayMode == display.displayMode && loaded.windowResolution == display.windowResolution);
+    {
+        std::ofstream out(path);
+        out << "settings_version " << kSettingsVersion << "\n"
+            << "display_mode 999999999999\nwindow_resolution -12\n";
+    }
+    CHECK(loaded.load(path));
+    CHECK(loaded.displayMode == DISPLAY_FULLSCREEN && loaded.windowResolution == 0);
+    {
+        std::ofstream out(path);
+        out << "settings_version " << kSettingsVersion << "\nmouse_sens 1.5\n";
+    }
+    Settings old;
+    CHECK(old.load(path));
+    CHECK(old.displayMode == DISPLAY_WINDOWED && old.windowResolution == kDefaultWindowResolution);
+    CHECK(old.mouseSens == 1.5);
+    std::remove(path.c_str());
+}
+
 TEST(settings_clamp_roundtrip_and_defaults) {
     settings::Settings s;
     CHECK(s.mouseSens == 1.0 && s.masterVolume == 1.0 && s.flashColor == settings::FLASH_WHITE && !s.invertY);

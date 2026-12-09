@@ -10,6 +10,7 @@
 #include "core/Rgba.h"
 
 class LensPass;
+struct RenderTexture;
 namespace platform { class GlCanvasPass; }
 
 // 2D affine transform with java.awt.geom.AffineTransform conventions:
@@ -107,6 +108,8 @@ public:
     // ---- lens (gfx/LensPass.h) ----
     // Everything drawn until endLens() is seen through the lens: it goes to an offscreen picture, and endLens() puts
     // that on the screen through the lens shader. false: the lens is unavailable; draw on, nothing is redirected.
+    // An outer render target for the frame, or nullptr when drawing directly to the window.
+    void setFrameTarget(const RenderTexture* target) { frameTarget_ = target; }
     bool beginLens();
     void endLens(const lens::Params& p);
 
@@ -116,6 +119,7 @@ public:
     void endTriangles();
 
 private:
+    const RenderTexture* frameTarget_ = nullptr;
     struct Pt {
         double x, y;
     };
