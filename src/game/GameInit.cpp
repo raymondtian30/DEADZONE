@@ -881,7 +881,10 @@ void Game::checkAmmo() {
     // The report: a word for the magazine and for the spares (REALISTIC), exact counts (CLASSIC).
     const int ms = std::max(1, wdef().magSize);
     const int ready = std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);   // spares with rounds in
-    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, ready));
+    const int weapon = player.slotWeapon[player.weapon];
+    const bool drum = slotFit[player.weapon].id[attach::MAG] == attach::DRUM_MAG;
+    const int loaded = ammoCheckRounds();
+    shootMsg(magwords::report(settings_.classicHud(), loaded, ms, ready, magwords::feedName(weapon, drum), fm()));
     hudMsgT = 2.2;
     ammoCheckSlot = player.weapon;
 }
@@ -892,6 +895,10 @@ double ss(double a, double b, double x) {   // smoothstep
     return k * k * (3 - 2 * k);
 }
 } // namespace
+
+int Game::ammoCheckRounds() const {
+    return std::clamp(player.mag[player.weapon] - (roundChambered() ? 1 : 0), 0, wdef().magSize);
+}
 
 double Game::ammoCheckPull() const {
     if (ammoCheckT < 0) {

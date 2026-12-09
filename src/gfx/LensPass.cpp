@@ -345,23 +345,28 @@ struct LensPass::Impl {
         return true;
     }
 
-    // The picture at the window's real resolution; the bright copy at half the logical size, so the glare (read
-    // at fixed mip levels) is as wide on a Retina screen as on a plain one.
-    void sizeTo(int w, int h, int logicalW, int logicalH) {
-        if (w == rw && h == rh && scene.id != 0) {
-            return;
-        }
-        if (scene.id != 0) {
-            UnloadRenderTexture(scene);
-            UnloadRenderTexture(bright);
-        }
+    void clearHistory() {
         for (RenderTexture2D& t : hist) {
             if (t.id != 0) {
                 UnloadRenderTexture(t);
                 t = {};
             }
         }
+        histCur = 0;
         histValid = false;
+    }
+
+    // The picture at the window's real resolution; the bright copy at half the logical size, so the glare (read
+    // at fixed mip levels) is as wide on a Retina screen as on a plain one.
+    void sizeTo(int w, int h, int logicalW, int logicalH) {
+        if (w == rw && h == rh && logicalW == lw && logicalH == lh && scene.id != 0) {
+            return;
+        }
+        if (scene.id != 0) {
+            UnloadRenderTexture(scene);
+            UnloadRenderTexture(bright);
+        }
+        clearHistory();
         rw = w;
         rh = h;
         sceneMips = 1;
@@ -379,12 +384,7 @@ struct LensPass::Impl {
             scene = {};
             bright = {};
         }
-        for (RenderTexture2D& t : hist) {
-            if (t.id != 0) {
-                UnloadRenderTexture(t);
-                t = {};
-            }
-        }
+        clearHistory();
         if (loaded && !failed) {
             UnloadShader(brightSh);
             UnloadShader(lensSh);
@@ -475,18 +475,19 @@ void LensPass::end(const lens::Params& p) {
     if (p.nvg) {
         for (RenderTexture2D& t : I.hist) {
             if (t.id == 0) {
-                t = LoadRenderTexture(I.rw, I.rh);
+                t = LoadRenderTexture(I.lw, I.lh);
                 SetTextureFilter(t.texture, TEXTURE_FILTER_BILINEAR);
                 SetTextureWrap(t.texture, TEXTURE_WRAP_CLAMP);
                 I.histValid = false;
             }
         }
+    } else {
+        I.clearHistory();
     }
     const bool toHist = p.nvg && I.hist[0].id != 0 && I.hist[1].id != 0;   // (a failed allocation: no persistence)
     if (toHist) {
         BeginTextureMode(I.hist[I.histCur]);
         ClearBackground(BLACK);
-        rlScalef(static_cast<float>(I.rw) / I.lw, static_cast<float>(I.rh) / I.lh, 1.0f);
         rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);   // keep the glow in alpha as written, not blended
         BeginBlendMode(BLEND_CUSTOM);
     } else {
