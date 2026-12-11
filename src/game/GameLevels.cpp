@@ -494,13 +494,45 @@ void Game::simulateOtherFloors(double dt) {
     }
 }
 
+// A soldier in a fight walking a flight on your floor (#31: they used to hold fire on the stairs): with a clear line
+// to you he fires single paced shots from his height on the treads, wider than standing (he is walking).
+void Game::transitFire(Transit& t) {
+    if (offFloorSim || player.health <= 0 || t.enemy.stun > 0 || t.enemy.ammo <= 0 || t.enemy.shotT > 0
+        || t.enemy.surrendered || t.enemy.aw.state != AwareState::Combat) {
+        return;
+    }
+    Enemy walker = t.enemy;
+    double rise = 0;
+    // (Only on the near half of the flight: the line test is flat and knows nothing of the floor slab he is
+    // climbing through.)
+    if (!transitOnFlight(t, walker, rise) || std::fabs(rise) >= 0.6 || !los(walker.x, walker.y, player.x, player.y)) {
+        return;
+    }
+    const double d = std::hypot(player.x - walker.x, player.y - walker.y);
+    const double spread = bal::AIM_SPREAD * walker.prof().aim * bal::AIM_SPREAD_MOVING * 1.4 * (1.0 + std::min(d, 2400.0) / 4800.0);
+    const size_t before = enemyBullets.size();
+    fireEnemyShot(walker, {player.x, player.y}, spread);
+    if (enemyBullets.size() > before) {
+        // From the tread he stands on: the round starts that much higher and comes down to you along its run.
+        Bullet& b = enemyBullets.back();
+        b.height01 += rise;
+        b.vVel -= rise / std::max(1.0, d) * b.speed;
+    }
+    t.enemy.ammo = walker.ammo;
+    t.enemy.muzzleT = walker.muzzleT;
+    t.enemy.shotT = bal::SHOT_INTERVAL * 4 * (0.9 + rand.nextDouble() * 0.4);
+}
+
 // Soldiers on the stairs reach the other floor.
 void Game::updateTransits(double dt) {
     for (size_t i = 0; i < transits.size();) {
         Transit& t = transits[i];
         t.enemy.hitT = std::max(0.0, t.enemy.hitT - dt);
+        t.enemy.muzzleT = std::max(0.0, t.enemy.muzzleT - dt);
+        t.enemy.shotT = std::max(0.0, t.enemy.shotT - dt);
         t.t -= dt;
         if (t.t > 0) {
+            transitFire(t);
             i++;
             continue;
         }
