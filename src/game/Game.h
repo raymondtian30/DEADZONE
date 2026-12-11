@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -1018,7 +1019,16 @@ private:
     // into a slope, 0 along the foot.
     std::vector<float> hillField(size_t baseWall, int n) const;
     std::vector<Vec2> hilltops() const;               // the middle of each hill's top ring (a place to watch from)
-    double standZ(const Enemy& e) const { return slopeHeightAt(e.x, e.y); }   // how high a soldier stands (on a hill)
+    // How high a soldier stands on a hill: on the smooth mound the hill is drawn as (hillField), not the top of the
+    // stepped ring under him, which floats him over the blurred summit or sinks him at a ring's edge (#32).
+    double standZ(const Enemy& e) const { return hillSurfaceAt(e.x, e.y); }
+    double hillSurfaceAt(double x, double y) const;
+    struct HillCache {
+        IRect r{};
+        std::vector<float> z;
+    };
+    mutable std::unordered_map<size_t, HillCache> hillCache_;   // base ring wall -> its mound (hillField)
+    mutable std::mutex hillCacheMu_;
     // Where you stand after taking stair s off this floor... and the free spot nearest p (for arrivals).
     Vec2 stairExitHere(const Stair& s) const;
     Vec2 freeSpotNear(Vec2 p, double margin) const;
