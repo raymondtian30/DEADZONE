@@ -1476,18 +1476,6 @@ private:
     struct DoorwayLook { w3d::Mat mat; uint32_t rgb; w3d::Mat trimMat; uint32_t trim; };
     DoorwayLook doorwayLook(bool sealed, int neighbourWall) const;
     void appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper = -1) const;
-    // A tree's or hedge's mesh (thousands of leaf cards on a map) depends only on its wall and, for a scanned tree,
-    // on how far the player was (its detail band): kept per wall index so a static rebuild (a pane broken) copies
-    // it instead of building every leaf card again (#22). Replaced when the wall at that index differs.
-    struct FoliageChunk {
-        IRect r{};
-        uint8_t tint = 0;
-        float height = -1;
-        int mat = -1, band = -1, hidden = -2;
-        std::vector<w3d::Vert> v;
-        std::vector<uint32_t> idx;
-    };
-    mutable std::vector<FoliageChunk> foliageCache_;
     void appendWorldOpenings(w3d::MeshData& m, int hiddenUpper = -1) const;
     void appendDecor(w3d::MeshData& m) const;
     void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;

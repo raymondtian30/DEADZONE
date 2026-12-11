@@ -78,7 +78,6 @@ thread_local std::vector<w3d::ModelPlacement>* recording = nullptr;
 
 Recorder::Recorder(std::vector<w3d::ModelPlacement>* out) { recording = out; }
 Recorder::~Recorder() { recording = nullptr; }
-bool recordingPlacements() { return recording != nullptr; }
 
 bool modelSize(const std::string& file, float out[3]) {
     auto it = cache.find(file);
