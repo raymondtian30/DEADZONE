@@ -93,12 +93,11 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
                         if (ok) {
                             break;
                         }
-                        if (longPathBudget <= 0 || enemy.longWait < longGate_) {
-                            waitLong = true;   // (spent, or kept for a soldier who has waited longer)
+                        if (longPathBudget <= 0) {
+                            waitLong = true;
                             break;
                         }
                         longPathBudget--;
-                        enemy.longWait = 0;
                     }
                     if (enemy.tactic == Tactic::Flank || enemy.tactic == Tactic::Ambush) {
                         // Keep out of the player's sight on the way: cells the
@@ -123,7 +122,6 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
                 enemy.needLong = waitLong;
                 if (waitLong) {
                     enemy.needPath = true;   // try again next frame, with the long search (the quick one failed)
-                    enemy.longWait += std::max(dt, 1e-3);
                 } else if (!ok) {
                     clearGoal(enemy);
                     enemy.thinkT = 0;
