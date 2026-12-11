@@ -712,6 +712,44 @@ std::vector<float> Game::hillField(size_t baseWall, int n) const {
     return z;
 }
 
+double Game::hillSurfaceAt(double x, double y) const {
+    if (gridStart.empty() || x <= 0 || y <= 0 || x >= mapW || y >= mapH) {
+        return 0;
+    }
+    // The hill's foot: the largest slope ring under the point (the rings nest).
+    const int k = cellY(y) * gridW + cellX(x);
+    int base = -1;
+    long long area = -1;
+    for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+        const int i = gridItems[j];
+        if (isSlope(static_cast<size_t>(i)) && x >= wallX0[i] && x < wallX1[i] && y >= wallY0[i] && y < wallY1[i]) {
+            const long long a = static_cast<long long>(walls[i].width) * walls[i].height;
+            if (a > area) {
+                area = a;
+                base = i;
+            }
+        }
+    }
+    if (base < 0) {
+        return 0;
+    }
+    const IRect& r = walls[static_cast<size_t>(base)];
+    const int n = bal::HILL_GRID, s = n + 1;
+    // Bilinear between the field's samples, placed as hillField places them.
+    const double fx = std::clamp((x - r.x - 0.5) / std::max(1.0, r.width - 1.0) * n, 0.0, static_cast<double>(n));
+    const double fy = std::clamp((y - r.y - 0.5) / std::max(1.0, r.height - 1.0) * n, 0.0, static_cast<double>(n));
+    const int i0 = std::min(n - 1, static_cast<int>(fx)), j0 = std::min(n - 1, static_cast<int>(fy));
+    const double tx = fx - i0, ty = fy - j0;
+    std::lock_guard<std::mutex> lock(hillCacheMu_);
+    HillCache& c = hillCache_[static_cast<size_t>(base)];
+    if (c.z.empty() || c.r.x != r.x || c.r.y != r.y || c.r.width != r.width || c.r.height != r.height) {
+        c.r = r;
+        c.z = hillField(static_cast<size_t>(base), n);   // (the same mound appendRock draws)
+    }
+    auto at = [&](int i, int j) { return static_cast<double>(c.z[static_cast<size_t>(j) * s + i]); };
+    return (at(i0, j0) * (1 - tx) + at(i0 + 1, j0) * tx) * (1 - ty) + (at(i0, j0 + 1) * (1 - tx) + at(i0 + 1, j0 + 1) * tx) * ty;
+}
+
 std::vector<Vec2> Game::hilltops() const {
     std::vector<Vec2> tops;
     for (size_t i = 0; i < walls.size(); i++) {
