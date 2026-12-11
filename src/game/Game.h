@@ -484,7 +484,6 @@ public:
     // Where the draggable parts of a previewed gun are on screen (for sliding them along the rails).
     struct PreviewHandles {
         bool hasOptic = false, hasLaser = false, hasGrip = false, hasLight = false, hasMag = false;
-        bool laserFar = false, lightFar = false;   // on the side of the gun turned away: the gun hides the part
         Vec2 optic, laser, grip, light, mag;
         // Each part's length on screen, back to front: a press anywhere on the part picks it up, not only on its dot.
         Vec2 opticA, opticB, laserA, laserB, gripA, gripB, lightA, lightB, magA, magB;
