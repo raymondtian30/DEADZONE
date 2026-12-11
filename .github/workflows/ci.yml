@@ -1,7 +1,8 @@
 # Builds the game and runs the headless suite (`make test`) on every pull request and on pushes to main (#201), split
 # over parallel jobs: one macOS build, 5 shards of the main suite, the other suites, the suite again under
 # AddressSanitizer + UndefinedBehaviorSanitizer, the model viewers and every gun rendered, screenshot smoke runs of
-# every map and menu, the SDL input test, asset and script checks, and a summary check ("CI passed").
+# every map and menu, the SDL input test, asset and script checks, the GLSL shader compile, and a summary check
+# ("CI passed").
 # macOS is the reference toolchain (Homebrew raylib, Apple clang, warnings are errors).
 # Jobs marked "(not required yet)" report but do not gate "CI passed": they fail on main today for known reasons
 # (see each job). Add them to all-passed once they pass.
@@ -243,13 +244,11 @@ jobs:
       - name: Run
         run: ./build/tests
 
-  # Every GLSL shader embedded in src/gfx compiled by glslangValidator. Not required yet: never run in CI before
-  # (#385's shader changes were not compiled), so its state is unknown.
+  # Every GLSL shader embedded in src/gfx compiled by glslangValidator.
   shaders:
-    name: GLSL shader compile (not required yet)
+    name: GLSL shader compile
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Install glslang
@@ -274,7 +273,7 @@ jobs:
   all-passed:
     name: CI passed
     if: always()
-    needs: [build, tests, other-suites, sanitizer-build, sanitizer-tests, smoke, gun-renders, sdl-input, asset-checks]
+    needs: [build, tests, other-suites, sanitizer-build, sanitizer-tests, smoke, gun-renders, sdl-input, asset-checks, shaders]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job
@@ -288,3 +287,4 @@ jobs:
           test "${{ needs.gun-renders.result }}" = success
           test "${{ needs.sdl-input.result }}" = success
           test "${{ needs.asset-checks.result }}" = success
+          test "${{ needs.shaders.result }}" = success
