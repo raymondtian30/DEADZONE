@@ -213,6 +213,8 @@ struct Transit {
     Vec2 arrive;
     Vec2 lookAt;           // what it heard, or where the player went
     bool chase = false;
+    int fromLevel = -1;    // the floor he left (#31: drawn and shot on its flight as he walks off it)
+    double total = 0;      // the whole walk, seconds (t counts down from it)
 };
 
 // The whole game: world, simulation and the raycasting renderer. The

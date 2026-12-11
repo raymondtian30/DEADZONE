@@ -403,6 +403,8 @@ void Game::stairArrivals() {
         // (as long as transitOnFlight's walk: the flight, and on to where he steps off over there)
         const double run = std::max(e.stairLen, std::hypot(e.stairArrive.x - e.stairEntry.x, e.stairArrive.y - e.stairEntry.y));
         Transit tr{e, e.stairTo, run / 150.0 + 0.05, e.stairArrive, e.stairLook, e.stairChase};
+        tr.fromLevel = curLevel;
+        tr.total = tr.t;
         tr.enemy.stairTo = -1;
         tr.enemy.hasGoal = false;
         tr.enemy.path.clear();
@@ -553,6 +555,46 @@ void Game::updateTransits(double dt) {
 }
 
 bool Game::transitOnFlight(const Transit& t, Enemy& out, double& rise) const {
+    constexpr double kSpeed = 150;   // a steady walk on the treads
+    if (t.toLevel != curLevel && t.fromLevel == curLevel && t.total > 0) {
+        // Leaving this floor (#31): up or down this floor's flight to his floor, from its end here, until he is off
+        // the far end. The flight is the one to that floor nearest where he stepped on.
+        const Stair* s = nullptr;
+        double best = 600;
+        for (const Stair& st : stairs) {
+            const Vec2 c = stairCentre(st);
+            const double d = std::hypot(c.x - t.enemy.x, c.y - t.enemy.y);
+            if (st.toLevel == t.toLevel && d < best) {
+                best = d;
+                s = &st;
+            }
+        }
+        if (s == nullptr) {
+            return false;
+        }
+        const bool alongX = s->rect.width > s->rect.height;
+        const double len = alongX ? s->rect.width : s->rect.height;
+        const double lo = alongX ? s->rect.x : s->rect.y;
+        const double across = alongX ? s->rect.y + s->rect.height / 2.0 : s->rect.x + s->rect.width / 2.0;
+        const double from = s->up ? lo : lo + len;   // this floor's end (stairAlong 0 for a flight up, 1 down)
+        const double dir = s->up ? 1.0 : -1.0;
+        const double walkT = len / kSpeed;
+        const double gone = t.total - t.t;
+        if (gone < 0 || gone >= walkT) {
+            return false;
+        }
+        const double along = from + dir * len * (gone / walkT);
+        out = t.enemy;
+        out.x = alongX ? along : across;
+        out.y = alongX ? across : along;
+        out.facing = alongX ? (dir > 0 ? 0.0 : kPi) : (dir > 0 ? kPi / 2 : -kPi / 2);
+        out.vx = std::cos(out.facing) * kSpeed;
+        out.vy = std::sin(out.facing) * kSpeed;
+        out.walk = gone * gaitRate(kSpeed, runBlend(kSpeed));
+        out.dead = false;
+        rise = stairRiseAt(*s, out.x, out.y);
+        return true;
+    }
     if (t.toLevel != curLevel) {
         return false;
     }
@@ -570,7 +612,6 @@ bool Game::transitOnFlight(const Transit& t, Enemy& out, double& rise) const {
     if (s == nullptr) {
         return false;
     }
-    constexpr double kSpeed = 150;   // a steady walk on the treads
     const bool alongX = s->rect.width > s->rect.height;
     const double len = alongX ? s->rect.width : s->rect.height;
     const double lo = alongX ? s->rect.x : s->rect.y;
