@@ -945,6 +945,7 @@ private:
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     double enemyGrenadeCd = 0;    // squad-wide: no soldier starts another throw until this runs out (#95)
     bool enemyBlast_ = false;     // a soldier's own frag is going off: the men it kills are nobody's kill (#95)
+    bool enemyRound_ = false;     // a soldier's round is striking a car or wall: a blast it sets off kills for nobody (#32)
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
