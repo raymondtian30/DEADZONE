@@ -2586,7 +2586,7 @@ void Game::particlesFlash(double x, double y) {
 void Game::addBlastEffect(double x, double y, double size) {
     // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
     blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
-    fireballs.push_back({x, y, 0.0, size, blastSeed_});
+    fireballs.push_back({x, y, 0.0, size, blastSeed_, offFloorRise()});   // (on another floor: drawn at its height)
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
