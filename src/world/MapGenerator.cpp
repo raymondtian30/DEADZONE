@@ -970,10 +970,10 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
         forceKind_ = BuildingKind::Office;
         buildings_.back().wing = true;
         // The way through: a wide doorless opening in the shared wall, where both sides are open floor.
-        auto tryOpening = [&](int ox, int ow) {
-            if (ox < wing.x + kOuterT || ox + ow > wing.x + wing.width - kOuterT) {
-                return false;
-            }
+        const int ow = 150;
+        for (int x = wing.x + wing.width / 2 - ow / 2, tries = 0; tries < 12; tries++) {
+            const int cx = wing.x + kOuterT + 40 + (tries * 97) % std::max(1, wing.width - 2 * kOuterT - 80 - ow);
+            const int ox = tries == 0 ? x : cx;
             const IRect hole{ox, sharedY, ow, kOuterT};
             const IRect approach{ox - 20, sharedY - 90, ow + 40, kOuterT + 180};
             bool clear = true;
@@ -989,25 +989,12 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
                 clear = clear && !a.intersects(approach);
             }
             if (!clear) {
-                return false;
+                continue;
             }
             carve(hole);
             L.arches.push_back(hole);
             addOpening({ox + ow / 2, ow, false}, ox + ow / 2.0, sharedY + kOuterT / 2.0, true, kOuterT);
-            return true;
-        };
-        const int ow = 150;
-        bool opened = false;
-        for (int x = wing.x + wing.width / 2 - ow / 2, tries = 0; tries < 12 && !opened; tries++) {
-            const int cx = wing.x + kOuterT + 40 + (tries * 97) % std::max(1, wing.width - 2 * kOuterT - 80 - ow);
-            opened = tryOpening(tries == 0 ? x : cx, ow);
-        }
-        // Every one of those spots blocked (#412): look along the whole shared wall, then for a door-wide gap, so
-        // the wing is never reached only through its own outside door. (No dice drawn: other maps stay the same.)
-        for (const int w : {ow, 100}) {
-            for (int ox = wing.x + kOuterT; !opened && ox + w <= wing.x + wing.width - kOuterT; ox += 10) {
-                opened = tryOpening(ox, w);
-            }
+            break;
         }
     }
 }
