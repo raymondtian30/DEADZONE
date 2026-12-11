@@ -130,9 +130,6 @@ private:
     // Steps (an up flight) or a railed opening (a down flight) in a staircase patch.
     void stairGeometry(const IRect& stair, bool up);
     bool findStairSpot(const BuildingInfo& b, bool upHere, IRect& out);
-    // A loose prop (crate, carton, drum, cooler, desk) that a stairwell may displace when nothing else fits (#412).
-    bool looseProp(size_t wall) const;
-    bool stairIgnoresProps_ = false;   // findStairSpot: loose props do not block (they are cleared afterwards)
 
     void building(const IRect& r, WallMat outer, WallMat inner, ZoneType zone, int minRoom,
                   int sidesMask, int minOpenings, bool rooms = true, int noWallMask = 0, bool wing = false);
