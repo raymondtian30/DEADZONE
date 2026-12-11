@@ -1,6 +1,7 @@
 #include "world/MapGenerator.h"
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 
 #include "core/Config.h"
@@ -2141,11 +2142,19 @@ static std::vector<IRect> stairClearance(const IRect& r) {
 }
 
 // A clear patch of floor inside a building, away from its doorways and cover.
+bool MapGenerator::looseProp(size_t wall) const {
+    const WallMat m = L.wallMat[wall];
+    return L.wallHeight[wall] < 0.99f
+           && (m == WallMat::Crate || m == WallMat::Cardboard || m == WallMat::Barrel || m == WallMat::Cooler
+               || m == WallMat::Desk);
+}
+
 bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out) {
     // How much of the building's floor can be walked from a spot before any stairs stand there is the measure a
     // flight must not lower: it may never wall a room off or cut the floor in two.
     // Prefer plenty of room round it; settle for less in tight buildings.
-    for (int tries = 0; tries < 900; tries++) {
+    // (Ignoring loose props, the search starts where it no longer asks canPlace, which counts every wall.)
+    for (int tries = stairIgnoresProps_ ? 300 : 0; tries < 900; tries++) {
         const int clearance = tries < 160 ? 50 : tries < 300 ? 32 : tries < 500 ? 18 : tries < 700 ? 8 : 0;
         const bool tall = rand_.nextBoolean();
         // Late in the search settle for a smaller patch of stairs.
@@ -2167,8 +2176,8 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out)
         } else {
             const IRect e{r.x - clearance, r.y - clearance, r.width + 2 * clearance, r.height + 2 * clearance};
             ok = true;
-            for (const IRect& w : L.walls) {
-                ok = ok && !w.intersects(e);
+            for (size_t wi = 0; wi < L.walls.size(); wi++) {
+                ok = ok && ((stairIgnoresProps_ && looseProp(wi)) || !L.walls[wi].intersects(e));
             }
             for (const Door& d : L.doors) {
                 ok = ok && !d.rect().intersects({e.x - 30, e.y - 30, e.width + 60, e.height + 60});
@@ -2177,8 +2186,8 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out)
         // Whatever else gives way in a tight building, the landings at both ends and the strips for the rails stay
         // clear: nothing may stand where you step on or off.
         for (const IRect& c : stairClearance(r)) {
-            for (const IRect& w : L.walls) {
-                ok = ok && !w.intersects(c);
+            for (size_t wi = 0; wi < L.walls.size(); wi++) {
+                ok = ok && ((stairIgnoresProps_ && looseProp(wi)) || !L.walls[wi].intersects(c));
             }
             for (const Door& d : L.doors) {
                 ok = ok && !d.rect().intersects({c.x - 10, c.y - 10, c.width + 20, c.height + 20});
@@ -2225,9 +2234,48 @@ void MapGenerator::addFloors() {
             if (basement ? !down : !(up || both)) {
                 continue;
             }
+            // Swaps in other dice for the rest of this pass and puts the map's back when the pass ends.
+            struct DiceSwap {
+                MapGenerator& g;
+                Rng saved;
+                DiceSwap(MapGenerator& gen, Rng own) : g(gen), saved(gen.rand_) { g.rand_ = own; }
+                ~DiceSwap() { g.rand_ = saved; }
+                DiceSwap(const DiceSwap&) = delete;
+                DiceSwap& operator=(const DiceSwap&) = delete;
+            };
+            std::optional<DiceSwap> ownDice;
             IRect stair;
             if (!findStairSpot(b, !basement, stair)) {
-                continue;
+                // A town building is always two storeys (#412: a main block lost its stairs to the crates and desks
+                // standing about). Look again with loose props out of the way, then clear the ones in the spot.
+                if (basement || !everyBuildingHasUpper_) {
+                    continue;
+                }
+                // On its own dice (seeded by the building and the map), so this search never shifts the map's
+                // stream: everything generated after it is the same as before (#412).
+                // The floor built below draws from them too; the map's own dice come back at the end of this pass.
+                ownDice.emplace(*this, Rng(salt_ ^ (static_cast<uint64_t>(b.r.x) * 0x9E3779B97F4A7C15ull)
+                                           ^ (static_cast<uint64_t>(b.r.y) * 0xC2B2AE3D27D4EB4Full)));
+                stairIgnoresProps_ = true;
+                const bool found = findStairSpot(b, true, stair);
+                stairIgnoresProps_ = false;
+                if (!found) {
+                    continue;
+                }
+                std::vector<IRect> keep = stairClearance(stair);
+                keep.push_back({stair.x - 90, stair.y - 90, stair.width + 180, stair.height + 180});
+                eraseWallsIf(L, [&](size_t i) {
+                    if (!looseProp(i)) {
+                        return false;
+                    }
+                    for (const IRect& k : keep) {
+                        if (L.walls[i].intersects(k)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                pruneDecor(L);
             }
             const int idx = static_cast<int>(L.floors.size());
             // The flight goes up from the ground floor to an upper floor, and up from a basement to the ground floor.
