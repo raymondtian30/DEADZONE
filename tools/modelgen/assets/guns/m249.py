@@ -100,9 +100,9 @@ def build():
     for k in range(8):
         body.add(box(296 + k * 10, 301 + k * 10, -7.2, 7.2, 49.0, 63.0), "rubber")
     for sd in (1, -1):
-        body.add(ridges(-312, -290, -112, -28, sd * 24.0, 8, side=sd, along="x"), "polymer")   # on the stock's sides
+        body.add(ridges(-414, -392, -112, -28, sd * 22.0, 8, side=sd, along="x"), "polymer")
         body.add(screw_heads([(-30, 0), (180, -8)], sd * W, side=sd, r=2.4), "steel")
-    body.add(swivel(-290, -139), "steel")                                 # under the stock (its bottom edge there)
+    body.add(swivel(-405, -128), "steel")
     body.add(ring_marks(REC_F + 20, 500, 8.8, 4, z=-26, width=3.0), "steel_black")
 
     a.align = {"bore_y": 0, "rail_top": 0.0494, "sight_y": 0.064, "rail_z0": 0.236, "rail_z1": 0.376, "rail_side": 0.024, "rail_under": -0.054}
