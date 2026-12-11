@@ -1074,6 +1074,21 @@ double Game::groundWallHit(double x0, double y0, double x1, double y1, double hG
         }
         return best >= 0 && best <= tExit;
     });
+    // A closed door down there stops the round like the walls round it (doors stand a storey tall, as they do for
+    // rounds on their own floor); an open or broken one lets it through.
+    if (hGround < 1.0) {
+        for (const DoorBox& door : g.doorBoxes) {
+            const IRect& r = door.r;
+            if (!door.solid || levelFootprint.contains(r.x + r.width / 2.0, r.y + r.height / 2.0)
+                || !segmentHitsBox(x0, y0, ca, sa, len, r)) {
+                continue;
+            }
+            const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
+            if (best < 0 || t < best) {
+                best = t;
+            }
+        }
+    }
     return best;
 }
 
