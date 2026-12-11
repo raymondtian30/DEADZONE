@@ -3572,9 +3572,7 @@ void Game::updateProjectiles(double dt) {
                     walked += std::sqrt(l2);
                 }
                 if (carAlong < playerAlong) {
-                    enemyRound_ = true;   // (a car their round blows up: the men its blast kills are nobody's kill)
                     bulletHitsCar(bullet, path, eh0);
-                    enemyRound_ = false;
                     continue;
                 }
             }
@@ -3616,9 +3614,7 @@ void Game::updateProjectiles(double dt) {
         }
         for (const BulletPath::Struck& st : path.struck) {
             if (!beforeAlly(st.x, st.y)) continue;
-            enemyRound_ = true;   // (a barrel or parked car their round blows up: not your kills)
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            enemyRound_ = false;
             const bool restsHere = !ally && path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
             if (!restsHere && !holeCovered(path, st.x, st.y)) {   // the stopped round's decal is made below
                 addBulletHole(st.x, st.y, st.h01, st.wall);
