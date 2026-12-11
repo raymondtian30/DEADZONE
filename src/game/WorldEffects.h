@@ -92,10 +92,11 @@ class Draw {
     }
 
     // A blast (#143): the soft puffs of effects/Blast.h, the same ones the canvas renderer draws.
-    void blast(double x, double y, double age, double size, uint32_t seed) {
+    // `z0` lifts the whole blast (one that went off on another floor).
+    void blast(double x, double y, double age, double size, uint32_t seed, double z0 = 0) {
         static thread_local std::vector<blastfx::Puff> puffs;
         blastfx::puffs(size, age, seed, puffs);
-        for (const blastfx::Puff& p : puffs) puff({x + p.dx, y + p.dy, p.z}, p.radius, p.color, p.alpha);
+        for (const blastfx::Puff& p : puffs) puff({x + p.dx, y + p.dy, z0 + p.z}, p.radius, p.color, p.alpha);
     }
 };
 } // namespace worldeffects
