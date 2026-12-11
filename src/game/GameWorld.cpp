@@ -658,34 +658,6 @@ double Game::slopeHeightAt(double x, double y) const {
     return top;
 }
 
-// The hill ground under a point on a floor that may not be the one swapped in (#36: a soldier in the street seen
-// from an upper floor stands on its hills, not on flat ground with his feet in the slope).
-double Game::slopeHeightOn(int level, double x, double y) const {
-    if (level == curLevel || level < 0 || level >= static_cast<int>(levels.size())) {
-        return level == curLevel ? slopeHeightAt(x, y) : 0.0;
-    }
-    const LevelData& l = levels[static_cast<size_t>(level)];
-    if (l.gridStart.empty() || x <= 0 || y <= 0 || x >= mapW || y >= mapH) {
-        return 0;
-    }
-    const int cx = std::clamp(static_cast<int>(std::floor(x / GRID_CELL)), 0, l.gridW - 1);
-    const int cy = std::clamp(static_cast<int>(std::floor(y / GRID_CELL)), 0, l.gridH - 1);
-    const size_t k = static_cast<size_t>(cy * l.gridW + cx);
-    if (k + 1 >= l.gridStart.size()) {
-        return 0;
-    }
-    double top = 0;
-    for (int j = l.gridStart[k]; j < l.gridStart[k + 1]; j++) {
-        const size_t i = static_cast<size_t>(l.gridItems[static_cast<size_t>(j)]);
-        const IRect& r = l.walls[i];
-        if (l.wallMat[i] == WallMat::Rock && (l.wallTint[i] & kTintSlope) && x >= r.x && x < r.x + r.width && y >= r.y
-            && y < r.y + r.height) {
-            top = std::max(top, static_cast<double>(l.wallHeight[i]));
-        }
-    }
-    return top;
-}
-
 bool Game::hillBase(size_t wall) const {
     if (!isSlope(wall)) {
         return false;
