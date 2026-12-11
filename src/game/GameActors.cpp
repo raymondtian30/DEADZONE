@@ -76,6 +76,16 @@ void Game::spawnEnemyPatrols() {
 void Game::updateEnemies(double dt) {
     if (subStep_ == 0) {
         pathBudget = bal::PATHS_PER_FRAME;   // per rendered frame, however many sub-steps it runs
+        // The long search goes to whoever has waited longest for it, not to the first in the list every frame
+        // (#32). If last frame's went unused (its man could not move), anyone waiting may take this one.
+        longGate_ = 0;
+        if (longPathBudget <= 0) {
+            for (const Enemy& e : enemies) {
+                if (!e.dead && e.hasGoal && e.needLong && e.stun <= 0) {
+                    longGate_ = std::max(longGate_, e.longWait);
+                }
+            }
+        }
         longPathBudget = 1;
     }
     spawnGraceT = std::max(0.0, spawnGraceT - dt);
