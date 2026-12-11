@@ -1,6 +1,7 @@
 #include "world/MapGenerator.h"
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 
 #include "core/Config.h"
@@ -2233,6 +2234,16 @@ void MapGenerator::addFloors() {
             if (basement ? !down : !(up || both)) {
                 continue;
             }
+            // Swaps in other dice for the rest of this pass and puts the map's back when the pass ends.
+            struct DiceSwap {
+                MapGenerator& g;
+                Rng saved;
+                DiceSwap(MapGenerator& gen, Rng own) : g(gen), saved(gen.rand_) { g.rand_ = own; }
+                ~DiceSwap() { g.rand_ = saved; }
+                DiceSwap(const DiceSwap&) = delete;
+                DiceSwap& operator=(const DiceSwap&) = delete;
+            };
+            std::optional<DiceSwap> ownDice;
             IRect stair;
             if (!findStairSpot(b, !basement, stair)) {
                 // A town building is always two storeys (#412: a main block lost its stairs to the crates and desks
@@ -2240,6 +2251,11 @@ void MapGenerator::addFloors() {
                 if (basement || !everyBuildingHasUpper_) {
                     continue;
                 }
+                // On its own dice (seeded by the building and the map), so this search never shifts the map's
+                // stream: everything generated after it is the same as before (#412).
+                // The floor built below draws from them too; the map's own dice come back at the end of this pass.
+                ownDice.emplace(*this, Rng(salt_ ^ (static_cast<uint64_t>(b.r.x) * 0x9E3779B97F4A7C15ull)
+                                           ^ (static_cast<uint64_t>(b.r.y) * 0xC2B2AE3D27D4EB4Full)));
                 stairIgnoresProps_ = true;
                 const bool found = findStairSpot(b, true, stair);
                 stairIgnoresProps_ = false;
