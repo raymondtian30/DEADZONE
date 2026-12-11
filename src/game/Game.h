@@ -18,6 +18,7 @@
 #include "core/AmbientBeds.h"
 #include "core/Balance.h"
 #include "core/Config.h"
+#include "core/MagWords.h"
 #include "core/Environment.h"
 #include "core/NvgBattery.h"
 #include "core/Flinch.h"
@@ -511,6 +512,7 @@ public:
     // T: the ammo check (realistic UI system 4). The gun comes round, the support hand slides the magazine part way
     // out so its witness holes and top round show, then a glance down at the pouches on the rig. No numbers.
     void checkAmmo();
+    magwords::Feed ammoFeed() const;   // what feeds the gun in hand (the ammo check names it)
     // Navigation (realistic UI system 5): K raises the left wrist and its compass; M (REALISTIC HUD) holds up a
     // handheld GPS with the map around you, north up, and the objective on its top line (GameNavigation.cpp).
     void toggleCompass();
