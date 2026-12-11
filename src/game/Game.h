@@ -1714,7 +1714,6 @@ private:
         double x, y, t;
         double size;         // 1 = grenade
         uint32_t seed = 0;   // shapes its puffs (effects/Blast.h)
-        double rise = 0;     // storeys over the player's floor (gone off on another floor while it ran, #31)
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
     uint32_t blastSeed_ = 0x2545F491u;   // advanced by each blast (addBlastEffect)

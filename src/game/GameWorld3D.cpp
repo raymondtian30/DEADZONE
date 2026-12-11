@@ -1491,8 +1491,8 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         });
     }
     for (const auto& f : fireballs) {
-        mark(f.x, f.y, (0.22 + f.rise) * kH);
-        fx.blast(f.x, f.y, f.t, f.size, f.seed, f.rise * cfg::WALL_WORLD_HEIGHT);
+        mark(f.x, f.y, 0.22 * kH);
+        fx.blast(f.x, f.y, f.t, f.size, f.seed);
     }
     for (const auto& p : particles) {
         mark(p.x, p.y, p.height01 * kH);
@@ -2203,7 +2203,7 @@ void Game::fillWorldView(w3d::View& v) const {
         w3d::PointLight p;
         p.x = static_cast<float>(f.x);
         p.y = static_cast<float>(f.y);
-        p.z = static_cast<float>(bl.z + f.rise * cfg::WALL_WORLD_HEIGHT);
+        p.z = static_cast<float>(bl.z);
         p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);

@@ -935,7 +935,7 @@ void Game::drawFireballs(Canvas& g) const {
                 continue;
             }
             const double cx = sx;
-            const double cy = projectHeight(std::max(1.0, depth), p.z / cfg::WALL_WORLD_HEIGHT + f.rise).y;
+            const double cy = projectHeight(std::max(1.0, depth), p.z / cfg::WALL_WORLD_HEIGHT).y;
             TiltScope tilt(g, *this, cx, cy);
             if (!tilt.ok) {
                 continue;
