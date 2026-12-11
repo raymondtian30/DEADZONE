@@ -2041,10 +2041,10 @@ void Game::fillWorldView(w3d::View& v) const {
     std::vector<Near> candidates;
     candidates.reserve(lights.size());
 
-    // `dz`: where the lamp's floor stands from yours (a storey down for the street seen from an upper floor).
-    auto addLamp = [&](const LightFixture& l, int index, float dz) {
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const LightFixture& l = lights[i];
         if (l.broken || (l.street && !E.lampsOn)) {
-            return;
+            continue;
         }
         w3d::PointLight p;
         p.x = static_cast<float>(l.x);
@@ -2081,23 +2081,7 @@ void Game::fillWorldView(w3d::View& v) const {
             score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
         }
 
-        p.z += dz;
-        candidates.push_back({score, p, index, 1.0f});
-    };
-    for (size_t i = 0; i < lights.size(); ++i) {
-        addLamp(lights[i], static_cast<int>(i), 0.0f);
-    }
-    // Up on an upper floor, the street lamps below light the street you see out of the windows (#44). Their
-    // indices follow this floor's own lamps.
-    size_t lampSlots = lights.size();
-    if (groundBelow()) {
-        const std::vector<LightFixture>& below = levels[0].lights;
-        for (size_t j = 0; j < below.size(); ++j) {
-            if (below[j].street) {
-                addLamp(below[j], static_cast<int>(lights.size() + j), -kH);
-            }
-        }
-        lampSlots += below.size();
+        candidates.push_back({score, p, static_cast<int>(i), 1.0f});
     }
 
     // Sort by score
@@ -2113,8 +2097,8 @@ void Game::fillWorldView(w3d::View& v) const {
     const double kFadeSpeed = 3.0;          // per second (0.3s fade)
 
     // Ensure lightFade is large enough
-    if (lightFade.size() < lampSlots) {
-        lightFade.resize(lampSlots, 0.0f);
+    if (lightFade.size() < lights.size()) {
+        lightFade.resize(lights.size(), 0.0f);
     }
 
     // Update fade states
