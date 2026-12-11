@@ -1,0 +1,134 @@
+# Merges a pull request by itself once it is done and every required check passed, then makes the release.
+#
+# "Done" is a person's (or an agent's) call, marked on the PR: it is not a draft, and it carries the label
+# `automerge`. Leave the label off (or keep the PR a draft) for work that is not finished or not verified.
+#
+# The bot merges only when the latest CI run for the PR's current commit finished with success (the run's
+# "CI passed" job gates every required check). If main moved after that run started, CI is run again first so the
+# result covers the code as it will be merged. After the merge, if README.md's `version` line names a version with no
+# release yet, it creates the GitHub release vX.Y.Z on the merge commit (CLAUDE.md: every merged PR that changes the
+# version is a release); a PR that does not change the version gets no release.
+#
+# Runs on: CI finishing for a PR, the label being added, a draft marked ready, the PR's base changing, by hand
+# (workflow_dispatch, optionally with a PR number), and every 30 minutes over all open labelled PRs. The sweep is what
+# finishes the cases GitHub sends no event for: a CI re-run started by this bot, and a stacked PR moved to main when its
+# base merged (both are done with the workflow's own token, whose actions start no new workflows).
+name: Auto-merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request:
+    types: [labeled, ready_for_review, edited]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (empty = every open PR labelled automerge)
+        required: false
+
+concurrency:
+  group: automerge   # one merge at a time, so two PRs never merge onto the same stale main
+  cancel-in-progress: false
+
+permissions:
+  contents: write        # merge, release
+  pull-requests: write   # merge
+  actions: write         # re-run CI when main moved
+
+jobs:
+  merge:
+    name: Merge when done and green
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0] != null)
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: automerge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge if done and green
+        env:
+          PR_FROM_RUN: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_FROM_EVENT: ${{ github.event.pull_request.number }}
+          PR_FROM_INPUT: ${{ github.event.inputs.pr }}
+        run: |
+          set -euo pipefail
+          # One PR: merge it if it is done, on main, and its latest CI run passed on the current main.
+          consider() {
+            local pr=$1
+            echo "::group::PR #$pr"
+            local info state draft labelled head base title run status conclusion run_id started main_time version notes
+            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,title)
+            state=$(jq -r .state <<<"$info")
+            draft=$(jq -r .isDraft <<<"$info")
+            labelled=$(jq -r --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$info")
+            head=$(jq -r .headRefOid <<<"$info")
+            base=$(jq -r .baseRefName <<<"$info")
+            title=$(jq -r .title <<<"$info")
+            if [ "$state" != OPEN ] || [ "$draft" = true ] || [ "$labelled" != true ]; then
+              echo "Not done (state $state, draft $draft, label $LABEL: $labelled): leaving it."
+              echo "::endgroup::"; return 0
+            fi
+            if [ "$base" != main ]; then
+              echo "Stacked on $base: it merges after its base does and it is moved to main."
+              echo "::endgroup::"; return 0
+            fi
+            run=$(gh run list --workflow ci.yml --commit "$head" --limit 1 \
+                    --json databaseId,status,conclusion,createdAt --jq '.[0] // empty')
+            if [ -z "$run" ]; then
+              echo "No CI run for $head yet."
+              echo "::endgroup::"; return 0
+            fi
+            status=$(jq -r .status <<<"$run")
+            conclusion=$(jq -r .conclusion <<<"$run")
+            run_id=$(jq -r .databaseId <<<"$run")
+            started=$(jq -r .createdAt <<<"$run")
+            if [ "$status" != completed ]; then
+              echo "CI run $run_id is $status: waiting for it."
+              echo "::endgroup::"; return 0
+            fi
+            if [ "$conclusion" != success ]; then
+              echo "CI run $run_id ended $conclusion: not merging."
+              echo "::endgroup::"; return 0
+            fi
+            # The run tested the PR merged onto main as main was then. If main moved since, test again first.
+            main_time=$(gh api "repos/$GH_REPO/commits/main" --jq .commit.committer.date)
+            if [[ "$main_time" > "$started" ]]; then
+              echo "main moved ($main_time) after CI run $run_id started ($started): running CI again."
+              gh run rerun "$run_id" || echo "(could not re-run it; the next sweep tries again)"
+              echo "::endgroup::"; return 0
+            fi
+            gh pr merge "$pr" --merge --delete-branch --match-head-commit "$head"
+            echo "Merged #$pr."
+            # The release, if the merged README names a new version.
+            git fetch --quiet origin main
+            version=$(git show origin/main:README.md | sed -n 's/^version //p' | head -1)
+            if [ -z "$version" ]; then
+              echo "No version line on main: no release."
+            elif gh release view "v$version" >/dev/null 2>&1; then
+              echo "v$version is already released (this PR did not change the version): no release."
+            else
+              notes=$(sed -E 's/^v[0-9]+\.[0-9]+\.[0-9]+ - //' <<<"$title")
+              gh release create "v$version" --target "$(git rev-parse origin/main)" --title "v$version" \
+                --notes "$notes (#$pr)"
+              echo "Released v$version."
+            fi
+            echo "::endgroup::"
+          }
+          pr="${PR_FROM_RUN:-${PR_FROM_EVENT:-$PR_FROM_INPUT}}"
+          if [ -n "$pr" ]; then
+            consider "$pr"
+          else
+            # The sweep: every open PR with the label, oldest first (a stacked PR's base merges before it).
+            for n in $(gh pr list --label "$LABEL" --state open --json number --jq 'sort_by(.number) | .[].number'); do
+              consider "$n"
+            done
+          fi

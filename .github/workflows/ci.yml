@@ -1,6 +1,10 @@
 # Builds the game and runs the headless suite (`make test`) on every pull request and on pushes to main (#201), split
-# over parallel jobs: one macOS build, 5 shards of the main suite, the other suites, and a summary check.
+# over parallel jobs: one macOS build, 5 shards of the main suite, the other suites, the suite again under
+# AddressSanitizer + UndefinedBehaviorSanitizer, the model viewers and every gun rendered, screenshot smoke runs of
+# every map and menu, the SDL input test, asset and script checks, and a summary check ("CI passed").
 # macOS is the reference toolchain (Homebrew raylib, Apple clang, warnings are errors).
+# Jobs marked "(not required yet)" report but do not gate "CI passed": they fail on main today for known reasons
+# (see each job). Add them to all-passed once they pass.
 name: CI
 
 on:
@@ -29,7 +33,7 @@ jobs:
       - name: Build the game and the test binaries
         env:
           CXXFLAGS: -O2 -Werror
-        run: make -j"$(sysctl -n hw.ncpu)" all build/tests build/uitests build/soundtests build/mesh_reference
+        run: make -j"$(sysctl -n hw.ncpu)" all build/tests build/uitests build/soundtests build/mesh_reference gunview lensview soldierview
       - uses: actions/upload-artifact@v4
         with:
           name: test-binaries
@@ -38,6 +42,8 @@ jobs:
             build/uitests
             build/soundtests
             build/mesh_reference
+            build/fpsgame
+            build/gunview
           retention-days: 3
 
   # The main suite split over 5 parallel jobs (a free account runs 5 macOS jobs at once, so they go in one wave) (TEST_SHARD=i/N in tests/TestRunner.h): together they run every test
@@ -90,11 +96,185 @@ jobs:
           sort -n -s -k1,1 build/mesh-reference.txt | diff -u - build/mesh-reference-reverse.txt
           ./build/mesh_reference --triangles 5 --max 520000 > build/mesh-triangles.txt
 
-  # One check to require on main: green only when the build, every shard and the other suites passed.
+  # The main suite again, built with AddressSanitizer and UndefinedBehaviorSanitizer (out-of-bounds, use after free,
+  # container overflow, signed overflow, bad casts...). Slower, so its own build and 5 shards.
+  sanitizer-build:
+    name: Sanitizer build (ASan + UBSan)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the main suite with sanitizers
+        env:
+          CXXFLAGS: -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined
+          LDFLAGS: -fsanitize=address,undefined
+        run: make -j"$(sysctl -n hw.ncpu)" build/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-tests
+          path: build/tests
+          retention-days: 3
+
+  sanitizer-tests:
+    name: Sanitizer tests (shard ${{ matrix.shard }}/5)
+    needs: sanitizer-build
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sanitizer-tests
+          path: build
+      - name: Run shard ${{ matrix.shard }} of 5 under ASan + UBSan
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/5
+          ASAN_OPTIONS: detect_container_overflow=1:abort_on_error=1:detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          chmod +x build/tests
+          ./build/tests
+
+  # The game itself: every map (layouts 0..8), night, rain, fog, storm, outside, aiming three guns, the classic
+  # renderer and HUD, the menus, the debrief and the pause screen, each built and rendered for a few frames
+  # (tools/ci_smoke.sh). Catches crashes and hangs the headless suites cannot reach. The PNGs are kept as an
+  # artifact to look at. Without a display on the runner every case reports as skipped.
+  smoke:
+    name: Game smoke runs (every map and menu)
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binaries
+          path: build
+      - name: Run
+        run: |
+          chmod +x build/fpsgame
+          tools/ci_smoke.sh build/fpsgame build/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: build/smoke
+          retention-days: 7
+
+  # Every gun, every view (hip, aimed, side; bare: also top and back), through the game's own model code and
+  # software rasteriser (build/gunview, no window). Catches model build crashes and missing model files; the PNGs
+  # are kept as an artifact for checking by eye.
+  gun-renders:
+    name: Gun model renders (every gun)
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binaries
+          path: build
+      - name: Render every gun
+        run: |
+          chmod +x build/gunview
+          mkdir -p build/gunviews/held build/gunviews/bare   # (gunview does not create its folder)
+          ./build/gunview build/gunviews/held
+          ./build/gunview build/gunviews/bare --bare
+          held=$(ls build/gunviews/held/*.png | wc -l)
+          bare=$(ls build/gunviews/bare/*.png | wc -l)
+          echo "held views: $held, bare views: $bare"
+          test "$held" -gt 0 && test "$bare" -gt "$held"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gun-renders
+          path: build/gunviews
+          retention-days: 7
+
+  # The SDL input layer of the Metal front end against the real simulation (keys, mouse capture, gamepad,
+  # focus loss), headless.
+  sdl-input:
+    name: SDL input test
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2
+        run: brew install sdl2
+      - name: Build and run
+        run: make -j"$(sysctl -n hw.ncpu)" ogre-input-test
+
+  # Assets and scripts: the Metal and GLSL shader pieces agree, every world model and the soldier skin are well
+  # formed, the UI sounds do not clip or carry DC offset, and every Python tool at least compiles.
+  asset-checks:
+    name: Asset and script checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install numpy (the sound check)
+        run: python3 -m pip install --quiet numpy
+      - name: Check
+        run: |
+          python3 tools/ogre_glsl_pieces.py --check
+          python3 tools/validate_world_models.py
+          python3 tools/validate_soldier_skin.py
+          python3 tools/check_sounds.py assets/sounds
+          find tools -name '*.py' -not -path '*/.venv/*' -print0 | xargs -0 python3 -m py_compile
+
+  # ---- Reported, not required yet ----
+
+  # The main suite on Linux (g++). Not required yet: a seed built a different map on Linux, because the std::
+  # distributions differ between C++ libraries (4 map tests fail); #493 fixes that. Add to all-passed after it.
+  linux-tests:
+    name: Linux tests (not required yet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the main suite
+        run: make -j"$(nproc)" build/tests build/mesh_reference
+      - name: Run
+        run: ./build/tests
+
+  # Every GLSL shader embedded in src/gfx compiled by glslangValidator. Not required yet: never run in CI before
+  # (#385's shader changes were not compiled), so its state is unknown.
+  shaders:
+    name: GLSL shader compile (not required yet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install glslang
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools
+      - name: Check
+        run: python3 tools/check_shaders.py
+
+  # The gunfire and footstep recordings. Not required yet: step_carpet_4 has a DC offset of 0.034 (limit 0.01).
+  gun-and-step-sounds:
+    name: Gunfire and footstep sounds (not required yet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install numpy
+        run: python3 -m pip install --quiet numpy
+      - name: Check
+        run: python3 tools/check_sounds.py assets/sounds/real
+
+  # One check to require on main: green only when every required job passed.
   all-passed:
     name: CI passed
     if: always()
-    needs: [build, tests, other-suites]
+    needs: [build, tests, other-suites, sanitizer-build, sanitizer-tests, smoke, gun-renders, sdl-input, asset-checks]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job
@@ -102,3 +282,9 @@ jobs:
           test "${{ needs.build.result }}" = success
           test "${{ needs.tests.result }}" = success
           test "${{ needs.other-suites.result }}" = success
+          test "${{ needs.sanitizer-build.result }}" = success
+          test "${{ needs.sanitizer-tests.result }}" = success
+          test "${{ needs.smoke.result }}" = success
+          test "${{ needs.gun-renders.result }}" = success
+          test "${{ needs.sdl-input.result }}" = success
+          test "${{ needs.asset-checks.result }}" = success
