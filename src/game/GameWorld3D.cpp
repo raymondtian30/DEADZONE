@@ -2099,6 +2099,18 @@ void Game::fillWorldView(w3d::View& v) const {
         }
         lampSlots += below.size();
     }
+    // In the street, the rooms of the upper floors drawn for real are lit by their own lamps (#44), a storey up.
+    if (curLevel == 0) {
+        for (const UpperMesh& u : uppers_) {
+            const std::vector<LightFixture>& up = levels[static_cast<size_t>(u.level)].lights;
+            for (size_t j = 0; j < up.size(); ++j) {
+                if (!up[j].street) {
+                    addLamp(up[j], static_cast<int>(lampSlots + j), kH + 0.5f);
+                }
+            }
+            lampSlots += up.size();
+        }
+    }
 
     // Sort by score
     std::sort(candidates.begin(), candidates.end(),
