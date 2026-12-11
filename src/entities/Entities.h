@@ -229,7 +229,6 @@ struct Enemy {
     double repathT = 0;
     bool needPath = false;
     bool needLong = false;     // the quick path search failed: the next try goes straight to the long one
-    double longWait = 0;       // seconds waited for the frame's one long search (the longest waiter gets it next)
     // ---- going to another floor: he walks to the foot of the flight on his own floor, then up or down it ----
     int stairTo = -1;          // the floor he is going to, or -1
     Vec2 stairEntry{0, 0};     // the foot of the flight here

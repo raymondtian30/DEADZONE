@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -19,7 +18,6 @@
 #include "core/AmbientBeds.h"
 #include "core/Balance.h"
 #include "core/Config.h"
-#include "core/MagWords.h"
 #include "core/Environment.h"
 #include "core/NvgBattery.h"
 #include "core/Flinch.h"
@@ -215,8 +213,6 @@ struct Transit {
     Vec2 arrive;
     Vec2 lookAt;           // what it heard, or where the player went
     bool chase = false;
-    int fromLevel = -1;    // the floor he left (#31: drawn and shot on its flight as he walks off it)
-    double total = 0;      // the whole walk, seconds (t counts down from it)
 };
 
 // The whole game: world, simulation and the raycasting renderer. The
@@ -487,7 +483,6 @@ public:
     // Where the draggable parts of a previewed gun are on screen (for sliding them along the rails).
     struct PreviewHandles {
         bool hasOptic = false, hasLaser = false, hasGrip = false, hasLight = false, hasMag = false;
-        bool laserFar = false, lightFar = false;   // on the side of the gun turned away: the gun hides the part
         Vec2 optic, laser, grip, light, mag;
         // Each part's length on screen, back to front: a press anywhere on the part picks it up, not only on its dot.
         Vec2 opticA, opticB, laserA, laserB, gripA, gripB, lightA, lightB, magA, magB;
@@ -516,7 +511,6 @@ public:
     // T: the ammo check (realistic UI system 4). The gun comes round, the support hand slides the magazine part way
     // out so its witness holes and top round show, then a glance down at the pouches on the rig. No numbers.
     void checkAmmo();
-    magwords::Feed ammoFeed() const;   // what feeds the gun in hand (the ammo check names it)
     // Navigation (realistic UI system 5): K raises the left wrist and its compass; M (REALISTIC HUD) holds up a
     // handheld GPS with the map around you, north up, and the objective on its top line (GameNavigation.cpp).
     void toggleCompass();
@@ -767,7 +761,6 @@ private:
     void switchLevel(int to, Vec2 arrive, bool seamless = false);
     void updateStairs(double dt);
     void updateTransits(double dt);
-    void transitFire(Transit& t);   // a soldier on a flight in your floor fires at you (#31)
     // A soldier coming to this floor walks the flight in the last seconds of his transit: where he is on it (out), how
     // far up (+) or down (-) from this floor his feet are, in storeys. False while he is not on it yet.
     bool transitOnFlight(const Transit& t, Enemy& out, double& rise) const;
@@ -952,7 +945,6 @@ private:
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     double enemyGrenadeCd = 0;    // squad-wide: no soldier starts another throw until this runs out (#95)
     bool enemyBlast_ = false;     // a soldier's own frag is going off: the men it kills are nobody's kill (#95)
-    bool enemyRound_ = false;     // a soldier's round is striking a car or wall: a blast it sets off kills for nobody (#32)
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -1013,23 +1005,13 @@ private:
     }
     bool isSlope(size_t wall) const { return wallMat[wall] == WallMat::Rock && (wallTint[wall] & kTintSlope); }
     double slopeHeightAt(double x, double y) const;   // the hill ground under a point (wall heights; 0 off a hill)
-    double slopeHeightOn(int level, double x, double y) const;   // the same on any floor (one stored in levels too)
     // A hill is drawn as one smooth mound over its base ring (#188); its stepped rings stay for collision and standing.
     bool hillBase(size_t wall) const;   // a slope ring no other slope ring contains: the hill's foot
     // The mound's heights (wall heights) at (n + 1) x (n + 1) points over the base ring: the rings' steps blurred
     // into a slope, 0 along the foot.
     std::vector<float> hillField(size_t baseWall, int n) const;
     std::vector<Vec2> hilltops() const;               // the middle of each hill's top ring (a place to watch from)
-    // How high a soldier stands on a hill: on the smooth mound the hill is drawn as (hillField), not the top of the
-    // stepped ring under him, which floats him over the blurred summit or sinks him at a ring's edge (#32).
-    double standZ(const Enemy& e) const { return hillSurfaceAt(e.x, e.y); }
-    double hillSurfaceAt(double x, double y) const;
-    struct HillCache {
-        IRect r{};
-        std::vector<float> z;
-    };
-    mutable std::unordered_map<size_t, HillCache> hillCache_;   // base ring wall -> its mound (hillField)
-    mutable std::mutex hillCacheMu_;
+    double standZ(const Enemy& e) const { return slopeHeightAt(e.x, e.y); }   // how high a soldier stands (on a hill)
     // Where you stand after taking stair s off this floor... and the free spot nearest p (for arrivals).
     Vec2 stairExitHere(const Stair& s) const;
     Vec2 freeSpotNear(Vec2 p, double margin) const;
@@ -1490,18 +1472,6 @@ private:
     struct DoorwayLook { w3d::Mat mat; uint32_t rgb; w3d::Mat trimMat; uint32_t trim; };
     DoorwayLook doorwayLook(bool sealed, int neighbourWall) const;
     void appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper = -1) const;
-    // A tree's or hedge's mesh (thousands of leaf cards on a map) depends only on its wall and, for a scanned tree,
-    // on how far the player was (its detail band): kept per wall index so a static rebuild (a pane broken) copies
-    // it instead of building every leaf card again (#22). Replaced when the wall at that index differs.
-    struct FoliageChunk {
-        IRect r{};
-        uint8_t tint = 0;
-        float height = -1;
-        int mat = -1, band = -1, hidden = -2;
-        std::vector<w3d::Vert> v;
-        std::vector<uint32_t> idx;
-    };
-    mutable std::vector<FoliageChunk> foliageCache_;
     void appendWorldOpenings(w3d::MeshData& m, int hiddenUpper = -1) const;
     void appendDecor(w3d::MeshData& m) const;
     void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
@@ -1740,7 +1710,6 @@ private:
         double x, y, t;
         double size;         // 1 = grenade
         uint32_t seed = 0;   // shapes its puffs (effects/Blast.h)
-        double rise = 0;     // storeys over the player's floor (gone off on another floor while it ran, #31)
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
     uint32_t blastSeed_ = 0x2545F491u;   // advanced by each blast (addBlastEffect)
@@ -2098,7 +2067,6 @@ private:
     NavGrid nav;
     int pathBudget = 0;
     int longPathBudget = 0;   // searches this frame that may run to MAX_PATH_EXPAND (one)
-    double longGate_ = 0;     // this frame's long search is for a soldier who has waited at least this long (#32)
     std::vector<SoundEvent> soundEvents;
     std::vector<float> soundField;
     double squadT = 0;

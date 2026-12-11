@@ -970,10 +970,10 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
         forceKind_ = BuildingKind::Office;
         buildings_.back().wing = true;
         // The way through: a wide doorless opening in the shared wall, where both sides are open floor.
-        auto tryOpening = [&](int ox, int ow) {
-            if (ox < wing.x + kOuterT || ox + ow > wing.x + wing.width - kOuterT) {
-                return false;
-            }
+        const int ow = 150;
+        for (int x = wing.x + wing.width / 2 - ow / 2, tries = 0; tries < 12; tries++) {
+            const int cx = wing.x + kOuterT + 40 + (tries * 97) % std::max(1, wing.width - 2 * kOuterT - 80 - ow);
+            const int ox = tries == 0 ? x : cx;
             const IRect hole{ox, sharedY, ow, kOuterT};
             const IRect approach{ox - 20, sharedY - 90, ow + 40, kOuterT + 180};
             bool clear = true;
@@ -989,25 +989,12 @@ void MapGenerator::shapedBuilding(const IRect& b, WallMat outer, WallMat inner, 
                 clear = clear && !a.intersects(approach);
             }
             if (!clear) {
-                return false;
+                continue;
             }
             carve(hole);
             L.arches.push_back(hole);
             addOpening({ox + ow / 2, ow, false}, ox + ow / 2.0, sharedY + kOuterT / 2.0, true, kOuterT);
-            return true;
-        };
-        const int ow = 150;
-        bool opened = false;
-        for (int x = wing.x + wing.width / 2 - ow / 2, tries = 0; tries < 12 && !opened; tries++) {
-            const int cx = wing.x + kOuterT + 40 + (tries * 97) % std::max(1, wing.width - 2 * kOuterT - 80 - ow);
-            opened = tryOpening(tries == 0 ? x : cx, ow);
-        }
-        // Every one of those spots blocked (#412): look along the whole shared wall, then for a door-wide gap, so
-        // the wing is never reached only through its own outside door. (No dice drawn: other maps stay the same.)
-        for (const int w : {ow, 100}) {
-            for (int ox = wing.x + kOuterT; !opened && ox + w <= wing.x + wing.width - kOuterT; ox += 10) {
-                opened = tryOpening(ox, w);
-            }
+            break;
         }
     }
 }
@@ -2154,19 +2141,11 @@ static std::vector<IRect> stairClearance(const IRect& r) {
 }
 
 // A clear patch of floor inside a building, away from its doorways and cover.
-bool MapGenerator::looseProp(size_t wall) const {
-    const WallMat m = L.wallMat[wall];
-    return L.wallHeight[wall] < 0.99f
-           && (m == WallMat::Crate || m == WallMat::Cardboard || m == WallMat::Barrel || m == WallMat::Cooler
-               || m == WallMat::Desk);
-}
-
 bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out) {
     // How much of the building's floor can be walked from a spot before any stairs stand there is the measure a
     // flight must not lower: it may never wall a room off or cut the floor in two.
     // Prefer plenty of room round it; settle for less in tight buildings.
-    // (Ignoring loose props, the search starts where it no longer asks canPlace, which counts every wall.)
-    for (int tries = stairIgnoresProps_ ? 300 : 0; tries < 900; tries++) {
+    for (int tries = 0; tries < 900; tries++) {
         const int clearance = tries < 160 ? 50 : tries < 300 ? 32 : tries < 500 ? 18 : tries < 700 ? 8 : 0;
         const bool tall = rand_.nextBoolean();
         // Late in the search settle for a smaller patch of stairs.
@@ -2188,8 +2167,8 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out)
         } else {
             const IRect e{r.x - clearance, r.y - clearance, r.width + 2 * clearance, r.height + 2 * clearance};
             ok = true;
-            for (size_t wi = 0; wi < L.walls.size(); wi++) {
-                ok = ok && ((stairIgnoresProps_ && looseProp(wi)) || !L.walls[wi].intersects(e));
+            for (const IRect& w : L.walls) {
+                ok = ok && !w.intersects(e);
             }
             for (const Door& d : L.doors) {
                 ok = ok && !d.rect().intersects({e.x - 30, e.y - 30, e.width + 60, e.height + 60});
@@ -2198,8 +2177,8 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out)
         // Whatever else gives way in a tight building, the landings at both ends and the strips for the rails stay
         // clear: nothing may stand where you step on or off.
         for (const IRect& c : stairClearance(r)) {
-            for (size_t wi = 0; wi < L.walls.size(); wi++) {
-                ok = ok && ((stairIgnoresProps_ && looseProp(wi)) || !L.walls[wi].intersects(c));
+            for (const IRect& w : L.walls) {
+                ok = ok && !w.intersects(c);
             }
             for (const Door& d : L.doors) {
                 ok = ok && !d.rect().intersects({c.x - 10, c.y - 10, c.width + 20, c.height + 20});
@@ -2248,31 +2227,7 @@ void MapGenerator::addFloors() {
             }
             IRect stair;
             if (!findStairSpot(b, !basement, stair)) {
-                // A town building is always two storeys (#412: a main block lost its stairs to the crates and desks
-                // standing about). Look again with loose props out of the way, then clear the ones in the spot.
-                if (basement || !everyBuildingHasUpper_) {
-                    continue;
-                }
-                stairIgnoresProps_ = true;
-                const bool found = findStairSpot(b, true, stair);
-                stairIgnoresProps_ = false;
-                if (!found) {
-                    continue;
-                }
-                std::vector<IRect> keep = stairClearance(stair);
-                keep.push_back({stair.x - 90, stair.y - 90, stair.width + 180, stair.height + 180});
-                eraseWallsIf(L, [&](size_t i) {
-                    if (!looseProp(i)) {
-                        return false;
-                    }
-                    for (const IRect& k : keep) {
-                        if (L.walls[i].intersects(k)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                });
-                pruneDecor(L);
+                continue;
             }
             const int idx = static_cast<int>(L.floors.size());
             // The flight goes up from the ground floor to an upper floor, and up from a basement to the ground floor.

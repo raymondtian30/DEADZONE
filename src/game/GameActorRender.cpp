@@ -41,15 +41,10 @@ void Game::drawEnemies(Canvas& g) {
     for (const Enemy& enemy : enemies) {
         who.push_back({&enemy, 0.0});
     }
-    // A living soldier on another floor stands on that floor's hills (#36): his storey drop less the hill under him.
-    // (A body lies where its ragdoll lies, which already rests on that ground.)
-    auto otherDrop = [&](const Enemy& enemy, double drop, int level) {
-        return enemy.dead && enemy.rag.active ? drop : drop - slopeHeightOn(level, enemy.x, enemy.y);
-    };
     if (groundBelow() && !brokenPanes.empty() && gpuWorldFrame) {   // the raycaster has no street below to stand them on
         for (const Enemy& enemy : levels[0].enemies) {
             if (outsideBuilding(enemy.x, enemy.y)) {
-                who.push_back({&enemy, otherDrop(enemy, 1.0, 0)});
+                who.push_back({&enemy, 1.0});
             }
         }
     }
@@ -64,7 +59,7 @@ void Game::drawEnemies(Canvas& g) {
                 nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
             }
             if (inThisBuilding && nearWell) {
-                who.push_back({&enemy, otherDrop(enemy, -static_cast<double>(otherDz), otherLevel)});
+                who.push_back({&enemy, -static_cast<double>(otherDz)});
             }
         }
     }
@@ -76,7 +71,7 @@ void Game::drawEnemies(Canvas& g) {
                 continue;
             }
             for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) {
-                who.push_back({&enemy, otherDrop(enemy, -1.0, u.level)});
+                who.push_back({&enemy, -1.0});
             }
         }
     }

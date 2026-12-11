@@ -27,7 +27,5 @@ public:
     Recorder(const Recorder&) = delete;
     Recorder& operator=(const Recorder&) = delete;
 };
-// A Recorder is live on this thread (append() records placements instead of adding triangles).
-bool recordingPlacements();
 
 } // namespace worldmodel

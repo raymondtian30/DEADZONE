@@ -2586,7 +2586,7 @@ void Game::particlesFlash(double x, double y) {
 void Game::addBlastEffect(double x, double y, double size) {
     // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
     blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
-    fireballs.push_back({x, y, 0.0, size, blastSeed_, offFloorRise()});   // (on another floor: drawn at its height)
+    fireballs.push_back({x, y, 0.0, size, blastSeed_});
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
@@ -3572,9 +3572,7 @@ void Game::updateProjectiles(double dt) {
                     walked += std::sqrt(l2);
                 }
                 if (carAlong < playerAlong) {
-                    enemyRound_ = true;   // (a car their round blows up: the men its blast kills are nobody's kill)
                     bulletHitsCar(bullet, path, eh0);
-                    enemyRound_ = false;
                     continue;
                 }
             }
@@ -3616,9 +3614,7 @@ void Game::updateProjectiles(double dt) {
         }
         for (const BulletPath::Struck& st : path.struck) {
             if (!beforeAlly(st.x, st.y)) continue;
-            enemyRound_ = true;   // (a barrel or parked car their round blows up: not your kills)
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            enemyRound_ = false;
             const bool restsHere = !ally && path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
             if (!restsHere && !holeCovered(path, st.x, st.y)) {   // the stopped round's decal is made below
                 addBulletHole(st.x, st.y, st.h01, st.wall);

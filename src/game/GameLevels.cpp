@@ -403,8 +403,6 @@ void Game::stairArrivals() {
         // (as long as transitOnFlight's walk: the flight, and on to where he steps off over there)
         const double run = std::max(e.stairLen, std::hypot(e.stairArrive.x - e.stairEntry.x, e.stairArrive.y - e.stairEntry.y));
         Transit tr{e, e.stairTo, run / 150.0 + 0.05, e.stairArrive, e.stairLook, e.stairChase};
-        tr.fromLevel = curLevel;
-        tr.total = tr.t;
         tr.enemy.stairTo = -1;
         tr.enemy.hasGoal = false;
         tr.enemy.path.clear();
@@ -467,10 +465,7 @@ void Game::simulateOtherFloors(double dt) {
         std::swap(squadT, offSquadT[li]);
         pathBudget = bal::PATHS_PER_FRAME;
         longPathBudget = 1;
-        const double gate = longGate_;
-        longGate_ = 0;   // (its own floor's waiters: first come)
         simulateEnemies(t);
-        longGate_ = gate;
         // A door a soldier up there has started opening swings open on his floor too (the per-frame door update
         // only runs for the floor you are on, so he would wait at it for ever).
         bool doorsMoved = false;
@@ -499,45 +494,13 @@ void Game::simulateOtherFloors(double dt) {
     }
 }
 
-// A soldier in a fight walking a flight on your floor (#31: they used to hold fire on the stairs): with a clear line
-// to you he fires single paced shots from his height on the treads, wider than standing (he is walking).
-void Game::transitFire(Transit& t) {
-    if (offFloorSim || player.health <= 0 || t.enemy.stun > 0 || t.enemy.ammo <= 0 || t.enemy.shotT > 0
-        || t.enemy.surrendered || t.enemy.aw.state != AwareState::Combat) {
-        return;
-    }
-    Enemy walker = t.enemy;
-    double rise = 0;
-    // (Only on the near half of the flight: the line test is flat and knows nothing of the floor slab he is
-    // climbing through.)
-    if (!transitOnFlight(t, walker, rise) || std::fabs(rise) >= 0.6 || !los(walker.x, walker.y, player.x, player.y)) {
-        return;
-    }
-    const double d = std::hypot(player.x - walker.x, player.y - walker.y);
-    const double spread = bal::AIM_SPREAD * walker.prof().aim * bal::AIM_SPREAD_MOVING * 1.4 * (1.0 + std::min(d, 2400.0) / 4800.0);
-    const size_t before = enemyBullets.size();
-    fireEnemyShot(walker, {player.x, player.y}, spread);
-    if (enemyBullets.size() > before) {
-        // From the tread he stands on: the round starts that much higher and comes down to you along its run.
-        Bullet& b = enemyBullets.back();
-        b.height01 += rise;
-        b.vVel -= rise / std::max(1.0, d) * b.speed;
-    }
-    t.enemy.ammo = walker.ammo;
-    t.enemy.muzzleT = walker.muzzleT;
-    t.enemy.shotT = bal::SHOT_INTERVAL * 4 * (0.9 + rand.nextDouble() * 0.4);
-}
-
 // Soldiers on the stairs reach the other floor.
 void Game::updateTransits(double dt) {
     for (size_t i = 0; i < transits.size();) {
         Transit& t = transits[i];
         t.enemy.hitT = std::max(0.0, t.enemy.hitT - dt);
-        t.enemy.muzzleT = std::max(0.0, t.enemy.muzzleT - dt);
-        t.enemy.shotT = std::max(0.0, t.enemy.shotT - dt);
         t.t -= dt;
         if (t.t > 0) {
-            transitFire(t);
             i++;
             continue;
         }
@@ -590,46 +553,6 @@ void Game::updateTransits(double dt) {
 }
 
 bool Game::transitOnFlight(const Transit& t, Enemy& out, double& rise) const {
-    constexpr double kSpeed = 150;   // a steady walk on the treads
-    if (t.toLevel != curLevel && t.fromLevel == curLevel && t.total > 0) {
-        // Leaving this floor (#31): up or down this floor's flight to his floor, from its end here, until he is off
-        // the far end. The flight is the one to that floor nearest where he stepped on.
-        const Stair* s = nullptr;
-        double best = 600;
-        for (const Stair& st : stairs) {
-            const Vec2 c = stairCentre(st);
-            const double d = std::hypot(c.x - t.enemy.x, c.y - t.enemy.y);
-            if (st.toLevel == t.toLevel && d < best) {
-                best = d;
-                s = &st;
-            }
-        }
-        if (s == nullptr) {
-            return false;
-        }
-        const bool alongX = s->rect.width > s->rect.height;
-        const double len = alongX ? s->rect.width : s->rect.height;
-        const double lo = alongX ? s->rect.x : s->rect.y;
-        const double across = alongX ? s->rect.y + s->rect.height / 2.0 : s->rect.x + s->rect.width / 2.0;
-        const double from = s->up ? lo : lo + len;   // this floor's end (stairAlong 0 for a flight up, 1 down)
-        const double dir = s->up ? 1.0 : -1.0;
-        const double walkT = len / kSpeed;
-        const double gone = t.total - t.t;
-        if (gone < 0 || gone >= walkT) {
-            return false;
-        }
-        const double along = from + dir * len * (gone / walkT);
-        out = t.enemy;
-        out.x = alongX ? along : across;
-        out.y = alongX ? across : along;
-        out.facing = alongX ? (dir > 0 ? 0.0 : kPi) : (dir > 0 ? kPi / 2 : -kPi / 2);
-        out.vx = std::cos(out.facing) * kSpeed;
-        out.vy = std::sin(out.facing) * kSpeed;
-        out.walk = gone * gaitRate(kSpeed, runBlend(kSpeed));
-        out.dead = false;
-        rise = stairRiseAt(*s, out.x, out.y);
-        return true;
-    }
     if (t.toLevel != curLevel) {
         return false;
     }
@@ -647,6 +570,7 @@ bool Game::transitOnFlight(const Transit& t, Enemy& out, double& rise) const {
     if (s == nullptr) {
         return false;
     }
+    constexpr double kSpeed = 150;   // a steady walk on the treads
     const bool alongX = s->rect.width > s->rect.height;
     const double len = alongX ? s->rect.width : s->rect.height;
     const double lo = alongX ? s->rect.x : s->rect.y;

@@ -658,34 +658,6 @@ double Game::slopeHeightAt(double x, double y) const {
     return top;
 }
 
-// The hill ground under a point on a floor that may not be the one swapped in (#36: a soldier in the street seen
-// from an upper floor stands on its hills, not on flat ground with his feet in the slope).
-double Game::slopeHeightOn(int level, double x, double y) const {
-    if (level == curLevel || level < 0 || level >= static_cast<int>(levels.size())) {
-        return level == curLevel ? slopeHeightAt(x, y) : 0.0;
-    }
-    const LevelData& l = levels[static_cast<size_t>(level)];
-    if (l.gridStart.empty() || x <= 0 || y <= 0 || x >= mapW || y >= mapH) {
-        return 0;
-    }
-    const int cx = std::clamp(static_cast<int>(std::floor(x / GRID_CELL)), 0, l.gridW - 1);
-    const int cy = std::clamp(static_cast<int>(std::floor(y / GRID_CELL)), 0, l.gridH - 1);
-    const size_t k = static_cast<size_t>(cy * l.gridW + cx);
-    if (k + 1 >= l.gridStart.size()) {
-        return 0;
-    }
-    double top = 0;
-    for (int j = l.gridStart[k]; j < l.gridStart[k + 1]; j++) {
-        const size_t i = static_cast<size_t>(l.gridItems[static_cast<size_t>(j)]);
-        const IRect& r = l.walls[i];
-        if (l.wallMat[i] == WallMat::Rock && (l.wallTint[i] & kTintSlope) && x >= r.x && x < r.x + r.width && y >= r.y
-            && y < r.y + r.height) {
-            top = std::max(top, static_cast<double>(l.wallHeight[i]));
-        }
-    }
-    return top;
-}
-
 bool Game::hillBase(size_t wall) const {
     if (!isSlope(wall)) {
         return false;
@@ -738,44 +710,6 @@ std::vector<float> Game::hillField(size_t baseWall, int n) const {
         }
     }
     return z;
-}
-
-double Game::hillSurfaceAt(double x, double y) const {
-    if (gridStart.empty() || x <= 0 || y <= 0 || x >= mapW || y >= mapH) {
-        return 0;
-    }
-    // The hill's foot: the largest slope ring under the point (the rings nest).
-    const int k = cellY(y) * gridW + cellX(x);
-    int base = -1;
-    long long area = -1;
-    for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
-        const int i = gridItems[j];
-        if (isSlope(static_cast<size_t>(i)) && x >= wallX0[i] && x < wallX1[i] && y >= wallY0[i] && y < wallY1[i]) {
-            const long long a = static_cast<long long>(walls[i].width) * walls[i].height;
-            if (a > area) {
-                area = a;
-                base = i;
-            }
-        }
-    }
-    if (base < 0) {
-        return 0;
-    }
-    const IRect& r = walls[static_cast<size_t>(base)];
-    const int n = bal::HILL_GRID, s = n + 1;
-    // Bilinear between the field's samples, placed as hillField places them.
-    const double fx = std::clamp((x - r.x - 0.5) / std::max(1.0, r.width - 1.0) * n, 0.0, static_cast<double>(n));
-    const double fy = std::clamp((y - r.y - 0.5) / std::max(1.0, r.height - 1.0) * n, 0.0, static_cast<double>(n));
-    const int i0 = std::min(n - 1, static_cast<int>(fx)), j0 = std::min(n - 1, static_cast<int>(fy));
-    const double tx = fx - i0, ty = fy - j0;
-    std::lock_guard<std::mutex> lock(hillCacheMu_);
-    HillCache& c = hillCache_[static_cast<size_t>(base)];
-    if (c.z.empty() || c.r.x != r.x || c.r.y != r.y || c.r.width != r.width || c.r.height != r.height) {
-        c.r = r;
-        c.z = hillField(static_cast<size_t>(base), n);   // (the same mound appendRock draws)
-    }
-    auto at = [&](int i, int j) { return static_cast<double>(c.z[static_cast<size_t>(j) * s + i]); };
-    return (at(i0, j0) * (1 - tx) + at(i0 + 1, j0) * tx) * (1 - ty) + (at(i0, j0 + 1) * (1 - tx) + at(i0 + 1, j0 + 1) * tx) * ty;
 }
 
 std::vector<Vec2> Game::hilltops() const {
@@ -1140,21 +1074,6 @@ double Game::groundWallHit(double x0, double y0, double x1, double y1, double hG
         }
         return best >= 0 && best <= tExit;
     });
-    // A closed door down there stops the round like the walls round it (doors stand a storey tall, as they do for
-    // rounds on their own floor); an open or broken one lets it through.
-    if (hGround < 1.0) {
-        for (const DoorBox& door : g.doorBoxes) {
-            const IRect& r = door.r;
-            if (!door.solid || levelFootprint.contains(r.x + r.width / 2.0, r.y + r.height / 2.0)
-                || !segmentHitsBox(x0, y0, ca, sa, len, r)) {
-                continue;
-            }
-            const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
-            if (best < 0 || t < best) {
-                best = t;
-            }
-        }
-    }
     return best;
 }
 
