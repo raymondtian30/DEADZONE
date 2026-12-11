@@ -1103,6 +1103,48 @@ struct Game::WallMeshBuilder {
 void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
     if (wallHeight[i] <= 0 || (wallTint[i] & kTintVoid)) return;
     const size_t first = m.v.size();
+    if (wallMat[i] == WallMat::Tree || wallMat[i] == WallMat::Hedge) {
+        // From the cache when this wall built the same mesh before (see foliageCache_). A tree's detail band follows
+        // WallMeshBuilder::scanned: near, the cheaper scan past 350 units, the built-in mesh past 1000.
+        const IRect& r = walls[i];
+        int band = 0;
+        if (wallMat[i] == WallMat::Tree) {
+            const float dx = (r.x + r.x + r.width) * 0.5f - static_cast<float>(player.x);
+            const float dy = (r.y + r.y + r.height) * 0.5f - static_cast<float>(player.y);
+            const float d2 = dx * dx + dy * dy;
+            band = d2 > 1000.0f * 1000.0f ? 2 : d2 > 350.0f * 350.0f ? 1 : 0;
+        }
+        if (band < 2 && wallMat[i] == WallMat::Tree && worldmodel::recordingPlacements()) {
+            // A near tree is a scanned model the renderer places itself: the build must run to record it.
+            WallMeshBuilder{*this, m, i, hiddenUpper}.append();
+            return;
+        }
+        if (foliageCache_.size() <= i) foliageCache_.resize(walls.size());
+        FoliageChunk& c = foliageCache_[i];
+        const bool same = c.r.x == r.x && c.r.y == r.y && c.r.width == r.width && c.r.height == r.height
+                          && c.tint == wallTint[i] && c.height == wallHeight[i] && c.mat == static_cast<int>(wallMat[i])
+                          && c.band == band && c.hidden == hiddenUpper;
+        if (same) {
+            const uint32_t base = static_cast<uint32_t>(first);
+            m.v.insert(m.v.end(), c.v.begin(), c.v.end());
+            m.idx.reserve(m.idx.size() + c.idx.size());
+            for (uint32_t k : c.idx) m.idx.push_back(base + k);
+            return;
+        }
+        const size_t firstIdx = m.idx.size();
+        WallMeshBuilder{*this, m, i, hiddenUpper}.append();
+        c.r = r;
+        c.tint = wallTint[i];
+        c.height = wallHeight[i];
+        c.mat = static_cast<int>(wallMat[i]);
+        c.band = band;
+        c.hidden = hiddenUpper;
+        c.v.assign(m.v.begin() + static_cast<std::ptrdiff_t>(first), m.v.end());
+        c.idx.clear();
+        c.idx.reserve(m.idx.size() - firstIdx);
+        for (size_t k = firstIdx; k < m.idx.size(); ++k) c.idx.push_back(m.idx[k] - static_cast<uint32_t>(first));
+        return;   // (a tree or hedge is never a slope or a stair tread)
+    }
     WallMeshBuilder{*this, m, i, hiddenUpper}.append();
     const IRect& r = walls[i];
     const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
