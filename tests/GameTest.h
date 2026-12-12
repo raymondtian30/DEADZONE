@@ -614,6 +614,7 @@ struct GameTest {
     std::vector<Enemy>& groundEnemies() { return game.levels[0].enemies; }
     std::vector<Grenade>& groundGrenades() { return game.levels[0].grenades; }
     std::vector<Car>& groundCars() { return game.levels[0].cars; }
+    const Game::LevelData& groundLevel() const { return game.levels[0]; }
     double groundWallHit(double x0, double y0, double x1, double y1, double h) { return game.groundWallHit(x0, y0, x1, y1, h); }
     void setPitch(double p) { game.player.pitch = p; }
     std::vector<Bullet>& playerBullets() { return game.bullets; }

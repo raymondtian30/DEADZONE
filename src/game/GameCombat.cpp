@@ -3556,6 +3556,35 @@ void Game::updateProjectiles(double dt) {
         }
         BulletPath path;
         sweepBullet(bullet, path, eh0);
+        // Up on an upper floor, a round from the street flies in your floor's frame, whose walls are only your own
+        // building's: the other buildings down there (two storeys tall where they have an upper floor) stop it as
+        // they stop yours (#31), unless it reaches you before it gets to one.
+        if (groundBelow()) {
+            double wallAlong = -1, walked = 0, hitX = 0, hitY = 0, playerAlong = 1e18;
+            for (const BulletLeg& leg : path.legs) {
+                const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy, ll = std::sqrt(l2);
+                if (playerAlong > 1e17 && lineHitsPlayer(alongLeg(bullet, leg))) {
+                    const double t = l2 > 0 ? std::clamp(((player.x - leg.x0) * dx + (player.y - leg.y0) * dy) / l2, 0.0, 1.0) : 0.0;
+                    playerAlong = walked + ll * t;
+                }
+                if (wallAlong < 0 && (outsideBuilding(leg.x0, leg.y0) || outsideBuilding(leg.x1, leg.y1))) {
+                    const double wt = groundWallHit(leg.x0, leg.y0, leg.x1, leg.y1, bullet.height01 + 1.0);
+                    if (wt >= 0) {
+                        wallAlong = walked + wt;
+                        hitX = leg.x0 + dx * wt / std::max(1e-6, ll);
+                        hitY = leg.y0 + dy * wt / std::max(1e-6, ll);
+                    }
+                }
+                walked += ll;
+            }
+            if (wallAlong >= 0 && wallAlong < playerAlong) {
+                Impact hit(hitX, hitY);
+                hit.height01 = bullet.height01;
+                impacts.push_back(hit);
+                impactSound(hitX, hitY, ImpactMat::Concrete);
+                continue;   // into a building down there (its wall is on the ground floor: no hole on yours)
+            }
+        }
         // A driving car before you on its path takes the round (you can hide behind traffic): nothing beyond it is hit.
         {
             double cx = 0, cy = 0, carAlong = 0;
