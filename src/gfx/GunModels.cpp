@@ -1170,6 +1170,12 @@ struct HandGun {
     bool has[kHandPartCount] = {};
     double hammerY = 0, hammerZ = 0;   // hammer pivot, cm, game axes
     double cylY = 0.6, chamberR = 2.65;   // revolver: cylinder axis height and the chambers' circle radius, cm
+    // Its own sights (#410), found in its parts, cm: the top of the front post and the back face of that top, and the
+    // same for the rear sight. The night-sight dots go there (the built-in pistol's spots missed by up to 7.5 mm).
+    bool sights = false;
+    bool frontOnSlide = true;   // the front post rides with the slide (false: on the frame, over the barrel)
+    double frontTop = 0, frontBack = 0, rearTop = 0, rearBack = 0;
+    double rearHalf = 0.9;      // half the rear sight's width at its top, cm (its dots sit on its two ears)
 };
 
 int partOfHandFile(const std::string& file) {
@@ -1222,6 +1228,56 @@ std::unique_ptr<HandGun> loadHandGun(int weapon) {
     hg->hammerZ = over["hammer_z"] * 100.0;
     if (over.count("cyl_y")) hg->cylY = over["cyl_y"] * 100.0;
     if (over.count("chamber_r")) hg->chamberR = over["chamber_r"] * 100.0;
+    {
+        // The sights: the highest point near the centre line in the front (or back) third of the slide (the frame on
+        // a gun without one), and the back face of that top. The rear sight may be a part of its own.
+        const m3::Model& top = hg->has[kSlide] ? hg->part[kSlide] : hg->part[kFrame];
+        double z0 = 1e9, z1 = -1e9;
+        for (const m3::Model* m : {&hg->part[kFrame], &hg->part[kSlide]})
+            for (const m3::Poly3& q : m->polys) for (int i = 0; i < q.n; i++) { z0 = std::min(z0, q.p[i].z); z1 = std::max(z1, q.p[i].z); }
+        const double third = (z1 - z0) / 3;
+        auto find = [](const m3::Model& m, double zLo, double zHi, double halfW, double& yTop, double& zBack) {
+            yTop = -1e9;
+            for (const m3::Poly3& q : m.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].z >= zLo && q.p[i].z <= zHi && std::fabs(q.p[i].x) <= halfW) yTop = std::max(yTop, q.p[i].y);
+            if (yTop < -1e8) return false;
+            zBack = 1e9;
+            for (const m3::Poly3& q : m.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].z >= zLo && q.p[i].z <= zHi && std::fabs(q.p[i].x) <= halfW && q.p[i].y >= yTop - 0.0015)
+                        zBack = std::min(zBack, q.p[i].z);
+            return true;
+        };
+        double fy = 0, fz = 0, ry = 0, rz = 0, fy2 = 0, fz2 = 0;
+        // The front post: on the slide, or on the frame over the barrel (the Desert Eagle's): the higher of the two.
+        bool front = z1 > z0 && hg->has[kSlide] && find(hg->part[kSlide], z1 - third, z1, 0.004, fy, fz);
+        if (z1 > z0 && find(hg->part[kFrame], z1 - third, z1, 0.004, fy2, fz2) && (!front || fy2 > fy)) {
+            front = true;
+            fy = fy2;
+            fz = fz2;
+            hg->frontOnSlide = false;
+        }
+        const bool rear = z1 > z0 && (hg->has[kRearSight] ? find(hg->part[kRearSight], -1e9, 1e9, 0.012, ry, rz)
+                                                         : find(top, z0, z0 + third, 0.012, ry, rz));
+        if (rear) {
+            // The rear sight's half-width at its top: where its two ears end.
+            const m3::Model& rm = hg->has[kRearSight] ? hg->part[kRearSight] : top;
+            double half = 0;
+            for (const m3::Poly3& q : rm.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].y >= ry - 0.0015 && std::fabs(q.p[i].x) <= 0.012 && std::fabs(q.p[i].z - rz) < 0.01)
+                        half = std::max(half, std::fabs(q.p[i].x));
+            if (half > 0.002) hg->rearHalf = half * 100.0;
+        }
+        if (front && rear) {
+            hg->sights = true;
+            hg->frontTop = fy * 100.0;
+            hg->frontBack = fz * 100.0;
+            hg->rearTop = ry * 100.0;
+            hg->rearBack = rz * 100.0;
+        }
+    }
     return hg;
 }
 
@@ -2449,13 +2505,18 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             b.box(0.4, 3.6, sz0 + 0.2, 1.0, 5.0, sz0 + 2.2, kBlack);                  // rear sight, right
         }
         b.box(-0.25, 3.6, sz1 - 1.6, 0.25, 4.7, sz1 - 0.6, kBlack);                   // front sight
-        keep([&] {   // night-sight dots: kept on a model-file pistol, whose sights sit where these ones do
+        auto nightDots = [&] {
             b.box(-0.18, 4.25, sz1 - 1.66, 0.18, 4.65, sz1 - 1.3, RGBA(190, 255, 180));   // front dot, on the face you see
             if (opticId == attach::NONE) {
                 b.box(-0.9, 4.2, sz0 + 0.14, -0.5, 4.8, sz0 + 0.5, RGBA(190, 255, 180));   // rear dots, proud of the back face
                 b.box(0.5, 4.2, sz0 + 0.14, 0.9, 4.8, sz0 + 0.5, RGBA(190, 255, 180));
             }
-        });
+        };
+        if (hgun == nullptr || !hgun->sights) {
+            keep(nightDots);   // (kept on a model-file pistol whose sights were not found in its parts)
+        } else {
+            nightDots();       // (built-in sights only: a model-file pistol gets its own, on its own sights, below)
+        }
         if (machine) {
             for (int k = 0; k < 3; k++) {
                 b.box(-0.9, 3.4, sz1 - 9 + k * 1.3, 0.9, 3.9, sz1 - 8.2 + k * 1.3, kBlack);       // compensator ports
@@ -2539,6 +2600,19 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         b.M.appendXf(hgun->part[kSlide], Mat3{}, B::v(0, 0, -p.slide));
         if (opticId == attach::NONE) {
             b.M.appendXf(hgun->part[kRearSight], Mat3{}, B::v(0, 0, revolver ? 0.0 : -p.slide));
+        }
+        if (hgun->sights) {
+            // Night-sight dots on the model's own sights (#410): the front one on the post's back face, the rear pair
+            // either side of the notch, proud of its back face. They ride with the slide.
+            const double dz = revolver ? 0.0 : -p.slide;
+            const double ft = hgun->frontTop, fb = hgun->frontBack + (hgun->frontOnSlide ? dz : 0.0);
+            const double rt = hgun->rearTop, rb = hgun->rearBack + dz;
+            b.box(-0.18, ft - 0.45, fb - 0.36, 0.18, ft - 0.05, fb + 0.05, RGBA(190, 255, 180));
+            if (opticId == attach::NONE) {
+                const double c = hgun->rearHalf * 0.66, hw = std::min(0.2, hgun->rearHalf * 0.3);   // on the ears
+                b.box(-c - hw, rt - 0.6, rb - 0.36, -c + hw, rt - 0.1, rb + 0.05, RGBA(190, 255, 180));
+                b.box(c - hw, rt - 0.6, rb - 0.36, c + hw, rt - 0.1, rb + 0.05, RGBA(190, 255, 180));
+            }
         }
         if (hgun->has[kHammer]) {
             // Cocks back about its pin.
