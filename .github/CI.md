@@ -16,7 +16,6 @@ or `gh workflow run CI --ref <branch>`). The repository is public, so GitHub-hos
 | Asset and script checks | ubuntu-latest | Shader pieces agree, world models and the soldier skin are well formed, UI sounds neither clip nor carry DC offset, every Python tool compiles |
 | GLSL shader compile | ubuntu-latest | `tools/check_shaders.py`: every embedded GLSL shader compiled by glslang |
 | CI passed | ubuntu-latest | Green only when all of the above passed: the one check to require on `main` |
-| Linux tests (not required yet) | ubuntu-latest | The main suite with g++. Reports only until the RNG fix (#493) lands |
 | Gunfire and footstep sounds (not required yet) | ubuntu-latest | `tools/check_sounds.py assets/sounds/real`. Reports only: `step_carpet_4` has a DC offset |
 
 A free account runs 5 macOS jobs at a time: 5 shards run in one wave (more shards would only queue and add start-up time).
