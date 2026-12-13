@@ -149,6 +149,7 @@ void Game::resetRound() {
     velX = velY = 0;
     player.health = 100;
     player.jumpH = player.jumpV = 0;
+    player.fallHurts = false;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/WaitRing.h"
 #include "game/Game.h"
 
 using namespace cfg;
@@ -386,6 +387,8 @@ void Game::updateCars(double dt) {
             const double left = c.dir > 0 ? len - c.along : c.along;
             double target = bal::CAR_SPEED;
             bool wreckAhead = false;
+            // Waiting in a ring at the crossings (A for B for C for A, #32): the lowest-numbered car of it goes.
+            const bool ringFirst = waitring::firstInRing(i, cars.size(), [&](size_t k) { return cars[k].waitFor; });
             c.waitFor = -1;
             // In the lane ahead within stopping distance (after a moment to react): the driver brakes for it.
             const double hx = std::cos(c.heading), hy = std::sin(c.heading);
@@ -414,8 +417,8 @@ void Game::updateCars(double dt) {
                     wreckAhead = true;
                     continue;
                 }
-                if (o.waitFor == static_cast<int>(i) && i < j) {
-                    continue;   // it is already waiting for me
+                if ((o.waitFor == static_cast<int>(i) && i < j) || ringFirst) {
+                    continue;   // it is already waiting for me (or a ring of us is, and I go first)
                 }
                 target = 0;
                 c.waitFor = static_cast<int>(j);
