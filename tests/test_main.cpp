@@ -8365,6 +8365,33 @@ TEST(objectives_are_placed_the_same_for_a_seed_and_reach_the_objective_line) {
     CHECK(objective::pick(5, 0).empty());
 }
 
+// A solid wall between you and the intel blocks the prompt and the pick-up; a nearer blocked one does not hide a
+// reachable one (#536).
+TEST(intel_cannot_be_taken_through_a_wall) {
+    GameTest t;
+    t.setMap({{1040, 800, 20, 400}});
+    t.placePlayer(1000, 1000, 0);
+    Objective intel;
+    intel.kind = static_cast<int>(objective::Kind::Intel);
+    intel.x = 1088;
+    intel.y = 1000;
+    t.objectivesMut() = {intel};
+    CHECK(t.objectiveNear() < 0);
+    t.interact();
+    CHECK(!t.objectivesList()[0].carried);
+    Objective open = intel;
+    open.x = 1000;
+    open.y = 1085;   // farther, on this side of the wall
+    t.objectivesMut().push_back(open);
+    CHECK(t.objectiveNear() == 1);
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.objectivesMut() = {intel};
+    CHECK(t.objectiveNear() == 0);
+    t.interact();
+    CHECK(t.objectivesList()[0].carried);
+}
+
 // ---- #70: a standard map is a one-section operation: clear it, then extract where you came in
 TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     struct Operation {

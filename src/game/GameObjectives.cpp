@@ -109,7 +109,8 @@ int Game::objectiveInReach() const {
             continue;
         }
         const double d = std::hypot(o.x - player.x, o.y - player.y);
-        if (d <= bd) {
+        // Not through a wall, a closed door or glass (#536): low furniture under it does not count.
+        if (d <= bd && los(player.x, player.y, o.x, o.y)) {
             bd = d;
             best = static_cast<int>(i);
         }
