@@ -9528,6 +9528,25 @@ TEST(skins_cost_250_once_per_attachment) {
     CHECK(!p.buySkin(attach::HOLO, 4) && p.money == 100 && !p.ownsSkin(attach::HOLO, 4));   // not enough money
 }
 
+TEST(profile_mount_field_six_round_trips_and_rejects_invalid_suffixes) {
+    const std::string path = "build/test_profile_mount_six.txt";
+    Profile saved;
+    saved.fit[loadout::M4].magnifierSlide = -9;
+    CHECK(saved.save(path));
+    Profile loaded;
+    CHECK(loaded.load(path));
+    CHECK(loaded.fit[loadout::M4].magnifierSlide == -9);
+    {
+        std::ofstream out(path);
+        out << "mount_0_6 -9\nmount_0_7 4\nmount_0_-1 3\nmount_0_6extra 2\n";
+    }
+    Profile old;
+    CHECK(old.load(path));
+    CHECK(old.fit[0].magnifierSlide == -9);
+    CHECK(old.fit[0].lightSlide == 0);
+    std::remove(path.c_str());
+}
+
 TEST(an_old_profile_loads_onto_the_real_rails) {
     const std::string path = "build/test_profile_rails.txt";
     {
