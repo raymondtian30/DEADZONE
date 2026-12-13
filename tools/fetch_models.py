@@ -37,9 +37,9 @@ MODELS = {
     "fire_hydrant": 3000, "exterior_aircon_unit": 3000, "utility_box_01": 2500, "portable_generator": 6000,
     "planter_box_01": 3000, "planter_box_02": 3000,
     # indoors
-    "metal_office_desk": 4000, "WoodenTable_01": 3000, "SchoolDesk_01": 3000, "SchoolChair_01": 3000,
+    "metal_office_desk": 4000, "WoodenTable_01": 3000, "SchoolDesk_01": 3000,
     "plastic_monobloc_chair_01": 3000, "steel_frame_shelves_01": 5000, "steel_frame_shelves_02": 5000,
-    "worn_metal_rack": 5000, "drawer_cabinet": 3000, "old_bed_frame": 4000, "Sofa_01": 4000,
+    "worn_metal_rack": 5000, "drawer_cabinet": 3000, "old_bed_frame": 4000,
 }
 
 
