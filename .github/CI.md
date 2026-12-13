@@ -63,3 +63,9 @@ reopens it. A sweep every three hours catches missed events and bot merges.
 
 Run `python3 .github/ci_failures.py` with authenticated GitHub CLI for a read-only
 preview. Run `python3 -m unittest discover -s .github` for offline tests.
+
+After a confirmed auto-merge into main, the bot deletes the remote source branch
+if it still points at the merged commit. It closes any still-open issues in this
+repository that GitHub lists as resolved by the PR (use `Fixes #123`), plus the
+PR's own automated CI failure report. A mention like `Related to #123` leaves
+the issue open for further work.
