@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/WaitRing.h"
 #include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
@@ -4228,8 +4229,30 @@ TEST(soldiers_walk_up_a_hill_and_stand_on_it) {
     });
     const Enemy& up = t.enemy(0);
     CHECK_MSG(std::hypot(up.x - top.x, up.y - top.y) < 60, "stopped at %.0f,%.0f", up.x, up.y);
-    CHECK(std::fabs(t.standZ(up) - 0.6) < 1e-4);   // on the top ring
+    // On the top of the mound the hill is drawn as (#32): the terraces are blurred, so the summit is a little under
+    // the top ring's 0.6 step, but well up the hill, and he stands exactly on the drawn surface.
+    const double z = t.standZ(up);
+    CHECK_MSG(z > 0.4 && z < 0.6, "stands at %.3f", z);
+    CHECK(std::fabs(z - t.hillSurfaceAt(up.x, up.y)) < 1e-12);
     (void)e;
+}
+
+TEST(a_soldier_on_a_hill_stands_on_the_smooth_mound_that_is_drawn) {
+    // #32: the drawn hill is one smooth mound over its foot ring (hillField), not ten 0.06 terraces. Standing height
+    // follows it: nothing at the foot, rising steadily to the summit, under the top ring there, and within a step
+    // or two of the ring underfoot everywhere.
+    GameTest t;
+    addHill(t, 1000, 1000, 800);
+    CHECK(t.hillSurfaceAt(900, 1400) == 0.0);    // off the hill
+    CHECK(t.hillSurfaceAt(1002, 1400) < 0.02);   // just inside the foot
+    double prev = -1;
+    for (int x = 1010; x <= 1400; x += 10) {
+        const double z = t.hillSurfaceAt(x, 1400);
+        CHECK_MSG(z >= prev - 1e-9, "dips at x %d: %.4f after %.4f", x, z, prev);
+        CHECK_MSG(std::fabs(z - t.slopeHeightAt(x, 1400)) < 0.15, "x %d: mound %.3f, ring %.3f", x, z, t.slopeHeightAt(x, 1400));
+        prev = z;
+    }
+    CHECK_MSG(prev > 0.4 && prev < 0.6, "summit at %.3f", prev);
 }
 
 TEST(sprinting_up_a_small_hill_at_a_low_frame_rate_does_not_stall) {
@@ -4258,7 +4281,9 @@ TEST(a_round_from_a_hilltop_comes_down_to_the_chest_at_any_speed) {
         t.fireAt(0, 2600, 1400, 0.0);
         CHECK(t.enemyBullets().size() == 1);
         Bullet b = t.enemyBullets()[0];
-        CHECK(std::fabs(b.height01 - 0.98) < 1e-6);   // from his gun, up on the hill
+        const double ground = t.standZ(t.enemy(0));   // the mound's top under him (#32), a little under 0.6
+        CHECK(ground > 0.4);
+        CHECK(std::fabs(b.height01 - (ground + 0.38)) < 1e-6);   // from his gun, up on the hill
         const double secs = (2600 - b.x) / b.speed;
         CHECK_MSG(std::fabs(b.height01 + b.vVel * secs - 0.38) < 0.02, "type %d arrives at %.2f", sniper, b.height01 + b.vVel * secs);
     }
@@ -10889,6 +10914,25 @@ TEST(cars_give_way_at_a_crossing_instead_of_driving_through_each_other) {
     });
     CHECK_MSG(overlaps == 0, "%d frames on top of each other", overlaps);
     CHECK(t.car(a).x > 2600 || t.car(b).y > 2000);   // and one of them got through
+}
+
+TEST(cars_waiting_on_each_other_in_a_ring_let_the_lowest_numbered_go) {
+    // #32: three cars round two crossings, each giving way to the next: car 2 waits for 0, 0 for 1, 1 for 2.
+    std::vector<int> wait{1, 2, 0, -1};
+    auto w = [&](size_t k) { return wait[k]; };
+    CHECK(waitring::firstInRing(0, wait.size(), w));     // the lowest in the ring goes
+    CHECK(!waitring::firstInRing(1, wait.size(), w));
+    CHECK(!waitring::firstInRing(2, wait.size(), w));
+    CHECK(!waitring::firstInRing(3, wait.size(), w));    // not waiting at all
+    // Two cars waiting on each other: the old rule, the one listed first goes.
+    wait = {1, 0};
+    CHECK(waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A chain that ends at a moving car is no ring: everyone keeps waiting for it.
+    wait = {1, 2, -1};
+    CHECK(!waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A car waiting on a ring it is not part of does not go: 3 waits for the ring 0-1-2.
+    wait = {1, 2, 0, 0};
+    CHECK(!waitring::firstInRing(3, wait.size(), w) && waitring::firstInRing(0, wait.size(), w));
 }
 
 TEST(a_fast_car_can_kill_a_soldier_and_nobody_is_paid) {
