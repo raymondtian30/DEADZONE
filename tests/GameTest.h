@@ -807,6 +807,11 @@ struct GameTest {
     }
     bool flashlightOn() { return game.flashlightOn(); }
     static double cone(double a) { return Game::flashlightCone(a); }
+    static double floorBeam(double forward, double lateral, double height, double pitch) {
+        const double slope = -height / forward;
+        return Game::floorBeam(forward, std::hypot(forward, lateral) / forward, slope,
+                               std::cos(pitch) + slope * std::sin(pitch));
+    }
     static double fall(double d) { return Game::flashlightFall(d); }
     double flashBoost(double rel, double dist) { return game.flashlightBoost(rel, dist); }
     double thrownGrenadeLit(double x, double y) { return game.thrownGrenadeLit(x, y); }

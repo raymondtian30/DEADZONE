@@ -110,7 +110,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it picks up something you dropped from the backpack at your feet |
 | (damage a door) | A door has **150 hit points**. Every round takes its damage off them (6 M4 rounds, 2 shotgun shells), and so do melee swings and explosions; at zero it bursts off its hinges. Sealed gates cannot be broken |
 | J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
-| Y | Flashlight on / off |
+| Y | Flashlight on / off. In classic mode the pool on the floor follows your aim and fades with the distance from your eye to the floor. |
 | N | Night vision on / off (if goggles are fitted) |
 | G | Backpack screen (pauses the mission): drag an ammo box onto a magazine to load it, drag an item off the pack or right-click it to drop it (see Backpack) |
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier (ORBIT CAMERA, rebindable; it no longer also flips the magnifier) |
@@ -729,7 +729,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.100.24
+version 12.100.50
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
