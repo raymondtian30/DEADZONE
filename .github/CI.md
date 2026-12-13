@@ -84,3 +84,14 @@ to its actual target using Git's merge-tree command. It maintains one
 `merge conflict` issue per affected PR, lists the files and closes the report
 when the PR closes or GitHub confirms it can merge. Unknown results are retried
 and otherwise left alone. Keep notes in comments because the body is generated.
+
+### README conflicts
+
+Once a PR passes CI, Auto-merge can resolve a text conflict confined to the
+root README.md. It keeps clean edits from both sides, takes the PR text where
+edits overlap and keeps the higher numeric version. The bot merges main into
+the PR branch with a normal fast-forward push, then checks the exact new head
+before merging the PR. It uses the original PR CI result and tests the combined
+changes in the batch integration run. If interrupted it must reproduce the
+resolution tree before reusing that result. Conflicts in other files still
+require manual resolution.
