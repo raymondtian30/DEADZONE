@@ -30,6 +30,8 @@ struct StatCompare {
 StatCompare compareStat(double v, double ref);
 // keyName, with mouse buttons as LMB / RMB / MMB: for tight hint tables (#63).
 std::string keyShort(int code);
+// The main menu's footer: Enter deploys only from the map and loadout tabs (#110, #561).
+const char* menuFooterHint(int tab);
 class Game;
 
 enum class MenuAction {
