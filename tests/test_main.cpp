@@ -6646,6 +6646,21 @@ TEST(you_can_jump_out_of_a_broken_upper_window_and_the_fall_hurts) {
     CHECK(t->player().health < hp && t->player().health > 0);
 }
 
+TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
+    GameTest t;
+    t.player().fallHurts = true;   // out of a window and still falling when RESTART is pressed
+    t.player().jumpH = 1.38;
+    t.game.restartMap();
+    CHECK(!t.player().fallHurts);
+    t.setMap({});
+    t.enemies().clear();
+    t.placePlayer(1000, 1800, 0);
+    t.run(0.3);
+    t.jumpKey();
+    t.run(1.0);
+    CHECK(t.player().health == 100);
+}
+
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
     GameTest* tp = nullptr;
     Stair up{};
