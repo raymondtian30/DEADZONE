@@ -1588,10 +1588,30 @@ void Game::updateGame(double dt) {
     for (int piece = 0; piece < pieces; piece++) {
         const float over = footClear();
         const double tx = player.x + (velX != 0 ? stepX : 0), ty = player.y + (velY != 0 ? stepY : 0);
+        // Walking nearly straight at a door jamb (or a wall's end) with the way clear a hand's width to one side:
+        // slip sideways round it instead of stopping dead, so a narrow doorway does not snag you (#184).
+        auto slipPastJamb = [&]() {
+            const double ax = std::fabs(stepX), ay = std::fabs(stepY);
+            if (airborne || std::max(ax, ay) < 1e-9 || std::min(ax, ay) > 0.35 * std::max(ax, ay)) return false;
+            const bool alongX = ax > ay;   // the way you are going
+            const double len = std::max(ax, ay);
+            for (int o = 2; o <= bal::DOOR_JAMB_SLIP; o += 2) {
+                for (int side : {-1, 1}) {
+                    const double ox = alongX ? 0 : side * o, oy = alongX ? side * o : 0;
+                    if (!isFree(tx + ox, ty + oy, 22, over)) continue;
+                    const double sx = alongX ? 0 : side * std::min<double>(o, len), sy = alongX ? side * std::min<double>(o, len) : 0;
+                    if (!isFree(player.x + sx, player.y + sy, 22, over)) continue;
+                    player.x += sx;
+                    player.y += sy;
+                    return true;
+                }
+            }
+            return false;
+        };
         if (isFree(tx, ty, 22, over)) {
             player.x = tx;
             player.y = ty;
-        } else {
+        } else if (!slipPastJamb()) {
             // (In the air a bump keeps the take-off speed: rising past a sill or a crate's edge carries on over it.)
             if (isFree(tx, player.y, 22, over)) {
                 player.x = tx;
