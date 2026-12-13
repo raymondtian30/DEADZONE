@@ -16396,6 +16396,31 @@ TEST(mounts_save_and_load_on_whole_notches) {
     std::remove(path.c_str());
 }
 
+// An old profile with the flashlight in the laser slot: it moves to the light slot with its place on the rail, and
+// the laser slot is left empty at its default place (#528).
+TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
+    using namespace loadout;
+    const std::string path = "build/test_profile_oldlight.txt";
+    {
+        std::ofstream out(path);
+        out << "att_owned " << (uint64_t{1} << attach::FLASHLIGHT) << "\nfit_0_" << attach::LASER << " " << attach::FLASHLIGHT
+            << "\nmount_0_1 3\nmount_0_2 " << attach::SIDE_LEFT << "\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    CHECK(p.fit[M4][attach::LIGHT] == attach::FLASHLIGHT);
+    CHECK(p.fit[M4][attach::LASER] == attach::NONE);
+    attach::Fit want;
+    want[attach::LIGHT] = attach::FLASHLIGHT;
+    want.lightSlide = 3;
+    want.lightSide = attach::SIDE_LEFT;
+    want.clampMounts(M4);   // (onto the light's own stretch of this gun's rail)
+    CHECK_MSG(p.fit[M4].lightSlide == want.lightSlide && p.fit[M4].lightSide == want.lightSide, "%f %d", p.fit[M4].lightSlide, p.fit[M4].lightSide);
+    CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
+    CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
+    std::remove(path.c_str());
+}
+
 TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
     using namespace loadout;
     attach::Fit f;
