@@ -18250,6 +18250,40 @@ TEST(the_tone_curve_rolls_off_highlights_instead_of_clipping) {
     CHECK(g.find("exp(-(c - TONE_KNEE) / w)") != std::string::npos);
 }
 
+// The profile carries its format version (#519): this build's files read back as current, a file from before the
+// version line still loads, and one from a newer build is played from but never written over.
+TEST(the_profile_records_its_version_and_a_newer_one_is_not_overwritten) {
+    const std::string path = "build/test_profile_version.txt";
+    Profile p;
+    p.money = 77;
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path) && q.fileVersion == Profile::kVersion && !q.fromNewerBuild() && q.money == 77);
+    {
+        std::ofstream out(path);
+        out << "money 55\n";
+    }
+    CHECK(q.load(path) && q.fileVersion == 0 && !q.fromNewerBuild() && q.money == 55);
+    {
+        std::ofstream out(path);
+        out << "profile_version " << (Profile::kVersion + 1) << "\nmoney 66\nsome_future_key 3\n";
+    }
+    CHECK(q.load(path) && q.fromNewerBuild() && q.money == 66);
+    {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.profilePath = path;
+        Audio audio;
+        Game game(audio, "assets", o);
+        CHECK(game.profile().money == 66);
+        game.profile().money = 1;
+        game.saveProfile();
+    }
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("some_future_key 3") != std::string::npos && text.find("money 66") != std::string::npos);
+    std::remove(path.c_str());
+}
+
 TEST(world_exposure_follows_the_time_of_day) {
     float exposure[3] = {};
     for (int time : {0, 1, 2}) {
