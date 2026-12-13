@@ -95,3 +95,13 @@ class TrackerTests(unittest.TestCase):
         self.assertIn("against main", self.sweep()[0][1]["body"])
         self.merges[0]["status"] = "queued"
         self.assertEqual(self.sweep(), [])
+
+
+class LogTests(unittest.TestCase):
+    @patch("subprocess.run")
+    def test_colored_logs(self, run):
+        from subprocess import CompletedProcess
+        run.side_effect = [CompletedProcess([], 1, b"", b"pass --allow-escape-sequences"),
+                           CompletedProcess([], 0, b"\x1b[31mFAIL test\x1b[0m\n")]
+        self.assertEqual(tracker.gh("actions/jobs/1/logs"), "FAIL test\n")
+        self.assertIn("--allow-escape-sequences", run.call_args.args[0])

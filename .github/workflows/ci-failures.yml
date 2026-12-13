@@ -3,9 +3,8 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  pull_request_target:
+  pull_request:
     types: [closed]
-    branches: ['**']
   schedule:
     - cron: '17 */3 * * *'
   workflow_dispatch:
@@ -23,6 +22,8 @@ permissions:
 
 jobs:
   reconcile:
+    # Fork PRs have read-only tokens. The next sweep handles those closures.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
