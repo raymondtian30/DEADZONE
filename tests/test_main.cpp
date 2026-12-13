@@ -6010,6 +6010,70 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     CHECK(t->paneIsBroken(t->level(), key));   // his rounds came in through the glass
 }
 
+TEST(upstairs_a_round_from_the_street_stops_on_another_building_on_its_way) {
+    // #31: a round fired up at you from the street flies in your floor's frame, whose walls are only your building's.
+    // Another building down there (two storeys tall) between the shooter and you stops it, as it stops yours.
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    Stair up{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) {
+            up = s;
+        }
+    }
+    t->climb(up);
+    CHECK(t->levelKind() == 1);
+    const IRect f = t->footprint();
+    // A full-height outer wall of another building on the ground floor (brick, concrete or plaster), long and thin.
+    const auto& g = t->groundLevel();
+    int wall = -1;
+    for (size_t i = 0; i < g.walls.size() && wall < 0; i++) {
+        const IRect& r = g.walls[i];
+        const bool thin = r.width <= 24 || r.height <= 24, longish = std::max(r.width, r.height) >= 200;
+        const WallMat m = g.wallMat[i];
+        const bool building = m == WallMat::Brick || m == WallMat::Concrete || m == WallMat::Plaster;
+        if (building && g.wallHeight[i] > 0.99f && thin && longish
+            && !f.contains(r.x + r.width / 2, r.y + r.height / 2)) {
+            wall = static_cast<int>(i);
+        }
+    }
+    CHECK(wall >= 0);
+    if (wall < 0) {
+        return;
+    }
+    const IRect& r = g.walls[static_cast<size_t>(wall)];
+    const Vec2 mid{r.x + r.width / 2.0, r.y + r.height / 2.0};
+    const Vec2 you{t->player().x, t->player().y};
+    const double d = std::hypot(mid.x - you.x, mid.y - you.y);
+    // The shooter 150 units beyond that wall, firing level at you, halfway up the ground storey (your frame: -0.5),
+    // under any wall's top.
+    const Vec2 from{mid.x + (mid.x - you.x) / d * 150, mid.y + (mid.y - you.y) / d * 150};
+    Bullet b = Bullet::enemyShot(from.x, from.y, std::atan2(you.y - from.y, you.x - from.x));
+    b.damage = 30;
+    b.height01 = -0.5;
+    b.groundH = -1;
+    b.life = 5.0;
+    t->enemyBullets().clear();
+    t->impacts().clear();
+    t->enemyBullets().push_back(b);
+    const double hp = t->player().health;
+    bool atWall = false;
+    size_t seen = 0;
+    t->run(0.5, {}, [&]() {   // (impacts fade: look every frame)
+        for (const Impact& im : t->impacts()) {
+            seen++;
+            atWall = atWall || std::hypot(im.x - mid.x, im.y - mid.y) < std::max(r.width, r.height) / 2.0 + 40;
+        }
+    });
+    CHECK(t->enemyBullets().empty());
+    CHECK(t->player().health == hp);
+    CHECK_MSG(atWall, "no impact at the wall (%zu impacts seen)", seen);
+}
+
 TEST(a_soldier_at_an_upper_window_sees_you_in_the_street_and_shoots) {
     GameTest* tp = nullptr;
     Stair up{};
