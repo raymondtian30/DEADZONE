@@ -129,16 +129,21 @@ void Game::simulateEnemies(double dt) {
         e.underFire = suppression::decay(e.underFire, dt);
 
         if (e.surrendered) {
-            // Kneeling with his hands up: out of the fight, turning to keep his eyes on you, until he is arrested or shot.
+            // Kneeling with his hands up, his rifle on the ground in front of him: out of the fight until he is arrested
+            // or shot. He keeps still (facing where he gave up, over his rifle). Left alone long enough, out of your
+            // sight, he picks it up and falls back (#507).
             e.vx = e.vy = 0;
             e.moveSpeed = 0;
             e.gait = 0;
             e.raise = 0;
             e.canSee = false;
             e.burstLeft = 0;
-            const double want = std::atan2(player.y - e.y, player.x - e.x);
-            const double rate = bal::TURN_RATE_ALERT * dt;
-            e.facing = normAng(e.facing + std::max(-rate, std::min(rate, normAng(want - e.facing))));
+            const bool watched = std::hypot(player.x - e.x, player.y - e.y) <= bal::SURRENDER_WATCH_DIST
+                                 && player.health > 0 && !offFloorSim && sightLos(player.x, player.y, e.x, e.y);
+            e.unwatchedT = watched ? 0.0 : e.unwatchedT + dt;
+            if (e.unwatchedT >= bal::SURRENDER_STAND_DOWN) {
+                standDown(e);
+            }
             continue;
         }
         updateMorale(e, dt);
@@ -1324,7 +1329,7 @@ Vec2 Game::guessSpot(const Enemy& e, Vec2 guess, Vec2 truth) const {
 // rises to fire. Low cover: something waist-high (not a full wall) just ahead of him toward you.
 void Game::updateEnemyCrouch(Enemy& e, double dt) {
     double crouch = 0, lean = 0;
-    if (!e.surrendered && e.stun <= 0 && (e.tactic == Tactic::Cover || e.posted()) && e.aw.atLeast(AwareState::Alert)) {
+    if (!e.surrendered && e.stun <= 0 && (e.tactic == Tactic::Cover || (e.posted() && e.tactic != Tactic::Retreat)) && e.aw.atLeast(AwareState::Alert)) {
         const double a = std::atan2(player.y - e.y, player.x - e.x);
         const RayHit h = raycast(e.x, e.y, a, bal::DUCK_COVER_REACH, 0.0);
         const bool low = h.idx >= 0 && wallHeight[static_cast<size_t>(h.idx)] >= bal::DUCK_COVER_MIN

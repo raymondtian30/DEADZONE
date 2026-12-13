@@ -83,6 +83,7 @@ private:
     bool flashbangShot = false;   // --flashbang: a flashbang goes off ahead at the start (F05d)
     bool heliShot = false;
     bool frameEnemy = false;
+    bool surrenderShot = false;   // --surrender
     bool menuShot = false;
     bool settingsShot = false;
     bool packShot = false;

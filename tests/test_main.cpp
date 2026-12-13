@@ -20512,6 +20512,51 @@ TEST(a_surrendered_soldier_is_out_of_the_fight_no_listener_no_alarm_no_radio) {
     CHECK(t.enemy(0).aw.state == AwareState::Unaware && t.enemy(0).surrendered);
 }
 
+// Left alone out of your sight, a surrendered man gets up, alert, and falls back; while you watch him he stays down
+// (#507). His rifle lies in front of him while he kneels: the pose builds it on the ground in both renderers.
+TEST(a_surrendered_soldier_left_unwatched_gets_up_and_falls_back) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Enemy& e = t.addEnemy(1400, 1800, cfg::kPi, Personality::Flanker);
+    e.aw.state = AwareState::Combat;
+    t.surrender(e);
+    const double facing = t.enemy(0).facing;
+    t.run(bal::SURRENDER_STAND_DOWN + 5);
+    CHECK(t.enemy(0).surrendered);                 // watched from 400 units: he stays on his knees
+    CHECK(t.enemy(0).facing == facing);            // and still, over his rifle
+    t.placePlayer(1000 - bal::SURRENDER_WATCH_DIST - 400, 1800, 0);
+    t.run(bal::SURRENDER_STAND_DOWN - 1);
+    CHECK(t.enemy(0).surrendered);
+    t.run(1.5);
+    CHECK(!t.enemy(0).surrendered);
+    CHECK(t.enemy(0).aw.atLeast(AwareState::Alert));
+    CHECK_MSG(t.enemy(0).tactic == Tactic::Retreat, "tactic %d morale %.3f aw %d", static_cast<int>(t.enemy(0).tactic), t.enemy(0).morale, static_cast<int>(t.enemy(0).aw.state));
+    SoldierPose kneel;
+    kneel.armed = false;
+    kneel.handsUp = true;
+    CHECK(!buildSoldierWeapon(kneel, 1).polys.empty());   // the rifle, on the ground
+    SoldierPose bare;
+    bare.armed = false;
+    CHECK(buildSoldierWeapon(bare, 1).polys.empty());
+}
+
+// Gunners and snipers lose heart too (#507): a broken one leaves his post and falls back like a rifleman.
+TEST(a_posted_soldier_who_loses_heart_falls_back) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Enemy& e = t.addEnemy(1600, 1800, cfg::kPi, Personality::Flanker);
+    e.type = EnemyType::MachineGunner;
+    e.aw.state = AwareState::Combat;
+    e.morale = 0.05;
+    CHECK(e.posted());
+    t.run(0.2);
+    CHECK(t.enemy(0).tactic == Tactic::Retreat || t.enemy(0).surrendered);
+}
+
 TEST(holding_the_interact_key_restrains_a_kneeling_soldier_and_pays_more_than_a_kill) {
     using bal::Personality;
     GameTest t;
