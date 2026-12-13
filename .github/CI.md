@@ -34,17 +34,17 @@ Every open pull request carries status labels:
 | Label | Meaning | Set by |
 |---|---|---|
 | `in progress` | Being worked on, not finished | people / agents |
-| `waiting on review` | Finished from the author's side, waiting for a person | people / agents |
-| `ready to merge` | Done and verified: merged automatically once CI passes | people / agents |
+| `waiting on review` | Finished, eligible for automatic merge | people / agents |
+| `ready to merge` | Optional legacy label, no effect on merging | people / agents |
 | `merge before` | Another PR builds on this one: merge this first (named in a comment) | people / agents |
 | `merge after` | Builds on another PR: merge that one first (named in a comment) | people / agents; cleared by the workflow once the PR is based on `main` |
 | `waiting on tests` | CI is running on the latest commit | the Auto-merge workflow (added on push, removed when CI finishes) |
 | `tests failed` | CI failed on the latest commit | the Auto-merge workflow (removed on the next push or a passing run) |
 
-`.github/workflows/automerge.yml` keeps the test labels true and merges a PR that is open, not a draft, labelled
-`ready to merge`, based on `main`, and whose latest CI run on its current commit passed. If `main` moved after that run
-started, it runs CI again first. After merging it creates the release when README.md's `version` line names a new
-version. It runs when a PR is opened or pushed to, when CI finishes, when a label is added or a draft is marked ready,
-by hand (Actions > Auto-merge > Run workflow), and every 30 minutes over all open PRs (the sweep catches re-runs,
-stacked PRs moved to `main`, and its own label changes, which send no event). Leave `ready to merge` off unfinished or
-unverified work.
+The Auto-merge workflow merges open, non-draft PRs from this repository targeting `main` when required CI passes
+on the current head. No approval or `ready to merge` label is needed. Use a draft or `in progress` to pause merging.
+Forks require manual handling. A stacked PR becomes eligible when its base changes to `main`.
+
+If the tested base is stale, the bot dispatches CI on the current merge commit. It checks the result for that
+exact commit before merging. CI completion triggers processing, with a scheduled sweep every 30 minutes and
+manual runs available under Actions > Auto-merge. A new README version still triggers a release after merging.

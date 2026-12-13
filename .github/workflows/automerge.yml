@@ -1,27 +1,6 @@
-# Keeps the pull requests' status labels true and merges a PR by itself once it is done and every required check
-# passed, then makes the release.
-#
-# Labels (see .github/CI.md):
-#   in progress        being worked on, not finished                                   (set by people / agents)
-#   waiting on review  finished from the author's side, waiting for a person            (set by people / agents)
-#   ready to merge     done and verified: this workflow merges it once CI passes       (set by people / agents)
-#   merge before       another PR builds on this one: merge this first                 (set by people / agents)
-#   merge after        builds on another PR: merge that one first                      (set by people / agents;
-#                      this workflow clears it once the PR is based on main)
-#   waiting on tests   CI is running on the latest commit                              (this workflow)
-#   tests failed       CI failed on the latest commit                                  (this workflow)
-#
-# Merging: a PR that is open, not a draft, labelled `ready to merge`, based on main, and whose latest CI run on its
-# current commit finished with success (the run's "CI passed" job gates every required check). If main moved after
-# that run started, CI is run again first so the result covers the code as it will be merged. After the merge, if
-# README.md's `version` line names a version with no release yet, it creates the GitHub release vX.Y.Z on the merge
-# commit (CLAUDE.md: every merged PR that changes the version is a release); a PR that does not change the version
-# gets no release. Leave `ready to merge` off (or keep the PR a draft) for work that is not finished or not verified.
-#
-# Runs on: a PR opened or pushed to (tests start), CI finishing for a PR, a label being added, a draft marked ready,
-# the PR's base changing, by hand (workflow_dispatch, optionally with a PR number), and every 30 minutes over all open
-# PRs. The sweep finishes what GitHub sends no event for: a CI re-run started by this workflow, a stacked PR moved to
-# main when its base merged, and labels or merges this workflow made (its own token starts no new workflows).
+# Merge finished same-repository PRs once required CI passes. See .github/CI.md.
+# PR events maintain labels and trigger
+# a check when a draft is published or work resumes after a hold.
 name: Auto-merge
 
 on:
@@ -29,7 +8,7 @@ on:
     workflows: [CI]
     types: [completed]
   pull_request:
-    types: [opened, reopened, synchronize, labeled, ready_for_review, edited]
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review, edited]
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
@@ -55,11 +34,12 @@ jobs:
     timeout-minutes: 20
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0] != null)
+      (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0] != null) ||
+      github.event.workflow_run.event == 'workflow_dispatch'
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      READY: ready to merge
+      HOLD: in progress
       TESTING: waiting on tests
       FAILED: tests failed
       AFTER: merge after
@@ -82,9 +62,9 @@ jobs:
 
           # One PR: put its test labels right, then merge it if it is done, on main, and green on the current main.
           consider() {
-            local pr=$1 info state draft head base title run status conclusion run_id started main_time version notes
+            local pr=$1 info state draft head base title run status conclusion tested_base merge_sha checks check version notes
             echo "::group::PR #$pr"
-            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,title)
+            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,title,isCrossRepository,mergeable,potentialMergeCommit)
             state=$(jq -r .state <<<"$info")
             if [ "$state" != OPEN ]; then echo "  $state: nothing to do."; echo "::endgroup::"; return 0; fi
             draft=$(jq -r .isDraft <<<"$info")
@@ -93,13 +73,11 @@ jobs:
             title=$(jq -r .title <<<"$info")
 
             # Test labels, from the latest CI run on the current commit.
-            run=$(gh run list --workflow ci.yml --commit "$head" --limit 1 \
-                    --json databaseId,status,conclusion,createdAt --jq '.[0] // empty')
-            [ -n "$run" ] || run='{}'
+            run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" |
+              jq -c --argjson pr "$pr" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))][0] // {}')
             status=$(jq -r '.status // "none"' <<<"$run")
             conclusion=$(jq -r '.conclusion // ""' <<<"$run")
-            run_id=$(jq -r '.databaseId // ""' <<<"$run")
-            started=$(jq -r '.createdAt // ""' <<<"$run")
+            tested_base=$(jq -r --argjson pr "$pr" '.pull_requests[]? | select(.number == $pr) | .base.sha' <<<"$run")
             echo "  CI on ${head:0:7}: $status $conclusion"
             if [ "$status" = completed ] && [ "$conclusion" != cancelled ]; then
               [ "$(has "$info" "$TESTING")" = true ] && drop "$pr" "$TESTING"
@@ -117,8 +95,9 @@ jobs:
             if [ "$base" = main ] && [ "$(has "$info" "$AFTER")" = true ]; then drop "$pr" "$AFTER"; fi
 
             # Merge.
-            if [ "$draft" = true ] || [ "$(has "$info" "$READY")" != true ]; then
-              echo "  Not marked '$READY' (or a draft): not merging."; echo "::endgroup::"; return 0
+            if [ "$draft" = true ] || [ "$(has "$info" "$HOLD")" = true ] ||
+               [ "$(jq -r .isCrossRepository <<<"$info")" = true ]; then
+              echo "  Draft, in progress or fork: skipping."; echo "::endgroup::"; return 0
             fi
             if [ "$base" != main ]; then
               echo "  Stacked on $base: it merges after its base does and it is moved to main."; echo "::endgroup::"; return 0
@@ -126,12 +105,30 @@ jobs:
             if [ "$status" != completed ] || [ "$conclusion" != success ]; then
               echo "  CI is not green yet: not merging."; echo "::endgroup::"; return 0
             fi
-            # The run tested the PR merged onto main as main was then. If main moved since, test again first.
-            main_time=$(gh api "repos/$GH_REPO/commits/main" --jq .commit.committer.date)
-            if [[ "$main_time" > "$started" ]]; then
-              echo "  main moved ($main_time) after CI run $run_id started ($started): running CI again."
-              gh run rerun "$run_id" && add "$pr" "$TESTING" || echo "  (could not re-run it; the next sweep tries again)"
-              echo "::endgroup::"; return 0
+            if [ "$(jq -r .mergeable <<<"$info")" != MERGEABLE ]; then
+              echo "  Conflicts or mergeability pending."; echo "::endgroup::"; return 0
+            fi
+            # A rerun reuses the original merge commit. Test the new one instead.
+            if [ "$tested_base" != "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" ]; then
+              merge_sha=$(jq -r '.potentialMergeCommit.oid // empty' <<<"$info")
+              if [ -z "$merge_sha" ]; then echo "::endgroup::"; return 0; fi
+              checks=$(gh run list -w ci.yml -e workflow_dispatch -b main -L 100 --json displayTitle,status,conclusion)
+              check=$(jq -c --arg title "Merge check $merge_sha" '[.[] | select(.displayTitle == $title)][0] // {}' <<<"$checks")
+              case "$(jq -r '.conclusion // ""' <<<"$check")" in
+                success) ;;
+                ""|cancelled)
+                  if [ "$(jq -r '.status // "none"' <<<"$check")" != completed ] && [ "$check" != '{}' ]; then
+                    echo "  Merge check running."; exit 0
+                  fi
+                  gh workflow run ci.yml --ref main -f merge_sha="$merge_sha"
+                  echo "  Started CI on $merge_sha."
+                  # Only test one stale PR at a time. A merge invalidates the rest.
+                  exit 0 ;;
+                *) echo "  Merge check failed."; echo "::endgroup::"; return 0 ;;
+              esac
+              if [ "$(gh pr view "$pr" --json potentialMergeCommit --jq '.potentialMergeCommit.oid')" != "$merge_sha" ]; then
+                echo "::endgroup::"; return 0
+              fi
             fi
             gh pr merge "$pr" --merge --delete-branch --match-head-commit "$head"
             echo "  Merged #$pr."
@@ -157,7 +154,10 @@ jobs:
             echo "#$PR_FROM_EVENT: tests started."
             exit 0
           fi
-          pr="${PR_FROM_RUN:-${PR_FROM_EVENT:-$PR_FROM_INPUT}}"
+          pr="${PR_FROM_EVENT:-$PR_FROM_INPUT}"
+          if [ "$EVENT" = workflow_run ] && [ -n "$PR_FROM_RUN" ] && [ "${{ github.event.workflow_run.event }}" = pull_request ]; then
+            pr="$PR_FROM_RUN"
+          fi
           if [ -n "$pr" ]; then
             consider "$pr"
           else
