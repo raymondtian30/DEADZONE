@@ -16396,6 +16396,27 @@ TEST(mounts_save_and_load_on_whole_notches) {
     std::remove(path.c_str());
 }
 
+// mount_<gun>_6 is the magnifier's place and is read back; a k past it is ignored (#505).
+TEST(the_magnifier_mount_key_round_trips_and_unknown_mount_keys_are_ignored) {
+    using namespace loadout;
+    const std::string path = "build/test_profile_mount6.txt";
+    {
+        std::ofstream out(path);
+        out << "mount_0_6 2.5\nmount_0_7 5\nmount_0_-1 5\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    const attach::Fit stock;
+    CHECK(p.fit[M4].magnifierSlide != stock.magnifierSlide);
+    CHECK(p.fit[M4].opticSlide == stock.opticSlide && p.fit[M4].laserSlide == stock.laserSlide
+          && p.fit[M4].gripSlide == stock.gripSlide && p.fit[M4].lightSlide == stock.lightSlide);
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    CHECK(q.fit[M4].magnifierSlide == p.fit[M4].magnifierSlide);
+    std::remove(path.c_str());
+}
+
 TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
     using namespace loadout;
     attach::Fit f;
