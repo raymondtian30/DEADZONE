@@ -663,8 +663,10 @@ void OgreWorld::setModels(const std::vector<w3d::ModelPlacement>& placements) {
             in.node = node_->createChildSceneNode();
             // OGRE (x, y, z) is game (x, z, y); scale the model's own size to the placement's box.
             in.node->setPosition(vec(ogrespace::toOgre((p->x0 + p->x1) / 2, (p->y0 + p->y1) / 2, p->z0)));
-            in.node->setScale((p->x1 - p->x0) / model.size[0], (p->z1 - p->z0) / model.size[2],
-                              (p->y1 - p->y0) / model.size[1]);
+            const float dx = p->x1 - p->x0, dy = p->y1 - p->y0;
+            in.node->setScale(((p->turns & 1) ? dy : dx) / model.size[0], (p->z1 - p->z0) / model.size[2],
+                              ((p->turns & 1) ? dx : dy) / model.size[1]);
+            if (p->turns) in.node->yaw(Ogre::Radian(-1.570796327f * p->turns));
             for (auto& [mesh, datablock] : model.meshes) {
                 Ogre::Item* item = scene_.createItem(mesh);
                 in.node->attachObject(item);
