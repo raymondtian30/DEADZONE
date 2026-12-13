@@ -8320,6 +8320,8 @@ TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
     Rng r(3);
     const auto layout = MapGenerator::generate(r, 4);
     CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+    CHECK(operation.game.insertionObjective().find("3 SECTIONS") == 0);
+    CHECK(objective::sectionCount(1) == "1 SECTION" && objective::sectionCount(3) == "3 SECTIONS");   // #539
 }
 
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
