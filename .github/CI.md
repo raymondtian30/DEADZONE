@@ -69,3 +69,7 @@ if it still points at the merged commit. It closes any still-open issues in this
 repository that GitHub lists as resolved by the PR (use `Fixes #123`), plus the
 PR's own automated CI failure report. A mention like `Related to #123` leaves
 the issue open for further work.
+
+The `pr open` label stays on an open issue while any open PR links it for
+closure or has a line starting with `Issue #123` or `Addresses #123`. These
+descriptive references set the label without closing a partially resolved issue.
