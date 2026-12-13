@@ -678,11 +678,7 @@ struct Game::ViewmodelPrep {
         // Even a surface at the near plane moves less than half a pixel. Compare to the
         // last rasterised pose so small movements accumulate until a redraw is due.
         if (std::hypot(xf.t.x - next.xf.t.x, xf.t.y - next.xf.t.y) * cam.f > 0.5 * cam.nearZ) return false;
-        const auto& a = setup.light;
-        const auto& b = next.light;
-        return a.dir.x == b.dir.x && a.dir.y == b.dir.y && a.dir.z == b.dir.z &&
-               a.ambient == b.ambient && a.brightness == b.brightness && a.flash == b.flash &&
-               std::equal(a.key, a.key + 3, b.key) && std::equal(a.ambCol, a.ambCol + 3, b.ambCol);
+        return m3::lightsMatch(setup.light, next.light);
     }
 };
 
