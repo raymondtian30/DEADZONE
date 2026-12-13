@@ -767,6 +767,7 @@ private:
     void switchLevel(int to, Vec2 arrive, bool seamless = false);
     void updateStairs(double dt);
     void updateTransits(double dt);
+    void transitFire(Transit& t);   // a soldier on a flight in your floor fires at you (#31)
     // A soldier coming to this floor walks the flight in the last seconds of his transit: where he is on it (out), how
     // far up (+) or down (-) from this floor his feet are, in storeys. False while he is not on it yet.
     bool transitOnFlight(const Transit& t, Enemy& out, double& rise) const;
