@@ -83,6 +83,7 @@
 #include "platform/ogre/LensReference.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
+#include "game/RayMath.h"
 #include "gfx/WorldModel.h"
 #include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
@@ -14993,6 +14994,14 @@ TEST(flashlight_and_laser_have_separate_switches) {
     CHECK(u.flashlightOn());                         // the laser key leaves the flashlight alone
     u.toggleFlash();
     CHECK(!u.flashlightOn());
+}
+
+// Grid cells are indexed in size_t: a row past INT_MAX / gridW still lands on the right cell (#523).
+TEST(grid_cell_index_does_not_overflow_int) {
+    CHECK(raymath::gridIndex(3, 2, 10) == 23);
+    const size_t big = raymath::gridIndex(7, 50000, 50000);
+    CHECK(big == size_t{50000} * 50000 + 7);
+    CHECK(big > static_cast<size_t>(std::numeric_limits<int>::max()));
 }
 
 TEST(f_opens_a_door_when_aimed_at_one) {
