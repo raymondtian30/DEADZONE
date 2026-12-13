@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from readme_merge import git, oid, prepare, resolve, resolved_tree, tested_parent
+from readme_merge import ADDED_MESSAGE, both_added, git, oid, prepare, resolve, resolved_tree, tested_parent
 
 
 class ReadmeTests(unittest.TestCase):
@@ -43,4 +43,52 @@ class ReadmeTests(unittest.TestCase):
                 Path("base").write_text(branch)
                 git("commit", "-qam", "conflict")
             self.assertIsNone(resolved_tree("main", "topic"))
+            os.chdir(old)
+
+    def test_both_added(self):
+        base = b"a\nb\n"
+        self.assertEqual(both_added(b"a\nmain\nb\n", base, b"a\npr\nb\n"), b"a\nmain\npr\nb\n")
+        self.assertIsNone(both_added(b"a\nmain\n", base, b"a\npr\n"))   # both changed b: not an addition
+
+    def test_added_lines_merge_for_retest(self):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(os.chdir, old)
+            os.chdir(tmp)
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "test")
+            git("config", "user.email", "test@example.org")
+            git("init", "-q", "--bare", "remote.git")
+            git("remote", "add", "origin", "remote.git")
+            Path("tests").mkdir()
+            Path("README.md").write_text("version 1.0.0\n")
+            Path("tests/t.cpp").write_text("one\nend\n")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            for name, version in (("main", "1.0.1"), ("topic", "1.0.2")):
+                if name == "topic":
+                    git("switch", "-q", "-c", "topic", "HEAD~1")
+                Path("README.md").write_text("version " + version + "\n")
+                Path("tests/t.cpp").write_text("one\n" + name + "\nend\n")
+                git("commit", "-qam", name)
+            git("push", "-q", "origin", "main", "topic")
+            head = oid("rev-parse", "topic")
+            self.assertIsNone(resolved_tree("main", "topic"))   # not README-only
+            out = prepare(head, "topic")
+            self.assertTrue(out.startswith("retest "))
+            new = out.split()[1]
+            self.assertEqual(oid("log", "-1", "--format=%s", new), ADDED_MESSAGE)
+            self.assertEqual(tested_parent(new), "")   # never merged on the PR's old CI
+            self.assertEqual(git("show", new + ":tests/t.cpp"), b"one\nmain\ntopic\nend\n")
+            self.assertEqual(git("show", new + ":README.md"), b"version 1.0.2\n")
+            # A line both sides changed is still for a person.
+            git("switch", "-q", "main")
+            Path("tests/t.cpp").write_text("one\nmain\nEND\n")
+            git("commit", "-qam", "main end")
+            git("switch", "-q", "topic")
+            git("reset", "-q", "--hard", head)
+            Path("tests/t.cpp").write_text("one\ntopic\nfin\n")
+            git("commit", "-qam", "topic end")
+            git("push", "-q", "-f", "origin", "main", "topic")
+            self.assertEqual(prepare(oid("rev-parse", "topic"), "topic"), "")
             os.chdir(old)

@@ -93,5 +93,15 @@ edits overlap and keeps the higher numeric version. The bot merges main into
 the PR branch with a normal fast-forward push, then checks the exact new head
 before merging the PR. It uses the original PR CI result and tests the combined
 changes in the batch integration run. If interrupted it must reproduce the
-resolution tree before reusing that result. Conflicts in other files still
-require manual resolution.
+resolution tree before reusing that result.
+
+### Lines both sides added
+
+Sibling PRs often add code at the same place (new tests before the same `TEST`,
+a new declaration after the same line). Once each merges, the next conflicts,
+over and over. When every conflicting hunk in a text file is lines that main and
+the PR both added, with nothing changed or removed there, Auto-merge keeps both
+(main's first), resolves README.md as above, and pushes that merge to the PR
+branch. Combined code is new code, so the bot dispatches CI on that head
+(`Merge check <sha>`) and merges only after that run passes. Any other conflict
+(a line both sides changed, a deleted or binary file) still needs a person.

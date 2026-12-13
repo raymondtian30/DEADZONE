@@ -138,6 +138,11 @@ jobs:
                       (any(.pull_requests[]; .number == $pr) or .pull_requests == []))][0] // {}')
               fi
             fi
+            if [ "$run" = '{}' ]; then
+              # A head the bot made by keeping both sides' added lines: CI was dispatched on it ("Merge check <sha>").
+              run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100" |
+                jq -c --arg t "Merge check $head" '[.workflow_runs[] | select(.display_title == $t)][0] // {}')
+            fi
             status=$(jq -r '.status // "none"' <<<"$run")
             conclusion=$(jq -r '.conclusion // ""' <<<"$run")
             echo "  CI on ${head:0:7}: $status $conclusion"
@@ -188,6 +193,15 @@ jobs:
               fi
               if [ -z "$resolved" ]; then
                 echo "  Conflict requires manual resolution."; echo "::endgroup::"; return 0
+              fi
+              if [[ "$resolved" == "retest "* ]]; then
+                # Both sides added lines at the same places: both kept. That is new code, so it is tested first and
+                # merges on a later run once this CI passes.
+                resolved=${resolved#retest }
+                gh workflow run ci.yml --ref main -f pr_head="$resolved"
+                add "$pr" "$TESTING"
+                echo "  Merged main into #$pr keeping both sides' added lines at $resolved; CI dispatched before it merges."
+                echo "::endgroup::"; return 0
               fi
               echo "  Resolved README.md for #$pr at $resolved."
               head=$resolved
