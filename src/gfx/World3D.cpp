@@ -101,6 +101,43 @@ void main() {
 }
 )";
 
+// Shared by the world and sky programs (each declares its own indoorAt): one copy, so neither can lose it (the sky
+// program once failed to link without it and the whole GPU world fell back to the raycaster).
+const char* const kRainSheetsGlsl = R"(
+// Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
+// 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
+// speed and spacing. Returns how much streak covers this pixel (0..~1).
+float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
+    float acc = 0.0;
+    vec2 side = length(dir.xy) > 0.001 ? normalize(vec2(-dir.y, dir.x)) : vec2(1.0, 0.0);
+    for (int k = 0; k < 4; k++) {
+        float d = 90.0 * pow(2.0, float(k));
+        if (d > dist) break;
+        vec3 q = eye + dir * d;
+        if (q.z < 0.0) continue;   // (below the ground)
+        if (indoorAt(q)) continue; // (not inside a room seen through a door or window)
+        float fk = float(k);
+        // Columns across the view, a column every 5 units, measured in the world (so walking or strafing slides
+        // them past; turning sweeps them, with no seam), slanting a little with the wind.
+        float s = dot(q.xy, side) / 5.0 + q.z * 0.012;
+        float column = floor(s);
+        float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
+        float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
+        float speed = 330.0 * (0.85 + 0.3 * h);
+        float v = (q.z + t * speed) / (48.0 + 20.0 * h) + h * 13.0;
+        float cell = floor(v);
+        float h2 = fract(sin(cell * 3.17 + column * 1.31 + fk * 4.1) * 1753.3);
+        float f = fract(v);
+        float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
+        float width = 0.05 + 0.06 / (1.0 + fk);
+        float px = fwidth(s);   // a pixel, in columns: a streak never thinner than about a pixel, just fainter
+        float w = max(width, px * 0.8);
+        acc += streak * (1.0 - smoothstep(w * 0.4, w, x)) * (width / w) * (0.5 / (1.0 + 0.6 * fk));
+    }
+    return acc;
+}
+)";
+
 const std::string kMainFs = std::string("#version 330 core\n") +
     "#define MATERIAL_COUNT " + std::to_string(kMatCount) + "\n" +
     "#define MAX_LIGHTS " + std::to_string(kMaxLights) + "\n" + tonemap::glsl() + R"(
@@ -196,39 +233,7 @@ bool indoorAt(vec3 q) {
     return q.z < 175.0 && texture(uZone, zu).r > 0.5;
 }
 
-// Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
-// 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
-// speed and spacing. Returns how much streak covers this pixel (0..~1).
-float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
-    float acc = 0.0;
-    vec2 side = length(dir.xy) > 0.001 ? normalize(vec2(-dir.y, dir.x)) : vec2(1.0, 0.0);
-    for (int k = 0; k < 4; k++) {
-        float d = 90.0 * pow(2.0, float(k));
-        if (d > dist) break;
-        vec3 q = eye + dir * d;
-        if (q.z < 0.0) continue;   // (below the ground)
-        if (indoorAt(q)) continue; // (not inside a room seen through a door or window)
-        float fk = float(k);
-        // Columns across the view, a column every 5 units, measured in the world (so walking or strafing slides
-        // them past; turning sweeps them, with no seam), slanting a little with the wind.
-        float s = dot(q.xy, side) / 5.0 + q.z * 0.012;
-        float column = floor(s);
-        float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
-        float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
-        float speed = 330.0 * (0.85 + 0.3 * h);
-        float v = (q.z + t * speed) / (48.0 + 20.0 * h) + h * 13.0;
-        float cell = floor(v);
-        float h2 = fract(sin(cell * 3.17 + column * 1.31 + fk * 4.1) * 1753.3);
-        float f = fract(v);
-        float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
-        float width = 0.05 + 0.06 / (1.0 + fk);
-        float px = fwidth(s);   // a pixel, in columns: a streak never thinner than about a pixel, just fainter
-        float w = max(width, px * 0.8);
-        acc += streak * (1.0 - smoothstep(w * 0.4, w, x)) * (width / w) * (0.5 / (1.0 + 0.6 * fk));
-    }
-    return acc;
-}
-
+)" + kRainSheetsGlsl + R"(
 // Raindrops landing on standing water: rings spreading from random points, one per cell per cycle. Returns the
 // tilt they give the surface (xy of a normal offset).
 vec2 ripples(vec2 p, float t) {
@@ -532,6 +537,7 @@ uniform float uSkyFogDensity;
 uniform float uCloudTime;   // seconds, not wrapped (the cloud drift must not jump)
 out vec4 frag;
 bool indoorAt(vec3 q) { return false; }   // (the sky has no zones; seen from indoors there are no sheets at all)
+)" + kRainSheetsGlsl + R"(
 
 // sRGB encode: linear -> sRGB (for final output to GL_RGBA8 framebuffer)
 vec3 srgbEncode(vec3 linear) {
