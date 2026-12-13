@@ -794,6 +794,7 @@ struct GameTest {
         return n;
     }
     size_t bloodDroplets() { size_t n = 0; for (const Particle& p : game.particles) n += p.blood; return n; }
+    bool laserBeamShown() const { return game.laserBeamShown(); }
     void fitLaserKind(int kind) {   // 4 = flashlight (its own slot, apart from the laser)
         game.slotDef[game.player.weapon].light = kind == 4;
         game.slotDef[game.player.weapon].laser = kind == 4 ? 0 : kind;

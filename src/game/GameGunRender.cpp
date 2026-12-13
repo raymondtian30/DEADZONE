@@ -700,13 +700,6 @@ void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf,
 }
 
 
-// Whether the laser's beam is drawn this frame: a visible laser, switched on, from the hip (the infrared one only
-// through night vision).
-bool Game::laserBeamShown() const {
-    const int laser = wdef().laser;
-    return laser > 0 && laser < 4 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0));
-}
-
 
 // Builds and rasterises the gun in hand for this frame's drawViewmodel ahead of time, so the work overlaps the GPU
 // drawing the world. Only when the HUD is going to draw the gun (the same test as drawHUD).
