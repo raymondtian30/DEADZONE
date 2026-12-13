@@ -14995,6 +14995,27 @@ TEST(flashlight_and_laser_have_separate_switches) {
     CHECK(!u.flashlightOn());
 }
 
+// The held-gun cache keeps its pixels across frames whose light differs by float noise, not by a visible step (#545).
+TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
+    m3::Light a;
+    a.ambient = 0.4123456;
+    a.key[1] = 0.77;
+    m3::Light b = a;
+    b.ambient += 1e-7;
+    b.key[1] -= 3e-6;
+    b.dir.x += 1e-6;
+    CHECK(m3::lightsMatch(a, b));
+    b = a;
+    b.ambient += 0.01;
+    CHECK(!m3::lightsMatch(a, b));
+    b = a;
+    b.flash = 0.2;
+    CHECK(!m3::lightsMatch(a, b));
+    b = a;
+    b.ambCol[2] = 0.5;
+    CHECK(!m3::lightsMatch(a, b));
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
