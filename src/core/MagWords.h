@@ -27,12 +27,55 @@ inline const char* spares(int mags) {
     return mags <= 0 ? "NO SPARES" : mags == 1 ? "ONE SPARE" : mags <= 3 ? "A FEW SPARES" : "PLENTY OF SPARES";
 }
 
-// What the check says. REALISTIC: words only. CLASSIC: exact numbers.
-inline std::string report(bool classic, int rounds, int cap, int mags) {
-    if (classic) {
-        return "MAG " + std::to_string(rounds) + "/" + std::to_string(cap) + "  SPARE MAGS " + std::to_string(mags);
+// What feeds the gun: the check names it, and a shell-fed gun's spares are loose rounds, not magazines.
+enum class Feed { Magazine, Drum, Box, Tube, Cylinder };
+
+inline bool looseFed(Feed f) {
+    return f == Feed::Tube || f == Feed::Cylinder;
+}
+
+// The word the check puts before the fill word ("TUBE LOW"); a plain magazine says only the fill word.
+inline const char* feedName(Feed f) {
+    switch (f) {
+        case Feed::Drum: return "DRUM";
+        case Feed::Box: return "BOX";
+        case Feed::Tube: return "TUBE";
+        case Feed::Cylinder: return "CYLINDER";
+        case Feed::Magazine: break;
     }
-    return std::string(gun(rounds, cap)) + "  -  " + spares(mags);
+    return "MAG";
+}
+
+// Loose spare rounds for a tube or a cylinder, against one full load (`cap`): none, less than a reload, up to
+// three reloads, more.
+inline const char* looseSpares(int rounds, int cap, Feed f) {
+    if (cap < 1) {
+        cap = 1;
+    }
+    const bool shells = f == Feed::Tube;
+    if (rounds <= 0) {
+        return shells ? "NO SPARE SHELLS" : "NO SPARE ROUNDS";
+    }
+    if (rounds < cap) {
+        return shells ? "A FEW SHELLS" : "A FEW ROUNDS";
+    }
+    if (rounds <= 3 * cap) {
+        return shells ? "SOME SHELLS" : "SOME ROUNDS";
+    }
+    return shells ? "PLENTY OF SHELLS" : "PLENTY OF ROUNDS";
+}
+
+// What the check says. REALISTIC: words only. CLASSIC: exact numbers. `spare` is spare magazines (drums, boxes)
+// or, for a tube or a cylinder, loose rounds.
+inline std::string report(bool classic, int rounds, int cap, int spare, Feed feed = Feed::Magazine) {
+    if (classic) {
+        static const char* kSpare[] = {"SPARE MAGS ", "SPARE DRUMS ", "SPARE BOXES ", "SPARE SHELLS ", "SPARE ROUNDS "};
+        return std::string(feedName(feed)) + " " + std::to_string(rounds) + "/" + std::to_string(cap) + "  "
+               + kSpare[static_cast<int>(feed)] + std::to_string(spare);
+    }
+    const std::string fill = feed == Feed::Magazine ? std::string(gun(rounds, cap))
+                                                    : std::string(feedName(feed)) + " " + gun(rounds, cap);
+    return fill + "  -  " + (looseFed(feed) ? looseSpares(spare, cap, feed) : spares(spare));
 }
 
 } // namespace magwords
