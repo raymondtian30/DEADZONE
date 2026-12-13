@@ -75,6 +75,7 @@ private:
     double pitchShot = 0;
     bool hasPitch = false;
     bool crouchShot = false;
+    bool flashlightShot = false;   // --flashlight
     bool sprintShot = false;
     double airShot = -1;
     bool blastShot = false;
