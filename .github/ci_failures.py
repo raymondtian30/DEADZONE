@@ -15,9 +15,17 @@ INFRA = re.compile(r"runner (?:has lost|lost|disconnected)|lost communication wi
 
 
 def gh(path, *args, data=None):
-    return subprocess.check_output(
-        ["gh", "api", f"repos/{REPO}/{path}", *args],
-        input=json.dumps(data).encode() if data else None).decode(errors="replace")
+    cmd = ["gh", "api", f"repos/{REPO}/{path}", *args]
+    if path.endswith("/logs"):
+        # New gh versions reject colored logs even when stdout is a pipe.
+        result = subprocess.run(cmd, capture_output=True)
+        if result.returncode and b"--allow-escape-sequences" in result.stderr:
+            result = subprocess.run(cmd + ["--allow-escape-sequences"], capture_output=True)
+        result.check_returncode()
+        log = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]", b"", result.stdout)
+        return re.sub(rb"[\x00-\x08\x0b-\x1f\x7f]", b"", log).decode(errors="replace")
+    return subprocess.check_output(cmd, input=json.dumps(data).encode() if data else None).decode()
+
 
 
 def pages(path, key=None):
