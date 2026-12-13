@@ -8365,6 +8365,46 @@ TEST(objectives_are_placed_the_same_for_a_seed_and_reach_the_objective_line) {
     CHECK(objective::pick(5, 0).empty());
 }
 
+// Several intel jobs read as one entry naming their sections, and carried intel is counted apart (#555).
+TEST(the_objective_line_tells_intel_jobs_apart_by_section) {
+    std::unique_ptr<GameTest> t;
+    for (int seed = 1; seed < 80 && !t; ++seed) {
+        for (const int layout : {4, 7}) {
+            auto g = std::make_unique<GameTest>(layout, seed, false);
+            int intel = 0;
+            for (const Objective& o : g->objectivesList()) {
+                intel += !o.primary && o.kind == static_cast<int>(objective::Kind::Intel);
+            }
+            if (intel >= 2 && g->stageCount() > 1) {
+                t = std::move(g);
+                break;
+            }
+        }
+    }
+    CHECK(t != nullptr);
+    if (!t) return;
+    auto count = [](const std::string& s, const std::string& w) {
+        int n = 0;
+        for (size_t p = s.find(w); p != std::string::npos; p = s.find(w, p + 1)) ++n;
+        return n;
+    };
+    std::vector<size_t> intel;
+    for (size_t i = 0; i < t->objectivesList().size(); ++i) {
+        const Objective& o = t->objectivesList()[i];
+        if (!o.primary && o.kind == static_cast<int>(objective::Kind::Intel)) intel.push_back(i);
+    }
+    std::string line = t->objectiveLine();
+    CHECK_MSG(count(line, "GRAB THE INTEL") == 1 && line.find("SECTION") != std::string::npos, "\"%s\"", line.c_str());
+    CHECK_MSG(line.find("(" + std::to_string(intel.size()) + " LEFT)") != std::string::npos, "\"%s\"", line.c_str());
+    t->objectivesMut()[intel[0]].carried = true;
+    line = t->objectiveLine();
+    CHECK_MSG(count(line, "GRAB THE INTEL") == 1 && line.find("INTEL TAKEN, EXTRACT WITH IT") != std::string::npos, "\"%s\"", line.c_str());
+    for (size_t i : intel) t->objectivesMut()[i].carried = true;
+    line = t->objectiveLine();
+    CHECK_MSG(line.find("GRAB THE INTEL") == std::string::npos
+              && line.find(std::to_string(intel.size()) + " INTEL TAKEN, EXTRACT WITH THEM") != std::string::npos, "\"%s\"", line.c_str());
+}
+
 // ---- #70: a standard map is a one-section operation: clear it, then extract where you came in
 TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     struct Operation {
