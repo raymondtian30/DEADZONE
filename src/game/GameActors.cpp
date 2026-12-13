@@ -1531,7 +1531,7 @@ void Game::flinchEnemy(Enemy& e, double damage, double dx, double dy) {
 
 void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
     const double hpBefore = e.health;
-    if (e.surrendered && !e.shotSurrendered && !enemyBlast_) {
+    if (e.surrendered && !e.shotSurrendered && !enemyBlast_ && !enemyRound_) {
         e.shotSurrendered = true;
         mission_.executions++;   // shooting a man with his hands up costs grade points (and pays nothing: see killEnemy)
     }
@@ -1580,7 +1580,8 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
         return;
     }
     const bool ownFrag = enemyBlast_;   // killed by a soldier's grenade (#95): nobody's kill, like a car's
-    byCar = byCar || ownFrag;
+    const bool theirBlast = enemyRound_ && !ownFrag;   // a car or barrel their round blew up (#32): nobody's kill too
+    byCar = byCar || ownFrag || theirBlast;
     enemy.dead = true;
     enemy.vx = 0;
     enemy.vy = 0;
@@ -1630,7 +1631,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     earn(prog::MONEY_KILLS, reward);   // (into the mission's pot: paid when it is settled, #103)
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).
-    killFeed.push_back({executed ? "SURRENDERED MAN SHOT" : ownFrag ? "ENEMY KILLED  -  HIS SIDE'S GRENADE" : byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
+    killFeed.push_back({executed ? "SURRENDERED MAN SHOT" : ownFrag ? "ENEMY KILLED  -  HIS SIDE'S GRENADE" : theirBlast ? "ENEMY KILLED  -  HIS SIDE'S FIRE" : byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }
