@@ -35,7 +35,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Done (autonomous workflow)
 
-- Display settings (#86) add saved windowed, borderless and fullscreen modes plus a windowed resolution picker to the raylib renderer.
+- Display settings (#86) add saved windowed, borderless and fullscreen modes plus a windowed resolution picker to the raylib and SDL renderers.
 
 - #47: independent rows of the baked shade grid share the existing worker pool during map loads and relighting.
 - Blood on the wall behind a hit soldier (issue #141): Game::splatterWallBehind traces bal::BLOOD_WALL_RANGE (70) along the shot from a hit man and puts a blood BulletHole (blood flag, dark red blots) on the first wall found; a closed door stops it; gore off means none. 3D world only (same as bullet holes).
