@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/WaitRing.h"
 #include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
@@ -10849,6 +10850,25 @@ TEST(cars_give_way_at_a_crossing_instead_of_driving_through_each_other) {
     });
     CHECK_MSG(overlaps == 0, "%d frames on top of each other", overlaps);
     CHECK(t.car(a).x > 2600 || t.car(b).y > 2000);   // and one of them got through
+}
+
+TEST(cars_waiting_on_each_other_in_a_ring_let_the_lowest_numbered_go) {
+    // #32: three cars round two crossings, each giving way to the next: car 2 waits for 0, 0 for 1, 1 for 2.
+    std::vector<int> wait{1, 2, 0, -1};
+    auto w = [&](size_t k) { return wait[k]; };
+    CHECK(waitring::firstInRing(0, wait.size(), w));     // the lowest in the ring goes
+    CHECK(!waitring::firstInRing(1, wait.size(), w));
+    CHECK(!waitring::firstInRing(2, wait.size(), w));
+    CHECK(!waitring::firstInRing(3, wait.size(), w));    // not waiting at all
+    // Two cars waiting on each other: the old rule, the one listed first goes.
+    wait = {1, 0};
+    CHECK(waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A chain that ends at a moving car is no ring: everyone keeps waiting for it.
+    wait = {1, 2, -1};
+    CHECK(!waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A car waiting on a ring it is not part of does not go: 3 waits for the ring 0-1-2.
+    wait = {1, 2, 0, 0};
+    CHECK(!waitring::firstInRing(3, wait.size(), w) && waitring::firstInRing(0, wait.size(), w));
 }
 
 TEST(a_fast_car_can_kill_a_soldier_and_nobody_is_paid) {
