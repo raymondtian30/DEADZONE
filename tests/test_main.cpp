@@ -8854,6 +8854,32 @@ TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
     CHECK(!t.gateLocked(0));
 }
 
+TEST(clearing_a_stage_upstairs_unlocks_the_ground_gate_and_preserves_collision_until_opened) {
+    GameTest t(5, 1, true);
+    const IRect r = t.gateRect(0);
+    CHECK(t.gateSealed(0) && t.gateLocked(0));
+    const bool upstairs = t.climbToUpperFloor();
+    CHECK(upstairs);
+    if (!upstairs) return;
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.level() != 0 && t.stageDone(0));
+    CHECK(t.changeFloorByFirstFlight(false));
+    CHECK(t.level() == 0);
+    if (t.level() != 0) return;
+    CHECK(!t.gateSealed(0) && !t.gateLocked(0) && t.gateClosed(0));
+    const double x = r.x + r.width / 2.0, y = r.y + r.height / 2.0;
+    const bool horizontal = r.width > r.height;
+    const double dx = horizontal ? 0 : 90, dy = horizontal ? 90 : 0;
+    t.placePlayer(x + dx, y + dy, horizontal ? -cfg::kPi / 2 : cfg::kPi);
+    CHECK(!t.los(x + dx, y + dy, x - dx, y - dy));
+    InputState use;
+    use.interact = true;
+    t.run(1.5, use);
+    CHECK(!t.gateClosed(0));
+    CHECK(t.los(x + dx, y + dy, x - dx, y - dy));
+}
+
 TEST(a_cleared_stage_gate_stays_shut_until_the_player_opens_it) {
     GameTest t(5, 1, true);
     const IRect r = t.gateRect(0);
