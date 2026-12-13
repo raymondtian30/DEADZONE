@@ -1272,6 +1272,7 @@ struct GameTest {
     bool sniperSpot(Vec2 from, Vec2& out) { return game.sniperSpot(from, nullptr, out); }
     void goTo(Enemy& e, Vec2 p, int gait) { game.setGoal(e, p, gait); }
     double standZ(const Enemy& e) const { return game.standZ(e); }
+    double hillSurfaceAt(double x, double y) const { return game.hillSurfaceAt(x, y); }
     bool los(double x1, double y1, double x2, double y2) { return game.los(x1, y1, x2, y2); }
     size_t enemyShots() { return game.enemyBullets.size(); }
     std::vector<Enemy>& enemies() { return game.enemies; }
