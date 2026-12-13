@@ -61,6 +61,8 @@ inline Furniture furnitureOf(uint8_t tint) {
     const uint8_t f = tint & kTintFurniture;
     return f <= static_cast<uint8_t>(Furniture::Bench) ? static_cast<Furniture>(f) : Furniture::Desk;
 }
+// On a low desk the chair is on the +Y side (+X for a north-south desk).
+inline constexpr uint8_t kTintDeskPositive = 0x05;
 // The same bit on WallMat::Rock: one ring of a hill, a step of a slope that soldiers walk up and down like the player
 // (it is open to the nav grid and to their movement; it still blocks sight and rounds below its top). Bits 0..2 are
 // the rock's look (6 ledge, 7 earth bank).

@@ -345,23 +345,28 @@ struct LensPass::Impl {
         return true;
     }
 
-    // The picture at the window's real resolution; the bright copy at half the logical size, so the glare (read
-    // at fixed mip levels) is as wide on a Retina screen as on a plain one.
-    void sizeTo(int w, int h, int logicalW, int logicalH) {
-        if (w == rw && h == rh && scene.id != 0) {
-            return;
-        }
-        if (scene.id != 0) {
-            UnloadRenderTexture(scene);
-            UnloadRenderTexture(bright);
-        }
+    void clearHistory() {
         for (RenderTexture2D& t : hist) {
             if (t.id != 0) {
                 UnloadRenderTexture(t);
                 t = {};
             }
         }
+        histCur = 0;
         histValid = false;
+    }
+
+    // The picture at the frame target resolution; the bright copy at half the logical size, so the glare (read
+    // at fixed mip levels) is as wide on a Retina screen as on a plain one.
+    void sizeTo(int w, int h, int logicalW, int logicalH) {
+        if (w == rw && h == rh && logicalW == lw && logicalH == lh && scene.id != 0) {
+            return;
+        }
+        if (scene.id != 0) {
+            UnloadRenderTexture(scene);
+            UnloadRenderTexture(bright);
+        }
+        clearHistory();
         rw = w;
         rh = h;
         sceneMips = 1;
@@ -379,12 +384,7 @@ struct LensPass::Impl {
             scene = {};
             bright = {};
         }
-        for (RenderTexture2D& t : hist) {
-            if (t.id != 0) {
-                UnloadRenderTexture(t);
-                t = {};
-            }
-        }
+        clearHistory();
         if (loaded && !failed) {
             UnloadShader(brightSh);
             UnloadShader(lensSh);
@@ -399,22 +399,25 @@ struct LensPass::Impl {
 LensPass::LensPass() : impl_(std::make_unique<Impl>()) {}
 LensPass::~LensPass() = default;
 
-bool LensPass::begin(int logicalW, int logicalH) {
+bool LensPass::begin(int logicalW, int logicalH, const RenderTexture* target) {
     Impl& I = *impl_;
     if (active_ || I.failed || (!I.loaded && !I.load())) {
         return false;
     }
-    const int rw = std::max(1, GetRenderWidth()), rh = std::max(1, GetRenderHeight());
+    const int rw = std::max(1, target ? target->texture.width : GetRenderWidth());
+    const int rh = std::max(1, target ? target->texture.height : GetRenderHeight());
+    target_ = target;
+    rlDrawRenderBatchActive();
+    I.savedProj = rlGetMatrixProjection();
+    I.savedView = rlGetMatrixModelview();
     I.sizeTo(rw, rh, logicalW, logicalH);
     if (I.scene.id == 0) {
         I.failed = true;
+        restoreTarget();
         return false;
     }
     I.lw = logicalW;
     I.lh = logicalH;
-    rlDrawRenderBatchActive();
-    I.savedProj = rlGetMatrixProjection();
-    I.savedView = rlGetMatrixModelview();
     BeginTextureMode(I.scene);
     ClearBackground(BLACK);
     rlScalef(static_cast<float>(rw) / logicalW, static_cast<float>(rh) / logicalH, 1.0f);
@@ -429,6 +432,14 @@ void LensPass::scissor(int x, int y, int w, int h) const {
     rlEnableScissorTest();
     rlScissor(static_cast<int>(x * sx), static_cast<int>(I.rh - (y + h) * sy), static_cast<int>(w * sx),
               static_cast<int>(h * sy));
+}
+
+void LensPass::restoreTarget() {
+    if (target_) {
+        BeginTextureMode(*target_);
+    }
+    rlSetMatrixProjection(impl_->savedProj);
+    rlSetMatrixModelview(impl_->savedView);
 }
 
 void LensPass::end(const lens::Params& p) {
@@ -475,24 +486,24 @@ void LensPass::end(const lens::Params& p) {
     if (p.nvg) {
         for (RenderTexture2D& t : I.hist) {
             if (t.id == 0) {
-                t = LoadRenderTexture(I.rw, I.rh);
+                t = LoadRenderTexture(I.lw, I.lh);
                 SetTextureFilter(t.texture, TEXTURE_FILTER_BILINEAR);
                 SetTextureWrap(t.texture, TEXTURE_WRAP_CLAMP);
                 I.histValid = false;
             }
         }
+    } else {
+        I.clearHistory();
     }
     const bool toHist = p.nvg && I.hist[0].id != 0 && I.hist[1].id != 0;   // (a failed allocation: no persistence)
     if (toHist) {
         BeginTextureMode(I.hist[I.histCur]);
         ClearBackground(BLACK);
-        rlScalef(static_cast<float>(I.rw) / I.lw, static_cast<float>(I.rh) / I.lh, 1.0f);
         rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);   // keep the glow in alpha as written, not blended
         BeginBlendMode(BLEND_CUSTOM);
     } else {
         I.histValid = false;
-        rlSetMatrixProjection(I.savedProj);
-        rlSetMatrixModelview(I.savedView);
+        restoreTarget();
         // The picture is opaque and covers the screen; written as it is (the shader may put the tube's glow in
         // alpha, which must not blend with what was there).
         rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
@@ -536,8 +547,7 @@ void LensPass::end(const lens::Params& p) {
     EndShaderMode();
     if (toHist) {
         EndTextureMode();
-        rlSetMatrixProjection(I.savedProj);
-        rlSetMatrixModelview(I.savedView);
+        restoreTarget();
         quad(I.hist[I.histCur].texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));   // still ONE, ZERO
         rlDrawRenderBatchActive();
         EndBlendMode();

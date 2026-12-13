@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "gfx/ClassicAtmosphere.h"
 #include <cmath>
 
 #include "core/Parallel.h"
@@ -348,6 +349,10 @@ void Game::renderWorldPixels(int horizon) {
                 drawWallColumn(i, horizon, e.x, e.y);
             }
         });
+        w3d::MeshData veils;
+        addAtmosphere(veils);
+        classic::atmosphere(veils, e.x, e.y, classicEyeHeight_ * WALL_WORLD_HEIGHT, player.angle,
+                            focal(), horizon, WIDTH, HEIGHT, pixDepth.data(), worldPx.data());
     }
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
@@ -501,7 +506,7 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
             depth[row + x] = depthF;
         }
     };
-        int doorH = static_cast<int>(wallHeight * 0.68);
+        int doorH = static_cast<int>(wallHeight * DOOR_HEIGHT_FRAC);
         int floorY = horizon + static_cast<int>(wallHeight * classicEyeHeight_);
         int dsy = floorY - doorH;
         int shadeV = static_cast<int>(std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40))

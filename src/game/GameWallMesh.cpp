@@ -159,7 +159,7 @@ struct Game::WallMeshBuilder {
                     game.levels[game.otherLevel].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
     float top = storey ? 2 * kH : hgt * kH;
 
-    bool scanned(const char* name, float x0, float y0, float z0, float x1, float y1, float z1, bool solidOnly = false) const {
+    bool scanned(const char* name, float x0, float y0, float z0, float x1, float y1, float z1, bool solidOnly = false, int turns = 0) const {
         using namespace w3d;
         const float dx = (x0 + x1) * 0.5f - static_cast<float>(game.player.x);
         const float dy = (y0 + y1) * 0.5f - static_cast<float>(game.player.y);
@@ -167,7 +167,7 @@ struct Game::WallMeshBuilder {
         if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
         const bool lod = distance2 > 350.0f * 350.0f;
         return worldmodel::append(m, game.assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
-                                  solidOnly);
+                                  solidOnly, turns);
     }
 
     void seg(float a0, float a1, float z0, float z1, uint32_t rgb, w3d::Mat mat, float grow = 0, float glow = 0) const {
@@ -616,9 +616,12 @@ struct Game::WallMeshBuilder {
             case Furniture::Bench: appendBench(); return;
             case Furniture::Desk: break;
         }
+        const bool positive = tint == kTintDeskPositive;
+        const int turns = alongX ? (positive ? 2 : 0) : (positive ? 1 : 3);
         if (scanned((idx & 3) == 0 ? "woodentable_01" :
                     (idx & 3) == 1 ? "schooldesk_01" : "metal_office_desk",
-                    x0, y0, 0, x1, y1, top)) return;
+                    x0, y0, 0, x1, y1, top, false, turns)) return;
+        const size_t first = m.v.size();
         const float legs = 4;
         m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
         m.box(x0 - 0.5f, y0 - 0.5f, top - 1.2f, x1 + 0.5f, y1 + 0.5f, top, 0xb88c5c, kPlanks, 0, false);   // edge band
@@ -670,6 +673,16 @@ struct Game::WallMeshBuilder {
                 const float pu = u0 + (u1 - u0) * 0.78f;
                 on(pu, wm - 3, top, pu + 5, wm + 3, top + 1.4f, 0xe8e6de, kPlastic);   // paper
                 on(pu + 8, wm + 3, top, pu + 11, wm + 6, top + 4, 0xc23a30, kPlastic);   // mug
+            }
+        }
+        // The built-in desk already follows the long axis. Turn its drawers and contents together.
+        if (positive) {
+            for (size_t j = first; j < m.v.size(); ++j) {
+                auto& v = m.v[j];
+                v.x = x0 + x1 - v.x;
+                v.y = y0 + y1 - v.y;
+                v.nx = -v.nx;
+                v.ny = -v.ny;
             }
         }
     }

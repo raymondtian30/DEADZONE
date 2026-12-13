@@ -46,6 +46,26 @@ TEST(destroying_the_metal_ui_saves_experience_scored_since_the_last_save) {
     std::remove(kProfile);
 }
 
+TEST(alt_enter_restores_borderless_without_deploying) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    platform::GameLaunch launch;
+    platform::GameUi ui(audio, game, launch);
+    auto prefs = game.settings();
+    prefs.displayMode = settings::DISPLAY_BORDERLESS;
+    game.setSettings(prefs);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.down = {342, 257};
+    frame.pressedCodes = {257};
+    CHECK(ui.update(frame, kSize));
+    CHECK(game.settings().displayMode == settings::DISPLAY_FULLSCREEN);
+    CHECK(!ui.playing());
+    CHECK(ui.update(frame, kSize));
+    CHECK(game.settings().displayMode == settings::DISPLAY_BORDERLESS);
+    CHECK(!ui.playing());
+}
+
 TEST(map_difficulty_click_applies_when_deploying) {
     Audio audio;
     Game game(audio, "assets", options(""));

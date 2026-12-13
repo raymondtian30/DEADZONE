@@ -70,7 +70,7 @@ bool Canvas::beginLens() {
     if (!lens_) {
         lens_ = std::make_unique<LensPass>();
     }
-    return lens_->begin(cfg::WIDTH, cfg::HEIGHT);
+    return lens_->begin(cfg::WIDTH, cfg::HEIGHT, frameTarget_);
 }
 
 void Canvas::endLens(const lens::Params& p) {
@@ -87,6 +87,15 @@ void Canvas::setClip(double x, double y, double w, double h) {
     clipH_ = static_cast<int>(h);
     if (lens_ && lens_->active()) {
         lens_->scissor(clipX_, clipY_, clipW_, clipH_);   // the offscreen picture is window size, not logical size
+        return;
+    }
+    if (frameTarget_) {
+        const float sx = static_cast<float>(frameTarget_->texture.width) / cfg::WIDTH;
+        const float sy = static_cast<float>(frameTarget_->texture.height) / cfg::HEIGHT;
+        rlDrawRenderBatchActive();
+        rlEnableScissorTest();
+        rlScissor(static_cast<int>(clipX_ * sx), static_cast<int>((cfg::HEIGHT - clipY_ - clipH_) * sy),
+                  static_cast<int>(clipW_ * sx), static_cast<int>(clipH_ * sy));
         return;
     }
     BeginScissorMode(clipX_, clipY_, clipW_, clipH_);

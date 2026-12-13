@@ -95,8 +95,74 @@
 #include "ui/InventoryScreen.h"
 #include "world/MapGenerator.h"
 #include "ui/Menus.h"
+#include "ui/MenuInput.h"
+#undef IsKeyPressed
 
 namespace {
+
+void applyDisplaySettings(const settings::Settings& s) {
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
+        ToggleBorderlessWindowed();
+    } else if (IsWindowFullscreen()) {
+        ToggleFullscreen();
+    }
+    if (s.displayMode == settings::DISPLAY_BORDERLESS) {
+        ToggleBorderlessWindowed();
+    } else if (s.displayMode == settings::DISPLAY_FULLSCREEN) {
+#if RAYLIB_VERSION_MAJOR < 6
+        // Older raylib selects the fullscreen video mode from the current window size.
+        const int monitor = GetCurrentMonitor();
+        const int w = GetMonitorWidth(monitor), h = GetMonitorHeight(monitor);
+        if (w > 0 && h > 0) {
+            SetWindowSize(w, h);
+        }
+#endif
+        ToggleFullscreen();
+    } else {
+        const auto desired = settings::kWindowResolutions[s.windowResolution];
+        const int monitor = GetCurrentMonitor();
+        const int availableW = GetMonitorWidth(monitor);
+        const int availableH = GetMonitorHeight(monitor);
+        if (availableW <= 80 || availableH <= 80) {
+            SetWindowSize(desired.width, desired.height);
+            return;
+        }
+        // Leave room for decorations and the desktop's menu bar or taskbar.
+        const float scale = std::min({1.0f, (availableW - 40.0f) / desired.width,
+                                     (availableH - 80.0f) / desired.height});
+        const int w = std::max(1, static_cast<int>(desired.width * scale));
+        const int h = std::max(1, static_cast<int>(desired.height * scale));
+        const Vector2 origin = GetMonitorPosition(monitor);
+        if (GetScreenWidth() != w || GetScreenHeight() != h) {
+            SetWindowSize(w, h);
+        }
+        SetWindowPosition(static_cast<int>(origin.x) + (availableW - w) / 2,
+                          static_cast<int>(origin.y) + (availableH - h) / 2);
+    }
+}
+
+struct FrameFit {
+    Rectangle destination;
+    float scale;
+};
+
+FrameFit fitFrame() {
+    const int w = std::max(1, GetScreenWidth()), h = std::max(1, GetScreenHeight());
+    const float scale = std::min(static_cast<float>(w) / cfg::WIDTH, static_cast<float>(h) / cfg::HEIGHT);
+    const float width = cfg::WIDTH * scale, height = cfg::HEIGHT * scale;
+    return {{static_cast<float>(static_cast<int>((w - width) / 2)),
+             static_cast<float>(static_cast<int>((h - height) / 2)), width, height}, scale};
+}
+
+void drawFrameTexture(Texture2D tex, Rectangle destination, bool flipped) {
+    // The lens can store phosphor intensity in alpha. The completed picture is opaque.
+    rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM);
+    const float h = static_cast<float>(tex.height);
+    DrawTexturePro(tex, {0, 0, static_cast<float>(tex.width), flipped ? -h : h},
+                   destination, {0, 0}, 0, WHITE);
+    EndBlendMode();
+}
 
 // Assets live next to the project root; accept running from the root, from
 // build/, or from anywhere via the executable's location.
@@ -195,6 +261,17 @@ int main(int argc, char** argv) {
     bool captureSaved = false;
     Canvas canvas;
     canvas.init(assets, GetWindowScaleDPI().x);
+    RenderTexture2D frameTarget{};
+    if (!scripted) {
+        frameTarget = LoadRenderTexture(std::max(cfg::WIDTH, GetRenderWidth()),
+                                        std::max(cfg::HEIGHT, GetRenderHeight()));
+        if (frameTarget.id) {
+            SetTextureFilter(frameTarget.texture, TEXTURE_FILTER_BILINEAR);
+            canvas.setFrameTarget(&frameTarget);
+        } else {
+            TraceLog(LOG_WARNING, "Display scaling unavailable: could not create the frame texture");
+        }
+    }
 
     {
         using platform::Screen;
@@ -222,6 +299,16 @@ int main(int argc, char** argv) {
         Game game(audio, assets, launch.options);
         game.loadVisualAssets();   // the classic raycaster's photo textures (the simulation loads no images)
         launch.prepare(game, mainMenu, bag);
+        int previousWindowMode = settings::DISPLAY_WINDOWED;
+        auto changeDisplay = [&](const settings::Settings& prefs) {
+            if (prefs.displayMode != settings::DISPLAY_FULLSCREEN) {
+                previousWindowMode = prefs.displayMode;
+            }
+            applyDisplaySettings(prefs);
+        };
+        if (frameTarget.id) {
+            changeDisplay(game.settings());
+        }
         auto enterPlay = [&] {
             screen = Screen::Playing;
             if (!scripted) {
@@ -252,6 +339,34 @@ int main(int argc, char** argv) {
         bool quit = false;
         double screenFadeSince = -1e9;   // when the screen last changed: the new one fades in from the dark (#115)
         while (!quit && !WindowShouldClose()) {
+            const bool toggledDisplay = frameTarget.id && IsKeyPressed(KEY_ENTER)
+                    && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT));
+            if (toggledDisplay) {
+                settings::Settings edited = game.settings();
+                edited.displayMode = edited.displayMode == settings::DISPLAY_FULLSCREEN
+                        ? previousWindowMode : settings::DISPLAY_FULLSCREEN;
+                changeDisplay(edited);
+                game.setSettings(edited);
+                game.saveSettings();
+            }
+            if (frameTarget.id && screen != Screen::Playing) {
+                const FrameFit fit = fitFrame();
+                Rectangle pointerViewport = fit.destination;
+                Vector2 units{1 / fit.scale, 1 / fit.scale};
+#if defined(__APPLE__) && RAYLIB_VERSION_MAJOR >= 6
+                // Fullscreen raylib exposes framebuffer pixels while Cocoa mouse events use window points.
+                if (IsWindowFullscreen()) {
+                    const int monitor = GetCurrentMonitor();
+                    const float sx = static_cast<float>(std::max(1, GetMonitorWidth(monitor))) / GetScreenWidth();
+                    const float sy = static_cast<float>(std::max(1, GetMonitorHeight(monitor))) / GetScreenHeight();
+                    pointerViewport.x *= sx;
+                    pointerViewport.y *= sy;
+                    units.x /= sx;
+                    units.y /= sy;
+                }
+#endif
+                menuInput::setPointerViewport(pointerViewport, units);
+            }
             if (scripted && perf::enabled() && frame == perfWarmup) {
                 perf::reset();
             }
@@ -274,7 +389,8 @@ int main(int argc, char** argv) {
             const Screen screenBefore = screen;
             const int tabBefore = mainMenu.tab();
             const int moneyBefore = game.profile().money;
-            switch (screen) {
+            // The shortcut owns this Enter press so it can't also activate a menu item or gameplay binding.
+            if (!toggledDisplay) switch (screen) {
                 case Screen::Menu: {
                     if (pendingLoad != platform::MenuLoad::None) {
                         // The LOADING frame is on screen: build now.
@@ -434,8 +550,15 @@ int main(int argc, char** argv) {
                         if (settingsFrom == Screen::Paused && platform::settingsChangePicture(game.settings(), edited)) {
                             dropStill();   // the paused picture is drawn again with the new look
                         }
+                        const auto& before = game.settings();
+                        const bool displayChanged = before.displayMode != edited.displayMode;
+                        const bool resolutionChanged = before.windowResolution != edited.windowResolution;
+                        if (frameTarget.id && (displayChanged ||
+                            (resolutionChanged && edited.displayMode == settings::DISPLAY_WINDOWED))) {
+                            changeDisplay(edited);
+                        }
                         game.setSettings(edited);
-                        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                        if (displayChanged || resolutionChanged || !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
                             game.saveSettings();   // not on every frame of a slider drag
                         }
                     } else if (a == MenuAction::Back) {
@@ -474,6 +597,11 @@ int main(int argc, char** argv) {
             audio.update();
 
             BeginDrawing();
+            if (frameTarget.id) {
+                BeginTextureMode(frameTarget);
+                rlScalef(static_cast<float>(frameTarget.texture.width) / cfg::WIDTH,
+                         static_cast<float>(frameTarget.texture.height) / cfg::HEIGHT, 1);
+            }
             ClearBackground(BLACK);
             canvas.beginFrame();
             menuHover().frame(menuTime);
@@ -495,13 +623,11 @@ int main(int argc, char** argv) {
                 if (!standsStill) {
                     game.render(canvas);
                 } else if (stillValid) {
-                    DrawTexturePro(still, {0, 0, static_cast<float>(still.width), static_cast<float>(still.height)},
-                                   {0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0, 0}, 0,
-                                   WHITE);
+                    drawFrameTexture(still, {0, 0, cfg::WIDTH, cfg::HEIGHT}, frameTarget.id != 0);
                 } else {
                     game.render(canvas);
                     rlDrawRenderBatchActive();   // everything drawn so far is in the framebuffer
-                    Image grab = LoadImageFromScreen();
+                    Image grab = frameTarget.id ? LoadImageFromTexture(frameTarget.texture) : LoadImageFromScreen();
                     still = LoadTextureFromImage(grab);
                     UnloadImage(grab);
                     stillValid = still.id != 0;   // (a failed upload: render live again next frame)
@@ -530,6 +656,11 @@ int main(int argc, char** argv) {
             if (menuHover().takeRose() && !scripted && screen != Screen::Playing) {
                 game.uiSound(Game::UiSound::Hover);
             }
+            if (frameTarget.id) {
+                EndTextureMode();
+                ClearBackground(BLACK);
+                drawFrameTexture(frameTarget.texture, fitFrame().destination, true);
+            }
             cpuMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             {
                 PERF_SCOPE("EndDrawing (GPU+swap)");
@@ -557,6 +688,9 @@ int main(int argc, char** argv) {
     }
 
     canvas.shutdown();
+    if (frameTarget.id) {
+        UnloadRenderTexture(frameTarget);
+    }
     audio.shutdown();
     CloseWindow();
     return scripted && !captureSaved ? 1 : 0;
