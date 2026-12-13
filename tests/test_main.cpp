@@ -5761,6 +5761,98 @@ TEST(a_deployed_gun_uses_its_attachments) {
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
 }
 
+// Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
+// farthest piece lies from the biggest one's box. A part placed where the gun is not floats in the air (#239: the
+// M249's stock ridges behind its butt, a P90 laser out in front of its muzzle).
+static double farthestLoosePiece(const m3::Model& model, int* polysOut = nullptr) {
+    struct Box { double x0, y0, z0, x1, y1, z1; };
+    std::vector<Box> b;
+    for (const m3::Poly3& q : model.polys) {
+        if (q.layer != 0) continue;
+        Box x{1e9, 1e9, 1e9, -1e9, -1e9, -1e9};
+        for (int i = 0; i < q.n; i++) {
+            x.x0 = std::min(x.x0, q.p[i].x); x.y0 = std::min(x.y0, q.p[i].y); x.z0 = std::min(x.z0, q.p[i].z);
+            x.x1 = std::max(x.x1, q.p[i].x); x.y1 = std::max(x.y1, q.p[i].y); x.z1 = std::max(x.z1, q.p[i].z);
+        }
+        b.push_back(x);
+    }
+    const int n = static_cast<int>(b.size());
+    std::vector<int> par(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) par[static_cast<size_t>(i)] = i;
+    auto root = [&](int a) { while (par[static_cast<size_t>(a)] != a) a = par[static_cast<size_t>(a)] = par[static_cast<size_t>(par[static_cast<size_t>(a)])]; return a; };
+    std::vector<int> order(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) order[static_cast<size_t>(i)] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int c) { return b[static_cast<size_t>(a)].x0 < b[static_cast<size_t>(c)].x0; });
+    const double near = 0.002;
+    for (int ii = 0; ii < n; ii++) {
+        const Box& A = b[static_cast<size_t>(order[static_cast<size_t>(ii)])];
+        for (int jj = ii + 1; jj < n && b[static_cast<size_t>(order[static_cast<size_t>(jj)])].x0 <= A.x1 + near; jj++) {
+            const Box& B = b[static_cast<size_t>(order[static_cast<size_t>(jj)])];
+            if (B.y0 <= A.y1 + near && A.y0 <= B.y1 + near && B.z0 <= A.z1 + near && A.z0 <= B.z1 + near) {
+                const int ra = root(order[static_cast<size_t>(ii)]), rb = root(order[static_cast<size_t>(jj)]);
+                if (ra != rb) par[static_cast<size_t>(ra)] = rb;
+            }
+        }
+    }
+    std::vector<int> count(static_cast<size_t>(n), 0);
+    std::vector<Box> box(static_cast<size_t>(n), Box{1e9, 1e9, 1e9, -1e9, -1e9, -1e9});
+    for (int i = 0; i < n; i++) {
+        const int r = root(i);
+        count[static_cast<size_t>(r)]++;
+        Box& x = box[static_cast<size_t>(r)];
+        const Box& y = b[static_cast<size_t>(i)];
+        x = {std::min(x.x0, y.x0), std::min(x.y0, y.y0), std::min(x.z0, y.z0), std::max(x.x1, y.x1), std::max(x.y1, y.y1), std::max(x.z1, y.z1)};
+    }
+    int main = 0;
+    for (int i = 0; i < n; i++) if (count[static_cast<size_t>(i)] > count[static_cast<size_t>(main)]) main = i;
+    const Box& M = box[static_cast<size_t>(main)];
+    double worst = 0;
+    for (int i = 0; i < n; i++) {
+        if (count[static_cast<size_t>(i)] == 0 || i == main) continue;
+        const Box& C = box[static_cast<size_t>(i)];
+        const double gx = std::max({0.0, M.x0 - C.x1, C.x0 - M.x1}), gy = std::max({0.0, M.y0 - C.y1, C.y0 - M.y1});
+        const double gz = std::max({0.0, M.z0 - C.z1, C.z0 - M.z1}), gap = std::sqrt(gx * gx + gy * gy + gz * gz);
+        if (gap > worst) {
+            worst = gap;
+            if (polysOut) *polysOut = count[static_cast<size_t>(i)];
+        }
+    }
+    return worst;
+}
+
+TEST(no_part_floats_off_any_gun_with_anything_the_gunsmith_can_fit) {
+    // Every gun bare, then with each attachment it can take, placed by the Gunsmith's own rules (on a rail kit or a
+    // mount where the gun needs one): no piece of the model more than 1 cm from the rest of it.
+    int built = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int a = 0; a < attach::COUNT; a++) {
+            gunmodel::Params p;
+            p.weapon = w;
+            if (a != attach::NONE) {
+                if (a == attach::RAIL_KIT || a == attach::OPTIC_MOUNT) continue;   // (fitted below, with what needs them)
+                const int slot = attach::def(a).slot;
+                if (attach::fits(w, attach::RAIL_KIT) && (slot == attach::LASER || slot == attach::LIGHT || slot == attach::GRIP)) {
+                    p.fit.id[attach::RAIL] = attach::RAIL_KIT;
+                }
+                if (attach::fits(w, attach::OPTIC_MOUNT) && (slot == attach::OPTIC || slot == attach::MAGNIFIER)) {
+                    p.fit.id[attach::MOUNT] = attach::OPTIC_MOUNT;
+                }
+                if (slot == attach::MAGNIFIER) p.fit.id[attach::OPTIC] = attach::RED_DOT;
+                p.fit.id[slot] = a;
+                if (!p.fit.canFit(w, a)) continue;
+                if ((slot == attach::LASER || slot == attach::LIGHT || slot == attach::GRIP) && !p.fit.placeAnywhere(w, slot)) continue;
+            }
+            const gunmodel::Result r = gunmodel::build(p);
+            int polys = 0;
+            const double gap = farthestLoosePiece(r.model, &polys);
+            CHECK_MSG(gap <= 0.01, "%s with attachment %d: a piece of %d polygons %.1f cm off the gun",
+                      loadout::def(w).name, a, polys, gap * 100);
+            built++;
+        }
+    }
+    CHECK(built > loadout::WEAPON_COUNT * 5);
+}
+
 TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line) {
     using namespace loadout;
     for (int w = 0; w < WEAPON_COUNT; w++) {
