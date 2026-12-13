@@ -16396,6 +16396,30 @@ TEST(mounts_save_and_load_on_whole_notches) {
     std::remove(path.c_str());
 }
 
+// The support hand holds a foregrip wherever it is slid on the under rail (#511); with no foregrip it stays put.
+TEST(the_support_hand_follows_a_slid_foregrip) {
+    auto frontHandZ = [](int grip, double slide) {
+        gunmodel::Params p;
+        p.weapon = loadout::M4;
+        p.fit[attach::GRIP] = grip;
+        p.fit.gripSlide = slide;
+        p.fit.clampMounts(p.weapon);
+        const gunmodel::Result g = gunmodel::build(p);
+        double front = -1e9;   // the hands' foremost point (the support hand is the one ahead)
+        for (const m3::Poly3& q : g.model.polys)
+            if (q.layer >= 1 && q.color.r == p.glove.r && q.color.g == p.glove.g && q.color.b == p.glove.b)
+                for (int i = 0; i < q.n; ++i) front = std::max(front, q.p[i].z);
+        return std::make_pair(front * 100.0, p.fit.gripSlide);   // (the model is in metres, slides in cm)
+    };
+    for (int grip : {attach::VERTICAL_GRIP, attach::ANGLED_GRIP}) {
+        const auto home = frontHandZ(grip, 0), back = frontHandZ(grip, -30);
+        CHECK(back.second < home.second);   // the rail let it go back
+        CHECK_MSG(std::fabs((home.first - back.first) - (home.second - back.second)) < 0.75, "grip %d: hand %.2f, grip %.2f",
+                  grip, home.first - back.first, home.second - back.second);
+    }
+    CHECK(frontHandZ(attach::NONE, 0).first == frontHandZ(attach::NONE, -30).first);
+}
+
 TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
     using namespace loadout;
     attach::Fit f;

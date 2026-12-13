@@ -2071,8 +2071,13 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
     {
         double canCenter = s.barrelEnd - 3 + p.canOff * 34 + 10;
-        double hz = s.handZ - (s.pump ? p.pump : 0)
-                + (p.suppressor ? (canCenter - s.handZ) * p.supportBlend : 0.0);
+        // A foregrip slid along the under rail takes the hand with it (#511): the hand holds the grip, not the rail
+        // where the grip sits by default.
+        const int foregrip = fitted(p, attach::GRIP);
+        const double handBase = s.handZ
+                + (foregrip == attach::VERTICAL_GRIP || foregrip == attach::ANGLED_GRIP ? p.fit.gripSlide : 0.0);
+        double hz = handBase - (s.pump ? p.pump : 0)
+                + (p.suppressor ? (canCenter - handBase) * p.supportBlend : 0.0);
         const int sLayer = p.supportBehind ? -1 : 1;
         // A laser or light on the under rail where the hand would close: the hand takes the bare rail beside it
         // instead (behind it if there is room, else in front), so the part is not lost in the fingers.
