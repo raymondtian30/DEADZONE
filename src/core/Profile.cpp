@@ -161,14 +161,53 @@ MapResult Profile::recordWin(const std::string& map, int level, int seconds, int
     return res;
 }
 
+namespace {
+constexpr int kProfileVersion = 1;
+
+// A checksum for accidental damage, including missing records in the middle of a save.
+uint32_t profileChecksum(const std::string& text) {
+    uint32_t hash = 2166136261u;
+    for (unsigned char c : text) hash = (hash ^ c) * 16777619u;
+    return hash;
+}
+
+// Validate before applying any fields. Unversioned saves predate the footer and can be sparse.
+bool validProfile(const std::string& text) {
+    std::istringstream lines(text);
+    std::string line, key;
+    bool versioned = false, record = false;
+    size_t offset = 0;
+    while (std::getline(lines, line)) {
+        std::istringstream fields(line);
+        if (fields >> key && key[0] != '#') {
+            if (key == "profile_version") {
+                if (offset != 0 || line != "profile_version " + std::to_string(kProfileVersion)) return false;
+                versioned = true;
+            } else if (key == "profile_checksum") {
+                return versioned && record && text.substr(offset) ==
+                    "profile_checksum " + std::to_string(profileChecksum(text.substr(0, offset))) + "\n";
+            } else {
+                long long value;
+                if (fields >> value) record = true;
+            }
+        }
+        offset += line.size() + 1;
+    }
+    return !versioned && record;
+}
+} // namespace
+
 bool Profile::load(const std::string& path) {
     if (path.empty()) {
         return false;
     }
-    std::ifstream in(path);
-    if (!in) {
-        return false;
-    }
+    std::ifstream file(path);
+    if (!file) return false;
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    const std::string text = buffer.str();
+    if (file.bad() || !validProfile(text)) return false;
+    std::istringstream in(text);
     std::string line;
     bool oldUtilSeen = false;
     bool ranked = false;   // written since ranks exist ("progression 1")
@@ -394,7 +433,9 @@ bool Profile::load(const std::string& path) {
 
 bool Profile::save(const std::string& path) const {
     // Written to a temporary file and renamed over the real one (core/SaveFile.h).
-    return saveFileAtomically(path, [&](std::ostream& out) {
+    return saveFileAtomically(path, [&](std::ostream& file) {
+        std::ostringstream out;
+        out << "profile_version " << kProfileVersion << "\n";
         for (const auto& record : bestSeconds) {
             out << "best_seconds " << record.second << ' ' << record.first.second << ' '
                 << std::quoted(record.first.first) << '\n';
@@ -462,6 +503,8 @@ bool Profile::save(const std::string& path) const {
                 << "mount_" << w << "_5 " << fit[w].lightSide << "\n"
                 << "mount_" << w << "_6 " << fit[w].magnifierSlide << "\n";
         }
+        const std::string text = out.str();
+        file << text << "profile_checksum " << profileChecksum(text) << "\n";
     });
 }
 

@@ -4899,6 +4899,44 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
 }
 
+TEST(profile_version_and_checksum_reject_damage_before_mutating_progress) {
+    const std::string path = "build/test_profile_schema.txt";
+    auto write = [&](const std::string& s) { std::ofstream(path) << s; };
+    auto read = [&]() {
+        std::ifstream in(path);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    Profile p;
+    write("money 312\nxp 23\n");
+    CHECK(p.load(path) && p.money == 312 && p.xp == 23);
+    CHECK(p.save(path));
+    const std::string good = read();
+    CHECK(good.find("profile_version 1\n") == 0);
+    Profile restored;
+    CHECK(restored.load(path) && restored.money == 312);
+    std::string changed = good;
+    changed.at(changed.find("312")) = '9';
+    for (const auto& bad : std::vector<std::string>{"", "invalid", "profile_version nope\nmoney 1\n",
+             good.substr(0, good.size() / 2), changed, "profile_version 9\nmoney 1\n"}) {
+        write(bad);
+        CHECK(!restored.load(path));
+        CHECK(restored.money == 312 && restored.xp == 23);
+    }
+    Audio audio;
+    GameOptions opts;
+    opts.profilePath = path;
+    opts.layout = 0;
+    opts.seed = 1;
+    Game game(audio, "assets", opts);
+    game.saveProfile();
+    CHECK(read() == "profile_version 9\nmoney 1\n");
+    std::remove(path.c_str());
+    Game fresh(audio, "assets", opts);
+    fresh.saveProfile();
+    CHECK(restored.load(path));
+    std::remove(path.c_str());
+}
+
 TEST(profile_saves_and_loads_what_you_own) {
     const std::string path = "build/test_profile.txt";
     Profile a;
