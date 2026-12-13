@@ -35,7 +35,7 @@ Every open pull request carries status labels:
 |---|---|---|
 | `in progress` | Being worked on, not finished | people / agents |
 | `waiting on review` | Finished, eligible for automatic merge | people / agents |
-| `ready to merge` | Optional legacy label, no effect on merging | people / agents |
+| `ready to merge` | Required CI finished successfully against current main and the PR is eligible to merge | Auto-merge only |
 | `merge before` | Another PR builds on this one: merge this first (named in a comment) | people / agents |
 | `merge after` | Builds on another PR: merge that one first (named in a comment) | people / agents; cleared by the workflow once the PR is based on `main` |
 | `waiting on tests` | CI is running on the latest commit | the Auto-merge workflow (added on push, removed when CI finishes) |
@@ -73,3 +73,12 @@ the issue open for further work.
 The `pr open` label stays on an open issue while any open PR links it for
 closure or has a line starting with `Issue #123` or `Addresses #123`. These
 descriptive references set the label without closing a partially resolved issue.
+
+## Merge conflicts
+
+The conflict tracker runs after Auto-merge processes PR updates, on pushes to
+main, on PR closure and at minutes 7 and 37 each hour. It compares the PR head
+to its actual target using Git's merge-tree command. It maintains one
+`merge conflict` issue per affected PR, lists the files and closes the report
+when the PR closes or GitHub confirms it can merge. Unknown results are retried
+and otherwise left alone. Keep notes in comments because the body is generated.

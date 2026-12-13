@@ -1,0 +1,60 @@
+name: Track merge conflicts
+on:
+  workflow_run:
+    workflows: [Auto-merge, CI]
+    types: [completed]
+  push:
+    branches: [main]
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: merge-conflict-issues
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  reconcile:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - run: python3 -B -m unittest discover -s .github -p test_conflicts.py
+      - run: python3 -B .github/conflicts.py --apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # A burst of PR events can replace a pending Auto-merge job. Catch stale
+  # manual labels even if the job for that particular PR never ran.
+  clear-premature-labels:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: read
+      checks: read
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          set -euo pipefail
+          gh pr list --limit 1000 --label 'ready to merge' --json number,labels,statusCheckRollup |
+            jq -r '.[] | select(any(.labels[]; .name == "waiting on tests" or .name == "tests failed")
+              or (any(.statusCheckRollup[]; .name == "CI passed" and .conclusion == "SUCCESS") | not)
+              or any(.statusCheckRollup[]; .workflowName == "CI" and .status != "COMPLETED")) | .number' |
+            while read -r n; do
+              gh api --silent --method DELETE "repos/$GH_REPO/issues/$n/labels/ready%20to%20merge"
+            done
