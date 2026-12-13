@@ -129,6 +129,9 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
             }
         }
 
+        if (enemy.hasGoal && !enemy.path.empty() && enemy.pathIdx >= enemy.path.size()) {
+            clearGoal(enemy);   // a route already walked to its end (#525): never index past it
+        }
         if (enemy.hasGoal && !enemy.path.empty()) {
             // String-pull: skip the next node when we can walk straight past it.
             while (enemy.pathIdx + 1 < enemy.path.size()) {

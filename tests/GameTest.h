@@ -390,6 +390,7 @@ struct GameTest {
     }
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
+    void moveEnemyOnce(size_t i, double dt) { game.moveEnemy(game.enemies[i], dt); }
     void kill(Enemy& e) { game.killEnemy(e, false); }
     void moraleHit(Enemy& e, double base) { game.moraleHit(e, base); }
     void surrender(Enemy& e) { game.surrender(e); }

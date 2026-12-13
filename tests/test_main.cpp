@@ -14995,6 +14995,23 @@ TEST(flashlight_and_laser_have_separate_switches) {
     CHECK(!u.flashlightOn());
 }
 
+// A route index past the end of its path drops the route instead of reading past it (#525).
+TEST(a_walked_out_route_index_never_reads_past_the_path) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(3000, 3000, 0);
+    t.enemies().clear();
+    Enemy& e = t.addEnemy(1000, 1000, 0, bal::Personality::Cautious);
+    e.hasGoal = true;
+    e.needPath = false;
+    e.goal = {1200, 1000};
+    e.path = {{1100, 1000}, {1200, 1000}};
+    e.pathIdx = 5;
+    t.moveEnemyOnce(0, 1.0 / 60);
+    CHECK(!t.enemy(0).hasGoal);
+    CHECK(t.enemy(0).pathIdx == 0 && t.enemy(0).path.empty());
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
