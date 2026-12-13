@@ -279,6 +279,7 @@ public:
     // The light the player stands in (#210): sun colour and shadow, nearby lamps, flashlight and the sky or room
     // ambient, as the key direction in the viewmodel's view space. Colours carry the level (brightness stays 1).
     heldgun::Light heldLight() const;
+    heldgun::Light sceneLight(double x, double y, double flash, bool muzzleOn) const;
     // One brightness (0.25..1.1) for a flat item held in view, such as a grenade in the throwing hand: the held
     // light's ambient and key averaged, so it is dark at night and in a dead room, and lifted by the flashlight.
     double heldItemLit() const;

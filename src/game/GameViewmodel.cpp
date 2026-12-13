@@ -277,11 +277,18 @@ double Game::heldItemLit() const {
 }
 
 heldgun::Light Game::heldLight() const {
+    return sceneLight(player.x, player.y, flashlightOn() ? 1.0 : 0.0, true);
+}
+
+// The light on a small object at (x, y) on this floor, in the viewer's view space (heldLightM3 turns it into a model
+// light): the held gun uses the player's own spot; a thrown or dropped grenade its own (#534). flash: how much of
+// the flashlight reaches it (0..1); muzzle: this frame's muzzle flash counts (only for what is in hand).
+heldgun::Light Game::sceneLight(double x, double y, double flash, bool muzzleOn) const {
     heldgun::Light L;
     const env::Look& E = envLook;
     const double amb = ambientNow();
     const double tr = E.tintR, tg = E.tintG, tb = E.tintB;
-    const bool out = outdoor(zoneAt(player.x, player.y));
+    const bool out = outdoor(zoneAt(x, y));
     double key[3] = {0, 0, 0};
     double amC[3];
     m3::V3 wdir{0, 0, 0};   // towards the strongest key, world (x, y) plus up
@@ -296,7 +303,7 @@ heldgun::Light Game::heldLight() const {
             // Open ground bakes ~1; a building's shadow takes 0.5 * strength off, corners a little.
             const double lo = 1.0 - 0.5 * E.sunStrength;
             const double hi = std::min(lo + 0.25, 0.97);
-            const double t = std::clamp((shadeAt(player.x, player.y) - lo) / std::max(0.01, hi - lo), 0.0, 1.0);
+            const double t = std::clamp((shadeAt(x, y) - lo) / std::max(0.01, hi - lo), 0.0, 1.0);
             const double vis = t * t * (3 - 2 * t);
             const double sun = amb * E.sunStrength;   // fillWorldView's sunCol / 0.95
             const double sc[3] = {sun * tr * 1.05, sun * tg * 0.98, sun * tb * 0.88};
@@ -308,10 +315,10 @@ heldgun::Light Game::heldLight() const {
             wdir = {std::cos(E.sunAz) * ce, std::sin(E.sunAz) * ce, std::sin(E.sunElev)};
         }
     } else {
-        const double in = lightAt(zoneAt(player.x, player.y));   // ambIn / 0.62 (basements and warehouses dimmer)
+        const double in = lightAt(zoneAt(x, y));   // ambIn / 0.62 (basements and warehouses dimmer)
         // Broken ceiling lights: the room goes dark (not lightAt's 0.55 floor). By day some light leaks in.
         double lit = 1.0;
-        const int cx = cellX(player.x), cy = cellY(player.y);
+        const int cx = cellX(x), cy = cellY(y);
         if (!darkGrid.empty() && !lightNominal.empty() && cx >= 0 && cy >= 0 && cx < gridW && cy < gridH) {
             const size_t k = static_cast<size_t>(cy) * gridW + cx;
             const double nom = lightNominal[k] / 255.0;
@@ -327,16 +334,16 @@ heldgun::Light Game::heldLight() const {
     // (Lightning is already in ambientNow, which both the sky and the room ambient use.)
 
     // Lamps in line of sight.
-    const double roomLight = lightAt(zoneAt(player.x, player.y));
+    const double roomLight = lightAt(zoneAt(x, y));
     for (const LightFixture& l : lights) {
         if (l.broken || (l.street && !E.lampsOn)) {
             continue;
         }
-        const double d = std::hypot(l.x - player.x, l.y - player.y);
+        const double d = std::hypot(l.x - x, l.y - y);
         if (d >= l.radius) {
             continue;
         }
-        if (d > cfg::GRID_CELL && !los(l.x, l.y, player.x, player.y, 0.7)) {
+        if (d > cfg::GRID_CELL && !los(l.x, l.y, x, y, 0.7)) {
             continue;
         }
         const double w = std::min(1.0, 1.4 * (1.0 - d / l.radius));
@@ -357,7 +364,7 @@ heldgun::Light Game::heldLight() const {
         const double strength = std::max({c[0], c[1], c[2]}) * w;
         if (strength > best) {
             best = strength;
-            const double hx = l.x - player.x, hy = l.y - player.y;
+            const double hx = l.x - x, hy = l.y - y;
             const double h = std::max(1.0, std::hypot(hx, hy));
             wdir = {hx / h * 0.6, hy / h * 0.6, up};
         }
@@ -365,18 +372,18 @@ heldgun::Light Game::heldLight() const {
 
     // Flashlight: a modest white key from the viewer.
     bool flashKey = false;
-    if (flashlightOn()) {
+    if (flash > 0) {
         for (int i = 0; i < 3; i++) {
-            key[i] += 0.45;
+            key[i] += 0.45 * flash;
         }
-        if (0.45 > best) {
-            best = 0.45;
+        if (0.45 * flash > best) {
+            best = 0.45 * flash;
             flashKey = true;
         }
     }
 
     // The muzzle flash lights the hands and gun for its frame (#162), warm and from in front.
-    if (muzzle > 0) {
+    if (muzzleOn && muzzle > 0) {
         const double f = muzzleflash::lightBoost(flashShape()) * std::min(1.0, muzzle / 0.045);
         const double warm[3] = {1.0, 0.75, 0.45};
         for (int i = 0; i < 3; i++) {

@@ -2930,8 +2930,12 @@ bool rasterGrenade(int kind, double cx, double cy, double r, double roll, double
     xf.r = m3::Mat3::rotZ(roll) * m3::Mat3::rotX(-0.35) * m3::Mat3::rotY(0.6);
     xf.t = {0, 0, depth};
     m3::Light light;
+    if (world != nullptr && world->hasLight) {
+        light = world->light;   // sun, lamps and flashlight where it lies, in colour (#534)
+    } else {
+        light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
+    }
     light.perPixel = r > 12;
-    light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
     // In the world its picture's depths scale to the grenade's own camera depth, so scenery nearer than any part of
     // it (a crate edge, a door frame) hides that part.
     const float* scene = world != nullptr && world->depth > 0 ? world->sceneDepth : nullptr;

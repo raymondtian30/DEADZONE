@@ -105,6 +105,8 @@ struct GrenadeInWorld {
     double depth = 0;
     double haze = 0;
     RGBA fog;
+    bool hasLight = false;   // light: the scene's light where it lies (else a plain light at `lit`)
+    m3::Light light;
 };
 // The grenade's model rasterised centred at (cx, cy), about r pixels in radius, into out (screen w x h): turned by
 // roll and lit by lit (as drawGrenadeSprite draws it). False when there is no model file or nothing shows.
