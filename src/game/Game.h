@@ -2071,6 +2071,7 @@ private:
     NavGrid nav;
     int pathBudget = 0;
     int longPathBudget = 0;   // searches this frame that may run to MAX_PATH_EXPAND (one)
+    double longGate_ = 0;     // this frame's long search is for a soldier who has waited at least this long (#32)
     std::vector<SoundEvent> soundEvents;
     std::vector<float> soundField;
     double squadT = 0;
