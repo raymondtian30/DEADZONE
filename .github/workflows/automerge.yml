@@ -47,6 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/heads/main
           fetch-depth: 0
       - name: Labels and merge
         id: batch
@@ -114,9 +115,9 @@ jobs:
 
           # One PR: put its test labels right, then merge it if it is done, on main, and green on its exact head.
           consider() {
-            local pr=$1 info state draft head base title run status conclusion current attempt version notes
+            local pr=$1 info state draft head base title run status conclusion current attempt version notes resolved branch parent
             echo "::group::PR #$pr"
-            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,title,isCrossRepository,mergeable)
+            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,headRefName,baseRefName,title,isCrossRepository,mergeable)
             state=$(jq -r .state <<<"$info")
             if [ "$state" != OPEN ]; then echo "  $state: nothing to do."; echo "::endgroup::"; return 0; fi
             if [ "$(has "$info" "$READY")" = true ]; then drop "$pr" "$READY"; fi
@@ -128,6 +129,15 @@ jobs:
             # Test labels, from the latest CI run on the current commit.
             run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" |
               jq -c --argjson pr "$pr" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))][0] // {}')
+            if [ "$run" = '{}' ] && git cat-file -e "$head^{commit}" 2>/dev/null; then
+              parent=$(python3 .github/readme_merge.py --tested-parent "$head")
+              if [ -n "$parent" ]; then
+                run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$parent&per_page=100" |
+                  jq -c --argjson pr "$pr" --arg branch "$(jq -r .headRefName <<<"$info")" '
+                    [.workflow_runs[] | select(.head_branch == $branch and
+                      (any(.pull_requests[]; .number == $pr) or .pull_requests == []))][0] // {}')
+              fi
+            fi
             status=$(jq -r '.status // "none"' <<<"$run")
             conclusion=$(jq -r '.conclusion // ""' <<<"$run")
             echo "  CI on ${head:0:7}: $status $conclusion"
@@ -160,15 +170,41 @@ jobs:
             # GitHub resets mergeability after every merge. Refresh the entire
             # decision before writing, including holds added while we waited.
             for attempt in 1 2 3 4 5; do
-              current=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,isCrossRepository,mergeable)
+              current=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable)
               if [ "$(jq -r .mergeable <<<"$current")" != UNKNOWN ]; then break; fi
               sleep 2
             done
             if ! jq -e --arg head "$head" --arg hold "$HOLD" '
               .state == "OPEN" and .headRefOid == $head and .baseRefName == "main"
-              and .mergeable == "MERGEABLE" and .isDraft == false and .isCrossRepository == false
+              and .isDraft == false and .isCrossRepository == false
               and all(.labels[]; .name != $hold)' <<<"$current" >/dev/null; then
               echo "  Changed, held, conflicting or pending. Skipping."; echo "::endgroup::"; return 0
+            fi
+            if [ "$(jq -r .mergeable <<<"$current")" = CONFLICTING ]; then
+              branch=$(jq -r .headRefName <<<"$current")
+              if ! resolved=$(python3 .github/readme_merge.py "$head" "$branch"); then
+                echo "::warning::Could not prepare README resolution for #$pr"
+                echo "::endgroup::"; return 0
+              fi
+              if [ -z "$resolved" ]; then
+                echo "  Conflict requires manual resolution."; echo "::endgroup::"; return 0
+              fi
+              echo "  Resolved README.md for #$pr at $resolved."
+              head=$resolved
+              for attempt in {1..10}; do
+                current=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,isCrossRepository,mergeable)
+                if jq -e --arg h "$head" '.headRefOid == $h and .mergeable == "MERGEABLE"' <<<"$current" >/dev/null; then break; fi
+                sleep 2
+              done
+              if ! jq -e --arg head "$head" --arg hold "$HOLD" '
+                .state == "OPEN" and .headRefOid == $head and .baseRefName == "main"
+                and .isDraft == false and .isCrossRepository == false
+                and all(.labels[]; .name != $hold)' <<<"$current" >/dev/null; then
+                echo "::endgroup::"; return 0
+              fi
+            fi
+            if [ "$(jq -r .mergeable <<<"$current")" != MERGEABLE ]; then
+              echo "  Mergeability pending."; echo "::endgroup::"; return 0
             fi
             add "$pr" "$READY"
             if ! gh pr merge "$pr" --merge --match-head-commit "$head"; then
