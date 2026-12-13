@@ -46,6 +46,29 @@ TEST(destroying_the_metal_ui_saves_experience_scored_since_the_last_save) {
     std::remove(kProfile);
 }
 
+TEST(menu_frames_flush_pending_profile_changes_without_a_gameplay_tick) {
+    std::remove(kProfile);
+    Audio audio;
+    Game game(audio, "assets", options(kProfile));
+    platform::GameLaunch launch;
+    platform::GameUi ui(audio, game, launch);
+    game.profile().money = 110;
+    game.requestProfileSave();
+    game.profile().money = 240;
+    game.requestProfileSave();
+    Profile disk;
+    CHECK(!disk.load(kProfile));
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    CHECK(ui.update(frame, kSize));
+    CHECK(!game.profileDirty());
+    CHECK(disk.load(kProfile) && disk.money == 240);
+    game.profile().money = 320;
+    CHECK(ui.update(frame, kSize));
+    CHECK(disk.load(kProfile) && disk.money == 240);
+}
+
 TEST(map_difficulty_click_applies_when_deploying) {
     Audio audio;
     Game game(audio, "assets", options(""));

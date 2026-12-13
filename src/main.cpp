@@ -268,6 +268,7 @@ int main(int argc, char** argv) {
             }
             gWheelStep = screen == Screen::Playing ? gWheel.step(GetMouseWheelMove(), dt) : 0;
             if (screen != Screen::Playing) {
+                game.flushProfile();   // menus have no simulation tick to flush the previous frame
                 gWheel = WheelSteps();
             }
 
@@ -288,7 +289,7 @@ int main(int argc, char** argv) {
                         platform::menuSelectionChanged(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview,
                                                        pendingLoad);
                     } else if (a == MenuAction::ProfileChanged) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                     } else if (a == MenuAction::Play) {
                         game.setDifficulty(mainMenu.difficultyLevel());
                         if (platform::menuPlay(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview, pendingLoad)) {
@@ -356,7 +357,7 @@ int main(int argc, char** argv) {
                         game.advance(dt);
                     }
                     if (!scripted && game.debriefReady()) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         debriefMenu.open(false, game.canRetryCheckpoint());
                         enterMenu(Screen::Debrief);
                     }
@@ -364,15 +365,15 @@ int main(int argc, char** argv) {
                 case Screen::Debrief: {
                     const MenuAction a = scripted ? MenuAction::None : debriefMenu.update(dt);
                     if (a == MenuAction::MainMenu) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
                     } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
-                        game.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+                        game.requestProfileSave();   // (the K.I.A. payout taken back: the mission goes on)
                         enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         const int n = MapGenerator::kLayoutCount;
                         if (a == MenuAction::Restart) {
                             game.restartMap();   // RETRY: the same map again (#76)
@@ -400,7 +401,7 @@ int main(int argc, char** argv) {
                     if (a == MenuAction::Resume) {
                         enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NewMap) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         if (a == MenuAction::Restart) {
                             game.restartMap();
                         } else {
@@ -414,7 +415,7 @@ int main(int argc, char** argv) {
                         settingsFrom = Screen::Paused;
                         enterMenu(Screen::Settings);
                     } else if (a == MenuAction::MainMenu) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
