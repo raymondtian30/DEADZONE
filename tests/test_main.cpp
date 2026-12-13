@@ -13,6 +13,7 @@
 #include <iterator>
 #include <regex>
 #include <algorithm>
+#include "gfx/ClassicAtmosphere.h"
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -10251,6 +10252,31 @@ TEST(mist_hides_you_only_when_it_is_out_and_only_on_lines_through_it) {
     CHECK(half > 0 && half < middle);
     t.setEnv(env::DAY, env::FOG);
     CHECK(t.mistCover(1500, 1500, 2600, 1500) > 0.45);
+}
+
+TEST(classic_mist_and_lamp_dust_are_clipped_by_the_wall_depth) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.setEnv(env::NIGHT, env::CLEAR);
+    t.addMist(1200, 1000, 250);  // rim crosses the eye
+    for (int kind = 0; kind < 2; ++kind) {
+        if (kind) {
+            t.setMap({});
+            t.placePlayer(1000, 1000, 0);
+            t.setCeilingLamp(1150, 1000, 260);
+        }
+        const auto mesh = t.atmosphere();
+        std::vector<uint32_t> pixels(320 * 240);
+        std::vector<float> depth(pixels.size(), 1);
+        auto draw = [&]() {
+            classic::atmosphere(mesh, 1000, 1000, 90, 0, 200, 120, 320, 240, depth.data(), pixels.data());
+            return std::count_if(pixels.begin(), pixels.end(), [](uint32_t p) { return p != 0; });
+        };
+        CHECK(draw() == 0);
+        std::fill(depth.begin(), depth.end(), 1000);
+        CHECK(draw() > 0);
+    }
 }
 
 TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
