@@ -62,7 +62,7 @@ jobs:
           drop() { gh pr edit "$1" --remove-label "$2" >/dev/null && echo "  - $2"; }
 
           cleanup_merged() {
-            local pr=$1 head=$2 merged branch remote linked reports issue state
+            local pr=$1 head=$2 merged branch remote linked reports issue state children child
             merged=$(gh pr view "$pr" --json state,headRefOid,headRefName,baseRefName,isCrossRepository,closingIssuesReferences)
             jq -e --arg head "$head" '.state == "MERGED" and .baseRefName == "main" and
               .headRefOid == $head and .isCrossRepository == false' <<<"$merged" >/dev/null
@@ -72,10 +72,25 @@ jobs:
             if [ -n "$branch" ] && [ "$branch" != main ]; then
               remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
               if [ "$remote" = "$head" ]; then
-                gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$(jq -rn --arg b "$branch" '$b|@uri')"
-                remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
-                [ "$remote" != "$head" ] || { echo "::error::Branch deletion failed for #$pr"; return 1; }
-                echo "  Deleted merged branch for #$pr."
+                # Deleting a base ref through the API closes its open dependents.
+                # Retarget first, and keep the branch if any remain.
+                children=$(gh pr list --state open --base "$branch" --limit 1000 --json number --jq '.[].number')
+                for child in $children; do
+                  gh api --silent --method PATCH "repos/$GH_REPO/pulls/$child" -f base=main
+                  echo "  Moved stacked PR #$child to main."
+                done
+                if [ -n "$children" ]; then
+                  children=$(gh pr list --state open --base "$branch" --limit 1 --json number --jq '.[].number')
+                  remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+                fi
+                if [ -z "$children" ] && [ "$remote" = "$head" ]; then
+                  gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$(jq -rn --arg b "$branch" '$b|@uri')"
+                  remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+                  [ "$remote" != "$head" ] || { echo "::error::Branch deletion failed for #$pr"; return 1; }
+                  echo "  Deleted merged branch for #$pr."
+                else
+                  echo "::warning::Retained branch for #$pr because it changed or has open dependents."
+                fi
               elif [ -n "$remote" ]; then
                 echo "  Branch has moved since merge, keeping it."
               fi
