@@ -14287,7 +14287,7 @@ TEST(every_door_on_the_large_maps_opens_onto_floor_on_both_sides) {
 }
 
 TEST(generated_doors_are_person_sized_and_always_hold_a_whole_nav_cell) {
-    // #184: a single door is kDoorW (64) wide, a double door or a doorless opening between rooms kDoubleDoorW (100);
+    // #184: a single door is kDoorW (64) wide, an exterior double door kDoubleDoorW (100);
     // only the large maps' stage gates (120) are wider doors. Every doorway of 100 or less keeps a whole 40-unit
     // NavGrid cell inside it, so a soldier's route always has a walkable cell column through it.
     int singles = 0, doubles = 0;

@@ -24,10 +24,8 @@
 namespace {
 
 constexpr int kBorderT = 30;        // the old map border, now the compound's perimeter (as thick)
-// The outside on three sides and the open field on the fourth. Multiples of 64 keep the zone grid in line, and of 40
-// (NavGrid::CELL) keep the doorways, laid on the nav grid before the layout is shifted out here, on it (#184).
-constexpr int kSideMargin = 1600;
-constexpr int kFieldDepth = 3520;
+constexpr int kSideMargin = 1600;   // the outside on three sides (multiples of 64 keep the zone grid in line)
+constexpr int kFieldDepth = 3584;   // the open field on the fourth side
 constexpr float kPerimeterH = 0.72f;  // a compound wall: higher than a jump, low enough to see over from a ledge
 constexpr int kKeepOff = 340;       // open ground kept along the outside of the perimeter (no hopping it off a rock)
 constexpr int kMountMin = 260, kMountMax = 500;   // depth of the mountain band at the map edge
@@ -172,9 +170,9 @@ void MapGenerator::perimeter(int fieldSide, bool lowWall) {
         const std::vector<int>& hints = gapHints_[s];
         const int origin = (s == 0 || s == 2) ? c.x : c.y;
         for (int tries = 0; tries < 400 + static_cast<int>(hints.size()) && static_cast<int>(gaps.size()) < want; tries++) {
-            const int gw = lowWall ? range(150, 200) : kDoubleDoorW;   // (an office's front doors are a double door)
+            const int gw = lowWall ? range(150, 200) : 135;
             const bool hinted = tries < static_cast<int>(hints.size());
-            const int p = snapGapPos(hinted ? origin + hints[static_cast<size_t>(tries)] : lo + rand_.nextInt(std::max(1, hi - lo)), gw);
+            const int p = hinted ? origin + hints[static_cast<size_t>(tries)] : lo + rand_.nextInt(std::max(1, hi - lo));
             if (hinted && (p < lo || p > hi)) {
                 continue;
             }
@@ -268,7 +266,7 @@ void MapGenerator::perimeter(int fieldSide, bool lowWall) {
             carve(hole);
             L.chokepoints.push_back({hole.x + hole.width / 2.0, hole.y + hole.height / 2.0});
             if (!lowWall) {
-                L.doors.emplace_back(hole.x, hole.y, hole.width, hole.height, horiz ? g.width : 0, horiz ? 0 : g.width);
+                L.doors.emplace_back(hole.x, hole.y, hole.width, hole.height, horiz ? 120 : 0, horiz ? 0 : 120);
             }
         }
     }
