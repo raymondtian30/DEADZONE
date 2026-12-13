@@ -24,7 +24,7 @@ concurrency:
 permissions:
   contents: write        # merge, release
   pull-requests: write   # merge, labels
-  issues: write          # labels (a PR's labels are its issue's)
+  issues: write          # close resolved issues and manage labels (a PR's labels are its issue's)
   actions: write         # re-run CI when main moved
 
 jobs:
@@ -59,6 +59,42 @@ jobs:
           has() { jq -r --arg l "$2" '[.labels[].name] | index($l) != null' <<<"$1"; }
           add() { gh pr edit "$1" --add-label "$2" >/dev/null && echo "  + $2"; }
           drop() { gh pr edit "$1" --remove-label "$2" >/dev/null && echo "  - $2"; }
+
+          cleanup_merged() {
+            local pr=$1 head=$2 merged branch remote linked reports issue state
+            merged=$(gh pr view "$pr" --json state,headRefOid,headRefName,baseRefName,isCrossRepository,closingIssuesReferences)
+            jq -e --arg head "$head" '.state == "MERGED" and .baseRefName == "main" and
+              .headRefOid == $head and .isCrossRepository == false' <<<"$merged" >/dev/null
+
+            # Only delete the merged tip. A contributor may already have reused the branch.
+            branch=$(jq -r .headRefName <<<"$merged")
+            if [ -n "$branch" ] && [ "$branch" != main ]; then
+              remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+              if [ "$remote" = "$head" ]; then
+                gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$(jq -rn --arg b "$branch" '$b|@uri')"
+                remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+                [ "$remote" != "$head" ] || { echo "::error::Branch deletion failed for #$pr"; return 1; }
+                echo "  Deleted merged branch for #$pr."
+              elif [ -n "$remote" ]; then
+                echo "  Branch has moved since merge, keeping it."
+              fi
+            fi
+
+            # GitHub usually closes linked issues itself. Never infer fixes from mentions.
+            linked=$(jq -r --arg prefix "https://github.com/$GH_REPO/issues/" '
+              .closingIssuesReferences[] | select(.url == ($prefix + (.number|tostring))) | .number' <<<"$merged")
+            # A merge with GITHUB_TOKEN may not trigger the PR-close workflow.
+            reports=$(gh api --paginate "repos/$GH_REPO/issues?state=open&labels=ci-failure&per_page=100" |
+              jq -r --arg marker "<!-- ci-failure-pr:$pr -->" '
+                .[] | select(.user.login == "github-actions[bot]" and (.pull_request == null)
+                  and ((.body // "") | startswith($marker))) | .number')
+            for issue in $(printf '%s\n' "$linked" "$reports" | sort -u); do
+              state=$(gh issue view "$issue" --json state --jq .state)
+              if [ "$state" = OPEN ]; then
+                gh issue close "$issue" --reason completed
+              fi
+            done
+          }
 
           # One PR: put its test labels right, then merge it if it is done, on main, and green on the current main.
           consider() {
@@ -129,8 +165,9 @@ jobs:
                 echo "::endgroup::"; return 0
               fi
             fi
-            gh pr merge "$pr" --merge --delete-branch --match-head-commit "$head"
+            gh pr merge "$pr" --merge --match-head-commit "$head"
             echo "  Merged #$pr."
+            cleanup_merged "$pr" "$head"
             # The release, if the merged README names a new version.
             git fetch --quiet origin main
             version=$(git show origin/main:README.md | sed -n 's/^version //p' | head -1)
