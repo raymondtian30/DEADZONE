@@ -409,7 +409,7 @@ void main() {
         vec3 d = vPos - uEye;
         float dist = length(d);
         vec3 dn = d / max(dist, 0.001);
-        float cone = smoothstep(0.90, 0.975, dot(dn, uFwd));
+        float cone = smoothstep(0.8776, 0.9872, dot(dn, uFwd));   // cos 0.5 .. cos 0.16: Game::flashlightConeCos (#530)
         float fall = pow(max(0.0, 1.0 - dist / 1200.0), 1.5);
         light += vec3(1.0, 0.97, 0.9) * uFlash * 1.5 * cone * fall * max(dot(Np, -dn), 0.25);
     }
