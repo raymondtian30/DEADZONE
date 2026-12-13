@@ -1931,6 +1931,22 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     const bool othZones = oth && oth->gridW == gridW && oth->gridH == gridH;
     makeKey({&zoneGrid, &darkGrid, othZones ? &oth->zoneGrid : nullptr, othZones ? &oth->darkGrid : nullptr},
             {gridW, gridH, envLook.lampsOn ? 1 : 0});
+    // Room walls are static within a floor. Include the footprint in the key even if two rooms
+    // have identical lighting grids (for example, when switching storeys).
+    auto masonry = [&](const auto& floor, auto visit) {
+        for (size_t i = 0; i < floor.walls.size(); ++i) {
+            const auto mat = floor.wallMat[i];
+            if (floor.wallHeight[i] >= 0.99f && (mat == WallMat::Brick || mat == WallMat::Concrete || mat == WallMat::Plaster))
+                visit(floor.walls[i]);
+        }
+    };
+    auto keyWall = [&](const IRect& wall) {
+        const auto* data = reinterpret_cast<const uint8_t*>(&wall);
+        gpuKeyScratch.insert(gpuKeyScratch.end(), data, data + sizeof wall);
+    };
+    masonry(*this, keyWall);
+    keyWall(IRect{});
+    if (othZones) masonry(*oth, keyWall);
     if (!gpuZoneKey.empty() && gpuKeyScratch == gpuZoneKey) {
         return;
     }
@@ -1950,9 +1966,27 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
                                  | (open ? 0u : 255u);
         }
     };
+    // Alpha stores ambient visibility at cell centres. Take the darkest contact at a corner,
+    // so splitting a long wall into several spans cannot deepen its shadow.
+    auto contact = [&](const auto& floor, size_t offset) {
+        masonry(floor, [&](const IRect& w) {
+            const int right = w.x + w.width, bottom = w.y + w.height;
+            for (int y = std::max(0, w.y / GRID_CELL - 1); y <= std::min(gridH - 1, bottom / GRID_CELL + 1); ++y) {
+                for (int x = std::max(0, w.x / GRID_CELL - 1); x <= std::min(gridW - 1, right / GRID_CELL + 1); ++x) {
+                    const int cx = x * GRID_CELL + GRID_CELL / 2, cy = y * GRID_CELL + GRID_CELL / 2;
+                    const double dist = std::hypot(cx - std::clamp(cx, w.x, right), cy - std::clamp(cy, w.y, bottom));
+                    uint32_t& texel = gpuZones[offset + size_t(y) * gridW + x];
+                    const auto visibility = static_cast<uint32_t>(180 + 75 * std::min(1.0, dist / GRID_CELL));
+                    texel = (texel & 0xffffffu) | (std::min(texel >> 24, visibility) << 24);
+                }
+            }
+        });
+    };
     zoneFill(zoneGrid, darkGrid, 0);
+    contact(*this, 0);
     if (othZones) {
         zoneFill(oth->zoneGrid, oth->darkGrid, cells);
+        contact(*oth, cells);
     } else {
         for (size_t i = 0; i < cells; i++) {
             gpuZones[cells + i] = gpuZones[i];

@@ -13,6 +13,7 @@
 #include <iterator>
 #include <regex>
 #include <algorithm>
+#include "gfx/ClassicAtmosphere.h"
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -6412,7 +6413,9 @@ TEST(building_uses_change_nothing_but_their_own_ground_floor) {
             for (size_t w = 0; w < b.walls.size(); w++) {
                 if (inside(b.walls[w]) && !(b.wallTint[w] & (kTintStep | kTintVoid))) {
                     CHECK_MSG((b.wallTint[w] & (kTintWindows | kTintLook)) == 0 || b.wallMat[w] == WallMat::Barrel
-                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster,
+                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster
+                                      || (b.wallMat[w] == WallMat::Desk && b.wallHeight[w] < 0.99f &&
+                                          b.wallTint[w] == kTintDeskPositive),
                               "layout %d seed %d: an inner wall at %d, %d has tint %d", layout, static_cast<int>(seed),
                               b.walls[w].x, b.walls[w].y, b.wallTint[w]);
                 }
@@ -10253,6 +10256,31 @@ TEST(mist_hides_you_only_when_it_is_out_and_only_on_lines_through_it) {
     CHECK(t.mistCover(1500, 1500, 2600, 1500) > 0.45);
 }
 
+TEST(classic_mist_and_lamp_dust_are_clipped_by_the_wall_depth) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.setEnv(env::NIGHT, env::CLEAR);
+    t.addMist(1200, 1000, 250);  // rim crosses the eye
+    for (int kind = 0; kind < 2; ++kind) {
+        if (kind) {
+            t.setMap({});
+            t.placePlayer(1000, 1000, 0);
+            t.setCeilingLamp(1150, 1000, 260);
+        }
+        const auto mesh = t.atmosphere();
+        std::vector<uint32_t> pixels(320 * 240);
+        std::vector<float> depth(pixels.size(), 1);
+        auto draw = [&]() {
+            classic::atmosphere(mesh, 1000, 1000, 90, 0, 200, 120, 320, 240, depth.data(), pixels.data());
+            return std::count_if(pixels.begin(), pixels.end(), [](uint32_t p) { return p != 0; });
+        };
+        CHECK(draw() == 0);
+        std::fill(depth.begin(), depth.end(), 1000);
+        CHECK(draw() > 0);
+    }
+}
+
 TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     w3d::MeshData d;
     d.veilDisc(100, 100, 5, 50, 12, 0xc0c0c0, 60);
@@ -10266,6 +10294,22 @@ TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     CHECK(t.veilVerts() == 0);
     t.setEnv(env::NIGHT, env::CLEAR);
     CHECK(t.veilVerts() >= 4 * 41);
+}
+
+TEST(rolling_grenade_light_tracks_the_visible_model) {
+    constexpr int size = 240;
+    for (int kind : {loadout::UTIL_FRAG, loadout::UTIL_FLASH, loadout::UTIL_DECOY}) {
+        for (int i = 0; i < 8; ++i) {
+            m3::V3 light;
+            m3::RasterOut out;
+            CHECK(gunmodel::rasterGrenade(kind, 120, 120, 50, i * 3.141592653589793 / 4, 1, size, size,
+                                          nullptr, out, &light));
+            const int x = static_cast<int>(light.x) - out.x0, y = static_cast<int>(light.y) - out.y0;
+            CHECK(x >= 0 && x < out.w && y >= 0 && y < out.h && (out.rgba[y * out.w + x] >> 24) != 0);
+            if (i == 2) CHECK(light.x < 120);
+            if (i == 6) CHECK(light.x > 120);
+        }
+    }
 }
 
 // #50: a grenade in the world is hidden where scenery is nearer and fades into the fog, like a soldier there.
@@ -11122,6 +11166,32 @@ TEST(holding_aim_while_sprinting_ends_the_sprint_and_releasing_it_resumes) {
     t.run(0.5, sprint);                     // aim released, Shift still held
     CHECK(t.player().sprinting);
     CHECK(t.moveSpeedNow() > walkSpeed);
+}
+
+TEST(desk_handles_and_scanned_placements_face_the_chair_on_all_four_sides) {
+    for (bool horizontal : {false, true}) {
+        GameTest t;
+        t.setMap({{1000, 1000, horizontal ? 130 : 60, horizontal ? 60 : 130}}, {}, ZoneType::Interior, {0.24f});
+        t.setWallMat(4, WallMat::Desk);
+        for (bool positive : {false, true}) {
+            t.setTint(4, positive ? kTintDeskPositive : 0);
+            t.placePlayer(3000, 3000, 0);
+            const auto mesh = t.wallMesh(4);
+            int handles = 0;
+            for (const auto& v : mesh.v) {
+                if (v.r != 0xc4 || v.g != 0xc6 || v.b != 0xca) continue;
+                CHECK(((horizontal ? v.y : v.x) > 1030) == positive);
+                ++handles;
+            }
+            CHECK(handles > 0);
+            t.placePlayer(980, 980, 0);
+            std::vector<w3d::ModelPlacement> models;
+            worldmodel::Recorder record(&models);
+            t.wallMesh(4);
+            CHECK(models.size() == 1);
+            if (!models.empty()) CHECK(models.front().turns == (horizontal ? (positive ? 2 : 0) : (positive ? 1 : 3)));
+        }
+    }
 }
 
 TEST(cardboard_and_desks_shrug_off_rounds) {
@@ -13669,21 +13739,34 @@ TEST(the_realistic_ammo_check_says_a_word_and_never_the_count_classic_says_the_n
     t.setClassicHud(false);
     t.game.checkAmmo();
     const std::string w = t.hudMsg();
-    CHECK(w == "ABOUT HALF  -  A FEW SPARES");
+    CHECK(w == "ABOUT HALF  -  A FEW SPARES  -  AUTO");
     CHECK(w.find_first_of("0123456789") == std::string::npos);
     InputState none;
     t.run(3.0, none);
     t.clearHudMsg();
     t.setClassicHud(true);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2) + "/" + std::to_string(cap) + "  SPARE MAGS 2");
+    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2 - 1) + "/" + std::to_string(cap) + "  SPARE MAGS 2  -  AUTO");
     // Empty magazines on the rig are not spares: eight held, no rounds in reserve.
     t.run(3.0, none);
-    t.setMag(cap, 8);
+    t.setMag(cap + 1, 8);
     t.setReserve(0);
     t.setClassicHud(false);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "FULL  -  NO SPARES");
+    CHECK(t.hudMsg() == "FULL  -  NO SPARES  -  AUTO");
+}
+
+TEST(internal_magazine_check_excludes_the_chamber_and_preserves_loose_feed_reports) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout kit;
+    kit.primary = loadout::SNIPER;
+    t.applyKit(kit);
+    t.setMag(1, 0);
+    t.setClassicHud(true);
+    t.game.checkAmmo();
+    CHECK(t.hudMsg() == "INTERNAL MAG 0/" + std::to_string(t.wdef().magSize) + "  SPARE MAGS 0  -  SEMI");
+    CHECK(magwords::report(true, 5, 6, 24, magwords::Feed::Tube) == "TUBE 5/6  SPARE SHELLS 24");
 }
 
 TEST(the_checked_magazine_shows_brass_down_to_where_the_rounds_end) {
@@ -18256,6 +18339,19 @@ TEST(soft_floor_paint_is_the_translucent_kinds_and_has_no_per_cell_pattern) {
 }
 
 // ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)
+TEST(floor_contact_fades_away_from_a_wall_and_moves_with_it) {
+    GameTest t;
+    t.setMap({{640, 640, 24, 512}}, {}, ZoneType::Interior);
+    const auto g = t.syncFloorGridsInto();
+    const size_t i = 14 * g.zoneW + 10;
+    CHECK((g.zones.at(i) >> 24) < (g.zones.at(i + 2) >> 24));
+    CHECK((g.zones.at(i + 2) >> 24) == 255);
+    t.setMap({{960, 640, 24, 512}}, {}, ZoneType::Interior);
+    const auto moved = t.syncFloorGridsInto();
+    CHECK((moved.zones.at(i) >> 24) == 255);
+    CHECK((moved.zones.at(i + 5) >> 24) < 255);
+}
+
 TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
     GameTest t(0, 1);
     const GameTest::Grids g = t.syncFloorGridsInto();
@@ -18904,7 +19000,7 @@ TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
         const size_t staticTriangles = rest.idx.size() / 3;
         // Bake the placements back in: the same triangles, per material key, as the baked level.
         for (const w3d::ModelPlacement& p : models)
-            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly));
+            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly, p.turns));
         const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
         CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
         for (const auto& [key, c] : a.keys) {
