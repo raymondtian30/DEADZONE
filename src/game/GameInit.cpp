@@ -149,6 +149,8 @@ void Game::resetRound() {
     velX = velY = 0;
     player.health = 100;
     player.jumpH = player.jumpV = 0;
+    player.crouched = input.crouch = input.leanLeft = input.leanRight = false;
+    player.crouchAmount = player.lean = 0;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;

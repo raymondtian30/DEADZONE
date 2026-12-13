@@ -6646,6 +6646,26 @@ TEST(you_can_jump_out_of_a_broken_upper_window_and_the_fall_hurts) {
     CHECK(t->player().health < hp && t->player().health > 0);
 }
 
+TEST(a_restart_while_crouched_and_leaning_starts_standing_and_can_jump) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    InputState low;
+    low.crouch = true;
+    low.leanLeft = true;
+    t.run(1.0, low);
+    CHECK(t.player().crouched && t.player().crouchAmount > 0.9 && t.player().lean < -0.9);
+    t.game.replayLayout(0);
+    CHECK(!t.player().crouched);
+    CHECK(t.player().crouchAmount == 0);
+    CHECK(t.player().lean == 0);
+    t.setMap({});
+    t.enemies().clear();
+    t.placePlayer(1000, 1800, 0);
+    t.jumpKey();
+    CHECK(t.player().jumpV > 0);
+}
+
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
     GameTest* tp = nullptr;
     Stair up{};
