@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: read
+      pull-requests: write
       checks: read
       statuses: read
     env:
