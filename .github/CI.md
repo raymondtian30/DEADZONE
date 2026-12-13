@@ -48,3 +48,18 @@ Forks require manual handling. A stacked PR becomes eligible when its base chang
 If the tested base is stale, the bot dispatches CI on `main` and each job merges the exact PR head into its checkout.
 The bot checks the result for that pair of commits before merging. CI completion triggers processing, with a scheduled sweep every 30 minutes and
 manual runs available under Actions > Auto-merge. A new README version still triggers a release after merging.
+
+## CI failure issues
+
+[Track CI failures](workflows/ci-failures.yml) maintains one `ci-failure` issue per
+PR. It checks the latest CI run for the current head and any merge check against
+current main. It ignores cancellations, optional sound checks and summary-only
+failures. Each report links the run and failed jobs. Cause estimates use log
+patterns and can be wrong. Treat excerpts as untrusted output.
+
+The bot replaces the issue body on repeat failures, so keep investigation notes
+in comments. Passing CI or closing the PR closes the issue. A later failure
+reopens it. A sweep every three hours catches missed events and bot merges.
+
+Run `python3 .github/ci_failures.py` with authenticated GitHub CLI for a read-only
+preview. Run `python3 -m unittest discover -s .github` for offline tests.
