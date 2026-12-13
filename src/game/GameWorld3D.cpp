@@ -1598,11 +1598,12 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
     const double px = player.x, py = player.y;
     // One soldier, `drop` storeys below this floor (legacy drawEnemies' drop: + below, - above). own: one of this
     // floor's `enemies` (stands on its hills, listed in gpuSoldierActors); else from another floor or a stair flight.
-    auto put = [&](const Enemy& enemy, double drop, bool own) {
+    auto put = [&](const Enemy& enemy, double drop, bool own, int level = -1) {
         if (std::hypot(enemy.x - px, enemy.y - py) > (own ? reach : std::min(reach, kOtherFloorReach))) return;
         // On another floor he stands on that floor's own ground, a storey (half a unit over, as belowMesh) away;
-        // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
+        // this floor's hills (standZ) are not under him, that floor's are (#36; legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
+        const float otherHill = !own && level >= 0 ? static_cast<float>(slopeHeightOn(level, enemy.x, enemy.y) * WALL_WORLD_HEIGHT) : 0.0f;
         SoldierLook look = lookForEnemy(enemy);
         if (enemy.flash > 0) {
             look.skin = pal::White;
@@ -1618,7 +1619,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 if (alpha <= 0 || (!bodies && alpha < 1)) return;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
-                const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : 0.0f;
+                const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : otherHill;
                 w3d::SkinActor body = soldiergpu::ragdoll(enemy.rag.p, look, static_cast<float>(enemy.x),
                                                           static_cast<float>(enemy.y), floorZ, static_cast<float>(tall));
                 body.z += dz;   // the ragdoll's own points are on its floor
@@ -1652,7 +1653,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
             pose.run = 0;
         }
         const float ex=static_cast<float>(enemy.x),ey=static_cast<float>(enemy.y);
-        const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz, ef=static_cast<float>(enemy.facing);
+        const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz + otherHill, ef=static_cast<float>(enemy.facing);
         const float eh=static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
         if (skins) {
             actors.push_back(soldiergpu::actor(pose,look,ex,ey,ez,ef,eh));
@@ -1673,7 +1674,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         // OGRE draws the glass, so they show through whole panes too.)
         if (groundBelow()) {
             for (const Enemy& enemy : levels[0].enemies)
-                if (outsideBuilding(enemy.x, enemy.y)) put(enemy, 1.0, false);
+                if (outsideBuilding(enemy.x, enemy.y)) put(enemy, 1.0, false, 0);
         }
         // The floor up or down the stairwell beside you, near the well.
         if (otherLevel >= 0 && otherLevel < static_cast<int>(levels.size()) && belowLevel == curLevel) {
@@ -1682,14 +1683,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 bool nearWell = false;
                 for (const Stair& st : stairs)
                     nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
-                if (inThisBuilding && nearWell) put(enemy, -static_cast<double>(otherDz), false);
+                if (inThisBuilding && nearWell) put(enemy, -static_cast<double>(otherDz), false, otherLevel);
             }
         }
         // In the street: the upper floors drawn for real (refreshUpperMeshes), a storey up.
         if (curLevel == 0) {
             for (const UpperMesh& u : uppers_) {
                 if (u.level == otherLevel && otherDz > 0) continue;
-                for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) put(enemy, -1.0, false);
+                for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) put(enemy, -1.0, false, u.level);
             }
         }
         // On their way to this floor: walking the flight at the height of the treads under them.
