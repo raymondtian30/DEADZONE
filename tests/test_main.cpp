@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/WaitRing.h"
 #include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
@@ -4228,8 +4229,30 @@ TEST(soldiers_walk_up_a_hill_and_stand_on_it) {
     });
     const Enemy& up = t.enemy(0);
     CHECK_MSG(std::hypot(up.x - top.x, up.y - top.y) < 60, "stopped at %.0f,%.0f", up.x, up.y);
-    CHECK(std::fabs(t.standZ(up) - 0.6) < 1e-4);   // on the top ring
+    // On the top of the mound the hill is drawn as (#32): the terraces are blurred, so the summit is a little under
+    // the top ring's 0.6 step, but well up the hill, and he stands exactly on the drawn surface.
+    const double z = t.standZ(up);
+    CHECK_MSG(z > 0.4 && z < 0.6, "stands at %.3f", z);
+    CHECK(std::fabs(z - t.hillSurfaceAt(up.x, up.y)) < 1e-12);
     (void)e;
+}
+
+TEST(a_soldier_on_a_hill_stands_on_the_smooth_mound_that_is_drawn) {
+    // #32: the drawn hill is one smooth mound over its foot ring (hillField), not ten 0.06 terraces. Standing height
+    // follows it: nothing at the foot, rising steadily to the summit, under the top ring there, and within a step
+    // or two of the ring underfoot everywhere.
+    GameTest t;
+    addHill(t, 1000, 1000, 800);
+    CHECK(t.hillSurfaceAt(900, 1400) == 0.0);    // off the hill
+    CHECK(t.hillSurfaceAt(1002, 1400) < 0.02);   // just inside the foot
+    double prev = -1;
+    for (int x = 1010; x <= 1400; x += 10) {
+        const double z = t.hillSurfaceAt(x, 1400);
+        CHECK_MSG(z >= prev - 1e-9, "dips at x %d: %.4f after %.4f", x, z, prev);
+        CHECK_MSG(std::fabs(z - t.slopeHeightAt(x, 1400)) < 0.15, "x %d: mound %.3f, ring %.3f", x, z, t.slopeHeightAt(x, 1400));
+        prev = z;
+    }
+    CHECK_MSG(prev > 0.4 && prev < 0.6, "summit at %.3f", prev);
 }
 
 TEST(sprinting_up_a_small_hill_at_a_low_frame_rate_does_not_stall) {
@@ -4258,7 +4281,9 @@ TEST(a_round_from_a_hilltop_comes_down_to_the_chest_at_any_speed) {
         t.fireAt(0, 2600, 1400, 0.0);
         CHECK(t.enemyBullets().size() == 1);
         Bullet b = t.enemyBullets()[0];
-        CHECK(std::fabs(b.height01 - 0.98) < 1e-6);   // from his gun, up on the hill
+        const double ground = t.standZ(t.enemy(0));   // the mound's top under him (#32), a little under 0.6
+        CHECK(ground > 0.4);
+        CHECK(std::fabs(b.height01 - (ground + 0.38)) < 1e-6);   // from his gun, up on the hill
         const double secs = (2600 - b.x) / b.speed;
         CHECK_MSG(std::fabs(b.height01 + b.vVel * secs - 0.38) < 0.02, "type %d arrives at %.2f", sniper, b.height01 + b.vVel * secs);
     }
@@ -5736,6 +5761,98 @@ TEST(a_deployed_gun_uses_its_attachments) {
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
 }
 
+// Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
+// farthest piece lies from the biggest one's box. A part placed where the gun is not floats in the air (#239: the
+// M249's stock ridges behind its butt, a P90 laser out in front of its muzzle).
+static double farthestLoosePiece(const m3::Model& model, int* polysOut = nullptr) {
+    struct Box { double x0, y0, z0, x1, y1, z1; };
+    std::vector<Box> b;
+    for (const m3::Poly3& q : model.polys) {
+        if (q.layer != 0) continue;
+        Box x{1e9, 1e9, 1e9, -1e9, -1e9, -1e9};
+        for (int i = 0; i < q.n; i++) {
+            x.x0 = std::min(x.x0, q.p[i].x); x.y0 = std::min(x.y0, q.p[i].y); x.z0 = std::min(x.z0, q.p[i].z);
+            x.x1 = std::max(x.x1, q.p[i].x); x.y1 = std::max(x.y1, q.p[i].y); x.z1 = std::max(x.z1, q.p[i].z);
+        }
+        b.push_back(x);
+    }
+    const int n = static_cast<int>(b.size());
+    std::vector<int> par(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) par[static_cast<size_t>(i)] = i;
+    auto root = [&](int a) { while (par[static_cast<size_t>(a)] != a) a = par[static_cast<size_t>(a)] = par[static_cast<size_t>(par[static_cast<size_t>(a)])]; return a; };
+    std::vector<int> order(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) order[static_cast<size_t>(i)] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int c) { return b[static_cast<size_t>(a)].x0 < b[static_cast<size_t>(c)].x0; });
+    const double near = 0.002;
+    for (int ii = 0; ii < n; ii++) {
+        const Box& A = b[static_cast<size_t>(order[static_cast<size_t>(ii)])];
+        for (int jj = ii + 1; jj < n && b[static_cast<size_t>(order[static_cast<size_t>(jj)])].x0 <= A.x1 + near; jj++) {
+            const Box& B = b[static_cast<size_t>(order[static_cast<size_t>(jj)])];
+            if (B.y0 <= A.y1 + near && A.y0 <= B.y1 + near && B.z0 <= A.z1 + near && A.z0 <= B.z1 + near) {
+                const int ra = root(order[static_cast<size_t>(ii)]), rb = root(order[static_cast<size_t>(jj)]);
+                if (ra != rb) par[static_cast<size_t>(ra)] = rb;
+            }
+        }
+    }
+    std::vector<int> count(static_cast<size_t>(n), 0);
+    std::vector<Box> box(static_cast<size_t>(n), Box{1e9, 1e9, 1e9, -1e9, -1e9, -1e9});
+    for (int i = 0; i < n; i++) {
+        const int r = root(i);
+        count[static_cast<size_t>(r)]++;
+        Box& x = box[static_cast<size_t>(r)];
+        const Box& y = b[static_cast<size_t>(i)];
+        x = {std::min(x.x0, y.x0), std::min(x.y0, y.y0), std::min(x.z0, y.z0), std::max(x.x1, y.x1), std::max(x.y1, y.y1), std::max(x.z1, y.z1)};
+    }
+    int main = 0;
+    for (int i = 0; i < n; i++) if (count[static_cast<size_t>(i)] > count[static_cast<size_t>(main)]) main = i;
+    const Box& M = box[static_cast<size_t>(main)];
+    double worst = 0;
+    for (int i = 0; i < n; i++) {
+        if (count[static_cast<size_t>(i)] == 0 || i == main) continue;
+        const Box& C = box[static_cast<size_t>(i)];
+        const double gx = std::max({0.0, M.x0 - C.x1, C.x0 - M.x1}), gy = std::max({0.0, M.y0 - C.y1, C.y0 - M.y1});
+        const double gz = std::max({0.0, M.z0 - C.z1, C.z0 - M.z1}), gap = std::sqrt(gx * gx + gy * gy + gz * gz);
+        if (gap > worst) {
+            worst = gap;
+            if (polysOut) *polysOut = count[static_cast<size_t>(i)];
+        }
+    }
+    return worst;
+}
+
+TEST(no_part_floats_off_any_gun_with_anything_the_gunsmith_can_fit) {
+    // Every gun bare, then with each attachment it can take, placed by the Gunsmith's own rules (on a rail kit or a
+    // mount where the gun needs one): no piece of the model more than 1 cm from the rest of it.
+    int built = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int a = 0; a < attach::COUNT; a++) {
+            gunmodel::Params p;
+            p.weapon = w;
+            if (a != attach::NONE) {
+                if (a == attach::RAIL_KIT || a == attach::OPTIC_MOUNT) continue;   // (fitted below, with what needs them)
+                const int slot = attach::def(a).slot;
+                if (attach::fits(w, attach::RAIL_KIT) && (slot == attach::LASER || slot == attach::LIGHT || slot == attach::GRIP)) {
+                    p.fit.id[attach::RAIL] = attach::RAIL_KIT;
+                }
+                if (attach::fits(w, attach::OPTIC_MOUNT) && (slot == attach::OPTIC || slot == attach::MAGNIFIER)) {
+                    p.fit.id[attach::MOUNT] = attach::OPTIC_MOUNT;
+                }
+                if (slot == attach::MAGNIFIER) p.fit.id[attach::OPTIC] = attach::RED_DOT;
+                p.fit.id[slot] = a;
+                if (!p.fit.canFit(w, a)) continue;
+                if ((slot == attach::LASER || slot == attach::LIGHT || slot == attach::GRIP) && !p.fit.placeAnywhere(w, slot)) continue;
+            }
+            const gunmodel::Result r = gunmodel::build(p);
+            int polys = 0;
+            const double gap = farthestLoosePiece(r.model, &polys);
+            CHECK_MSG(gap <= 0.01, "%s with attachment %d: a piece of %d polygons %.1f cm off the gun",
+                      loadout::def(w).name, a, polys, gap * 100);
+            built++;
+        }
+    }
+    CHECK(built > loadout::WEAPON_COUNT * 5);
+}
+
 TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line) {
     using namespace loadout;
     for (int w = 0; w < WEAPON_COUNT; w++) {
@@ -5983,6 +6100,70 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     t->run(6.0, {}, [&]() { low = std::min(low, t->player().health); t->player().health = std::max(t->player().health, 30.0); });
     CHECK_MSG(low < 100, "never hit (health %.0f)", low);
     CHECK(t->paneIsBroken(t->level(), key));   // his rounds came in through the glass
+}
+
+TEST(upstairs_a_round_from_the_street_stops_on_another_building_on_its_way) {
+    // #31: a round fired up at you from the street flies in your floor's frame, whose walls are only your building's.
+    // Another building down there (two storeys tall) between the shooter and you stops it, as it stops yours.
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    Stair up{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) {
+            up = s;
+        }
+    }
+    t->climb(up);
+    CHECK(t->levelKind() == 1);
+    const IRect f = t->footprint();
+    // A full-height outer wall of another building on the ground floor (brick, concrete or plaster), long and thin.
+    const auto& g = t->groundLevel();
+    int wall = -1;
+    for (size_t i = 0; i < g.walls.size() && wall < 0; i++) {
+        const IRect& r = g.walls[i];
+        const bool thin = r.width <= 24 || r.height <= 24, longish = std::max(r.width, r.height) >= 200;
+        const WallMat m = g.wallMat[i];
+        const bool building = m == WallMat::Brick || m == WallMat::Concrete || m == WallMat::Plaster;
+        if (building && g.wallHeight[i] > 0.99f && thin && longish
+            && !f.contains(r.x + r.width / 2, r.y + r.height / 2)) {
+            wall = static_cast<int>(i);
+        }
+    }
+    CHECK(wall >= 0);
+    if (wall < 0) {
+        return;
+    }
+    const IRect& r = g.walls[static_cast<size_t>(wall)];
+    const Vec2 mid{r.x + r.width / 2.0, r.y + r.height / 2.0};
+    const Vec2 you{t->player().x, t->player().y};
+    const double d = std::hypot(mid.x - you.x, mid.y - you.y);
+    // The shooter 150 units beyond that wall, firing level at you, halfway up the ground storey (your frame: -0.5),
+    // under any wall's top.
+    const Vec2 from{mid.x + (mid.x - you.x) / d * 150, mid.y + (mid.y - you.y) / d * 150};
+    Bullet b = Bullet::enemyShot(from.x, from.y, std::atan2(you.y - from.y, you.x - from.x));
+    b.damage = 30;
+    b.height01 = -0.5;
+    b.groundH = -1;
+    b.life = 5.0;
+    t->enemyBullets().clear();
+    t->impacts().clear();
+    t->enemyBullets().push_back(b);
+    const double hp = t->player().health;
+    bool atWall = false;
+    size_t seen = 0;
+    t->run(0.5, {}, [&]() {   // (impacts fade: look every frame)
+        for (const Impact& im : t->impacts()) {
+            seen++;
+            atWall = atWall || std::hypot(im.x - mid.x, im.y - mid.y) < std::max(r.width, r.height) / 2.0 + 40;
+        }
+    });
+    CHECK(t->enemyBullets().empty());
+    CHECK(t->player().health == hp);
+    CHECK_MSG(atWall, "no impact at the wall (%zu impacts seen)", seen);
 }
 
 TEST(a_soldier_at_an_upper_window_sees_you_in_the_street_and_shoots) {
@@ -6644,6 +6825,21 @@ TEST(you_can_jump_out_of_a_broken_upper_window_and_the_fall_hurts) {
     CHECK(t->level() == 0);
     CHECK((t->player().x - glass.x) * ux + (t->player().y - glass.y) * uy > 20);   // outside, under the window
     CHECK(t->player().health < hp && t->player().health > 0);
+}
+
+TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
+    GameTest t;
+    t.player().fallHurts = true;   // out of a window and still falling when RESTART is pressed
+    t.player().jumpH = 1.38;
+    t.game.restartMap();
+    CHECK(!t.player().fallHurts);
+    t.setMap({});
+    t.enemies().clear();
+    t.placePlayer(1000, 1800, 0);
+    t.run(0.3);
+    t.jumpKey();
+    t.run(1.0);
+    CHECK(t.player().health == 100);
 }
 
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
@@ -10841,6 +11037,25 @@ TEST(cars_give_way_at_a_crossing_instead_of_driving_through_each_other) {
     });
     CHECK_MSG(overlaps == 0, "%d frames on top of each other", overlaps);
     CHECK(t.car(a).x > 2600 || t.car(b).y > 2000);   // and one of them got through
+}
+
+TEST(cars_waiting_on_each_other_in_a_ring_let_the_lowest_numbered_go) {
+    // #32: three cars round two crossings, each giving way to the next: car 2 waits for 0, 0 for 1, 1 for 2.
+    std::vector<int> wait{1, 2, 0, -1};
+    auto w = [&](size_t k) { return wait[k]; };
+    CHECK(waitring::firstInRing(0, wait.size(), w));     // the lowest in the ring goes
+    CHECK(!waitring::firstInRing(1, wait.size(), w));
+    CHECK(!waitring::firstInRing(2, wait.size(), w));
+    CHECK(!waitring::firstInRing(3, wait.size(), w));    // not waiting at all
+    // Two cars waiting on each other: the old rule, the one listed first goes.
+    wait = {1, 0};
+    CHECK(waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A chain that ends at a moving car is no ring: everyone keeps waiting for it.
+    wait = {1, 2, -1};
+    CHECK(!waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A car waiting on a ring it is not part of does not go: 3 waits for the ring 0-1-2.
+    wait = {1, 2, 0, 0};
+    CHECK(!waitring::firstInRing(3, wait.size(), w) && waitring::firstInRing(0, wait.size(), w));
 }
 
 TEST(a_fast_car_can_kill_a_soldier_and_nobody_is_paid) {

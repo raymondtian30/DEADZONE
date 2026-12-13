@@ -820,6 +820,8 @@ void MainMenu::takeSmithHandles(const Handles& hd, const attach::Fit& fit) const
     hasGripHandle_ = rails && !turned && hd.hasGrip;
     hasLightHandle_ = rails && !turned && hd.hasLight;
     hasMagHandle_ = rails && !turned && hd.hasMag;
+    laserFar_ = hd.laserFar;
+    lightFar_ = hd.lightFar;
     magHx_ = hd.mag.x;
     magHy_ = hd.mag.y;
     lightHx_ = hd.light.x;
@@ -1347,13 +1349,17 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
     if (rails) {
-        auto handle = [&](double x, double y, RGBA c, bool active) {
-            g.setColor(c.withAlpha(active ? 120 : 70));
+        // A part on the far side of the gun (a left-rail light seen from the right) is hidden by the gun: its handle is
+        // a faint ring, still draggable, rather than a solid one drawn over the receiver as if it were in front.
+        auto handle = [&](double x, double y, RGBA c, bool active, bool far = false) {
+            g.setColor(c.withAlpha(far ? (active ? 70 : 30) : (active ? 120 : 70)));
             g.fillOval(x - 15, y - 15, 30, 30);
-            g.setColor(c);
+            g.setColor(far ? c.withAlpha(active ? 200 : 110) : c);
             g.setStroke(2);
             g.drawOval(x - 9, y - 9, 18, 18);
-            g.fillOval(x - 3, y - 3, 6, 6);
+            if (!far) {
+                g.fillOval(x - 3, y - 3, 6, 6);
+            }
             g.setStroke(1);
         };
         if (hasOpticHandle_) {
@@ -1363,10 +1369,10 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             handle(gripHx_, gripHy_, RGBA(150, 240, 130), dragMount_ == 3);
         }
         if (hasLaserHandle_) {
-            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2);
+            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2, laserFar_);
         }
         if (hasLightHandle_) {
-            handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4);
+            handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4, lightFar_);
         }
         if (hasMagHandle_) {
             handle(magHx_, magHy_, RGBA(190, 160, 255), dragMount_ == 5);
