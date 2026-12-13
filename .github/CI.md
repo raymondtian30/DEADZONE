@@ -35,7 +35,7 @@ Every open pull request carries status labels:
 |---|---|---|
 | `in progress` | Being worked on, not finished | people / agents |
 | `waiting on review` | Finished, eligible for automatic merge | people / agents |
-| `ready to merge` | Required CI finished successfully against current main and the PR is eligible to merge | Auto-merge only |
+| `ready to merge` | Required CI finished successfully on the latest PR commit and the PR is eligible to merge | Auto-merge only |
 | `merge before` | Another PR builds on this one: merge this first (named in a comment) | people / agents |
 | `merge after` | Builds on another PR: merge that one first (named in a comment) | people / agents; cleared by the workflow once the PR is based on `main` |
 | `waiting on tests` | CI is running on the latest commit | the Auto-merge workflow (added on push, removed when CI finishes) |
@@ -45,9 +45,11 @@ The Auto-merge workflow merges open, non-draft PRs from this repository targetin
 on the current head. No approval or `ready to merge` label is needed. Use a draft or `in progress` to pause merging.
 Forks require manual handling. A stacked PR becomes eligible when its base changes to `main`.
 
-If the tested base is stale, the bot dispatches CI on `main` and each job merges the exact PR head into its checkout.
-The bot checks the result for that pair of commits before merging. CI completion triggers processing, with a scheduled sweep every 30 minutes and
-manual runs available under Actions > Auto-merge. A new README version still triggers a release after merging.
+CI completion and 30-minute scheduled sweeps process eligible PRs oldest first. The bot
+rechecks the head, target, holds and mergeability immediately before each merge.
+Moving main alone does not invalidate passing PR CI. After a batch, the bot
+dispatches one CI run on main. Integration failures get a shared ci-failure
+issue that closes on recovery. Releases still happen at merge time.
 
 ## CI failure issues
 
