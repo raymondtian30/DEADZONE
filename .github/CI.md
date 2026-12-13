@@ -45,6 +45,6 @@ The Auto-merge workflow merges open, non-draft PRs from this repository targetin
 on the current head. No approval or `ready to merge` label is needed. Use a draft or `in progress` to pause merging.
 Forks require manual handling. A stacked PR becomes eligible when its base changes to `main`.
 
-If the tested base is stale, the bot dispatches CI on the current merge commit. It checks the result for that
-exact commit before merging. CI completion triggers processing, with a scheduled sweep every 30 minutes and
+If the tested base is stale, the bot dispatches CI on `main` and each job merges the exact PR head into its checkout.
+The bot checks the result for that pair of commits before merging. CI completion triggers processing, with a scheduled sweep every 30 minutes and
 manual runs available under Actions > Auto-merge. A new README version still triggers a release after merging.
