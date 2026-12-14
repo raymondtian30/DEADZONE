@@ -100,9 +100,9 @@ def build():
     for sd in (1, -1):
         body.add(grip_ridges(lambda z: -52 + (z + 30) * 0.3625 + 5, lambda z: -24 + (z + 60) * 0.46 - 4,
                              [-62, -70, -78, -86, -94, -102], sd * 14.0, side=sd), "polymer")
-        body.add(screw_heads([(-60, RC_Z - 8), (110, RC_Z - 8)], sd * RC_R, side=sd, r=1.9), "steel")
+        body.add(screw_heads([(-60, RC_Z - 8), (90, RC_Z - 8)], sd * RC_R, side=sd, r=1.9), "steel")   # (on the receiver: it ends at 100)
     body.add(cyl((-82, -9.5, 40), (-82, 9.5, 40), 6.9), "steel_dark")              # drum sight face
-    body.add(swivel(REC_F + 8, -22), "steel")                                       # front sling loop
+    body.add(swivel(REC_F + 8, -17), "steel")                                       # front sling loop, on the handguard
 
     a.align = {"bore_y": 0, "rail_top": 0.034, "sight_y": 0.053, "rail_z0": 0.156, "rail_z1": 0.26, "rail_side": 0.019, "rail_under": -0.018}
     return a

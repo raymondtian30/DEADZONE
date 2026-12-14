@@ -24,6 +24,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    if (profile_.fromNewerBuild()) {
+        options.profileReadOnly = true;   // a newer build's profile: played from, never written over (#519)
+    }
     profile_.locks = options.locks;
     profile_.sanitizeKit(profile_.kit);   // nothing above the rank (a saved kit from before ranks is granted)
     profile_.sanitizeLooks();
@@ -139,6 +142,7 @@ void Game::resetRound() {
     recoilPitch = recoilYawV = climbed = climbedYaw = bloom = 0;   // a burst cut short by death owes nothing to the next round
     sinceShot = 1.0;
     scopeStep = 0;
+    lpvoStep = 2;
     stairRise = 0;
     stairTread = stairDip = 0;
     for (uint8_t& cell : paint) {
@@ -149,6 +153,7 @@ void Game::resetRound() {
     velX = velY = 0;
     player.health = 100;
     player.jumpH = player.jumpV = 0;
+    player.fallHurts = false;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
@@ -886,7 +891,7 @@ void Game::checkAmmo() {
     const int spare = magwords::looseFed(feed)
                               ? player.reserve[player.weapon]
                               : std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);
-    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, spare, feed));
+    shootMsg(magwords::report(settings_.classicHud(), ammoCheckRounds(), ms, spare, feed) + "  -  " + cfg::FIRE_MODE_NAMES[fm()]);
     hudMsgT = 2.2;
     ammoCheckSlot = player.weapon;
 }
@@ -899,6 +904,8 @@ magwords::Feed Game::ammoFeed() const {
     if (loadout::traits(w).shellFed) {
         return wd.style == loadout::GunStyle::Revolver ? magwords::Feed::Cylinder : magwords::Feed::Tube;
     }
+    if (w == loadout::SNIPER) return magwords::Feed::Internal;
+    if (w == loadout::RPK) return magwords::Feed::Drum;
     if (wd.style == loadout::GunStyle::Lmg) {
         return magwords::Feed::Box;
     }
@@ -915,6 +922,10 @@ double ss(double a, double b, double x) {   // smoothstep
     return k * k * (3 - 2 * k);
 }
 } // namespace
+
+int Game::ammoCheckRounds() const {
+    return std::clamp(player.mag[player.weapon] - (roundChambered() ? 1 : 0), 0, wdef().magSize);
+}
 
 double Game::ammoCheckPull() const {
     if (ammoCheckT < 0) {

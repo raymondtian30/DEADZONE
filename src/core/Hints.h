@@ -33,7 +33,8 @@ inline std::string text(Hint h, const std::function<std::string(int)>& key) {
         case GPS:
             return "TIP: " + key(settings::ACT_BIG_MAP) + " BRINGS UP THE GPS: THE MAP AROUND YOU, THE OBJECTIVE ON ITS TOP LINE";
         case HUD:
-            return "TIP: THE REALISTIC HUD HIDES THE CROSSHAIR AND AMMO. SETTINGS > HUD: CLASSIC SHOWS THEM";
+            return "TIP: " + key(settings::ACT_CHECK_AMMO) + " CHECKS AMMO AND FIRE MODE. "
+                   + key(settings::ACT_COMPASS) + " RAISES THE WRIST COMPASS";
         case GATE:
             return "TIP: A SEALED GATE OPENS WHEN ITS SECTION IS DONE. WHILE NO ALARM IS UP, HOLD " + key(settings::ACT_INTERACT)
                    + " AT IT FROM INSIDE TO OVERRIDE ITS LOCK";

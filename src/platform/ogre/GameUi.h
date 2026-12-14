@@ -25,6 +25,7 @@ public:
     const settings::Settings& bindings() const { return game_.settings(); }
 
 private:
+    bool updateScreens(InputFrame frame, const WindowSize& size);
     Audio& audio_;
     Game& game_;
     MainMenu menu_;
