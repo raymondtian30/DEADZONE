@@ -224,7 +224,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
     }
 }
 
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut) {
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut, bool wrecked) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
     const float wheelR = std::min(top * 0.22f, wid * 0.2f);
@@ -243,10 +243,12 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     m.box(L - 2, -W * 0.45f, sill + 10, L + 0.6f, W * 0.45f, belt - 12, 0x16171a, kDiamond, 0, false);
     m.box(L + 0.5f, -9, sill + 2, L + 2.6f, 9, sill + 8, 0xf2f0e6, kPlastic, 0, false);
     m.box(-L - 2.6f, -9, sill + 10, -L - 0.5f, 9, sill + 16, 0xf2f0e6, kPlastic, 0, false);
-    // Lights: white at the front, red at the back.
+    // Burnt-out cars keep the lamp housings, with sooted lenses and no glow.
     for (float sy : {-1.0f, 1.0f}) {
-        m.box(L - 5, sy * W * 0.62f - 6, belt - 14, L + 0.6f, sy * W * 0.62f + 6, belt - 9, 0xfff4d0, kGlass, 0.6f, false);
-        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 14, -L + 3, sy * W * 0.66f + 6, belt - 9, 0xd02020, kGlass, 0.4f, false);
+        m.box(L - 5, sy * W * 0.62f - 6, belt - 14, L + 0.6f, sy * W * 0.62f + 6, belt - 9,
+              wrecked ? 0x363432 : 0xfff4d0, wrecked ? kPlastic : kGlass, wrecked ? 0.0f : 0.6f, false);
+        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 14, -L + 3, sy * W * 0.66f + 6, belt - 9,
+              wrecked ? 0x391f1e : 0xd02020, wrecked ? kPlastic : kGlass, wrecked ? 0.0f : 0.4f, false);
     }
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
     const float inset = wid * 0.07f, roof = top - 3;
@@ -1259,7 +1261,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         auto it = bodies.find(key);
         if (it == bodies.end()) {
             w3d::MeshData car;
-            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut);
+            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut, c.wrecked);
             it = bodies.emplace(key, std::move(car)).first;
         }
         placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
