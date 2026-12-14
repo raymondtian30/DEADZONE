@@ -2916,7 +2916,7 @@ double grenadeRadius(int kind) {
 }
 
 bool rasterGrenade(int kind, double cx, double cy, double r, double roll, double lit, int screenW, int screenH,
-                   const GrenadeInWorld* world, m3::RasterOut& out) {
+                   const GrenadeInWorld* world, m3::RasterOut& out, m3::V3* lightScreen) {
     const m3::Model* gm = grenadeModel(kind);
     if (gm == nullptr) {
         return false;
@@ -2929,6 +2929,12 @@ bool rasterGrenade(int kind, double cx, double cy, double r, double roll, double
     m3::Xform xf;
     xf.r = m3::Mat3::rotZ(roll) * m3::Mat3::rotX(-0.35) * m3::Mat3::rotY(0.6);
     xf.t = {0, 0, depth};
+    if (lightScreen) {
+        // Local coordinates in metres from the grenade assets: the decoy LED is beside its grille.
+        const m3::V3 anchor = kind == loadout::UTIL_DECOY ? m3::V3{0, 0.021, -0.026}
+                            : m3::V3{0, (kind == loadout::UTIL_FLASH ? 0.062 : 0.044), 0};
+        *lightScreen = m3::project(xf.apply(anchor), cam);
+    }
     m3::Light light;
     light.perPixel = r > 12;
     light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)

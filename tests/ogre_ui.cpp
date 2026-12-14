@@ -95,6 +95,46 @@ TEST(losing_focus_releases_a_held_utility_and_clears_held_movement) {
     CHECK(!ui.playing());   // focus loss pauses (#83)
 }
 
+// The Metal loop asks for the same music layers as the legacy loop (#558): the menu theme, then the mission score,
+// held down under the pause menu and the backpack.
+TEST(the_metal_ui_requests_menu_and_mission_music) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    platform::GameLaunch launch;
+    platform::GameUi ui(audio, game, launch);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    CHECK(ui.update(frame, kSize));
+    CHECK(audio.musicTarget(music::MENU) > 0);
+    CHECK(audio.musicTarget(music::EXPLORE) == 0);
+
+    Audio playAudio;
+    Game play(playAudio, "assets", options(""));
+    const auto playing = playLaunch();
+    platform::GameUi pui(playAudio, play, playing);
+    CHECK(pui.update(frame, kSize));
+    CHECK(pui.playing());
+    const float full = playAudio.musicTarget(music::EXPLORE);
+    CHECK(full > 0);
+    CHECK(playAudio.musicTarget(music::MENU) == 0);
+    platform::InputFrame esc = frame;
+    esc.escapePressed = true;
+    CHECK(pui.update(esc, kSize));
+    CHECK(!pui.playing());
+    const float paused = playAudio.musicTarget(music::EXPLORE);
+    CHECK(paused > 0 && paused < full);
+
+    Audio bagAudio;
+    Game bagGame(bagAudio, "assets", options(""));
+    platform::GameUi bui(bagAudio, bagGame, playing);
+    platform::InputFrame bag = frame;
+    bag.pressed[settings::ACT_INVENTORY] = true;
+    CHECK(bui.update(bag, kSize));
+    CHECK(!bui.playing());
+    CHECK(bagAudio.musicTarget(music::EXPLORE) == paused);
+}
+
 int main(int argc, char** argv) {
     return test::runTests(argc, argv);
 }
