@@ -276,8 +276,21 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
-        const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
-        m.box(mx - 2.5f, std::min(y0, y1), belt - 1, mx + 2.5f, std::max(y0, y1), roof, paint, kPlastic, 0, false);   // B pillar
+        // Follow the glass inward to the roof. A vertical centre post
+        // would float clear of the narrower roof at its upper end.
+        auto pillar = [&](float foot, float crown, float half) {
+            const float y = sy * (W - inset), upper = y - sy * 4;
+            const float z = belt - 1;
+            const float frame[8][3] = {
+                {foot - half, y - 1, z}, {foot + half, y - 1, z},
+                {foot + half, y + 1, z}, {foot - half, y + 1, z},
+                {crown - half, upper - 1, roof}, {crown + half, upper - 1, roof},
+                {crown + half, upper + 1, roof}, {crown - half, upper + 1, roof}};
+            hexa(m, frame, paint, kPlastic);
+        };
+        pillar(c0 + 1, c0 + rake * 0.7f + 1, 2.0f);
+        pillar(mx, mx, 2.5f);
+        pillar(c1 - 1, c1 - rake - 1, 1.5f);
         m.box(c1 - 6, sy > 0 ? W - 2 : -W - 6, belt - 2, c1 - 1, sy > 0 ? W + 6 : -W + 2, belt + 5, 0x1e1f22, kPlastic, 0, false);   // mirror
         m.box(-L + len * 0.3f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, -L + len * 0.3f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
               belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, rear
