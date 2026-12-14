@@ -1912,6 +1912,17 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             if (!canPlace(r, std::min(clearance, 60))) {
                 return false;
             }
+            // Not in a carriageway: a pole there is driven through (and stops a body a car throws), #453 CI.
+            for (const Road& road : L.roads) {
+                const double cx = x + 13.0, cy = y + 13.0;
+                const double dx = road.b.x - road.a.x, dy = road.b.y - road.a.y, len = std::hypot(dx, dy);
+                if (len < 1) continue;
+                const double along = ((cx - road.a.x) * dx + (cy - road.a.y) * dy) / len;
+                const double across = std::fabs((cx - road.a.x) * dy - (cy - road.a.y) * dx) / len;
+                if (along > -road.half && along < len + road.half && across < road.half + 13) {
+                    return false;
+                }
+            }
             // A street lamp: a slim pole, full height, glows at night. It keeps the old 26-unit footprint for
             // clearance but is only 10 wide, so it does not hide a facade (or its second storey) behind it.
             wall({x + 8, y + 8, 10, 10}, WallMat::Lamp, 0, 1.0f);
