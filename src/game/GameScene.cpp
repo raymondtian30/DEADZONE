@@ -136,6 +136,7 @@ void Game::renderBackdrop(Canvas& g, double dt) {
 // ============================================================
 
 void Game::renderScene(Canvas& g) {
+    canvasGl_ = g.canDrawGl();
     const Affine sceneTransform = g.getTransform();
     const Vec2 shift = shakeOffset();
     g.translate(shift.x, shift.y);
@@ -906,9 +907,28 @@ void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double f
     }
     const int w = x1 - x0;
     const int h = y1 - y0;
-    overlayBuf.resize(static_cast<size_t>(w) * h);
     const float limit = static_cast<float>(depthLimit - 10);
     const float* dep = depthFor(otherFloor);
+    if (gpuWorldFrame && !worldColourRead_ && gpu) {
+        // No CPU copy of the picture this frame: the GPU's own texture, masked to the nearer pixels (#205).
+        maskBuf_.resize(static_cast<size_t>(w) * h);
+        bool anyNear = false;
+        for (int y = 0; y < h; y++) {
+            const int row = (y0 + y) * WIDTH + x0;
+            uint8_t* out = maskBuf_.data() + static_cast<size_t>(y) * w;
+            for (int x = 0; x < w; x++) {
+                const bool nearer = dep[row + x] < limit;
+                out[x] = nearer ? 255 : 0;
+                anyNear = anyNear || nearer;
+            }
+        }
+        if (anyNear) {
+            PERF_SCOPE("restoreNearer masked");
+            g.drawGlTextureMasked(gpu->colorTexture(), WIDTH, HEIGHT, x0, y0, w, h, maskBuf_.data(), leanRoll() != 0);
+        }
+        return;
+    }
+    overlayBuf.resize(static_cast<size_t>(w) * h);
     bool any = false;
     for (int y = 0; y < h; y++) {
         const int row = (y0 + y) * WIDTH + x0;
