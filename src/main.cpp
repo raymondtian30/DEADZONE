@@ -11,6 +11,7 @@
 //   --seed N                        reproducible map / AI randomness
 //   --yaw RAD                       starting view direction (screenshots)
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
+//   --surrender                     frame the first soldier and make him surrender (screenshots)
 //   --fit-suppressor                deploy with a suppressor on the primary (screenshots)
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
