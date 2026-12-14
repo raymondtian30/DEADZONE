@@ -886,7 +886,7 @@ void Game::checkAmmo() {
     const int spare = magwords::looseFed(feed)
                               ? player.reserve[player.weapon]
                               : std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);
-    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, spare, feed));
+    shootMsg(magwords::report(settings_.classicHud(), ammoCheckRounds(), ms, spare, feed) + "  -  " + cfg::FIRE_MODE_NAMES[fm()]);
     hudMsgT = 2.2;
     ammoCheckSlot = player.weapon;
 }
@@ -899,6 +899,8 @@ magwords::Feed Game::ammoFeed() const {
     if (loadout::traits(w).shellFed) {
         return wd.style == loadout::GunStyle::Revolver ? magwords::Feed::Cylinder : magwords::Feed::Tube;
     }
+    if (w == loadout::SNIPER) return magwords::Feed::Internal;
+    if (w == loadout::RPK) return magwords::Feed::Drum;
     if (wd.style == loadout::GunStyle::Lmg) {
         return magwords::Feed::Box;
     }
@@ -915,6 +917,10 @@ double ss(double a, double b, double x) {   // smoothstep
     return k * k * (3 - 2 * k);
 }
 } // namespace
+
+int Game::ammoCheckRounds() const {
+    return std::clamp(player.mag[player.weapon] - (roundChambered() ? 1 : 0), 0, wdef().magSize);
+}
 
 double Game::ammoCheckPull() const {
     if (ammoCheckT < 0) {

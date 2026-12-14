@@ -13942,21 +13942,34 @@ TEST(the_realistic_ammo_check_says_a_word_and_never_the_count_classic_says_the_n
     t.setClassicHud(false);
     t.game.checkAmmo();
     const std::string w = t.hudMsg();
-    CHECK(w == "ABOUT HALF  -  A FEW SPARES");
+    CHECK(w == "ABOUT HALF  -  A FEW SPARES  -  AUTO");
     CHECK(w.find_first_of("0123456789") == std::string::npos);
     InputState none;
     t.run(3.0, none);
     t.clearHudMsg();
     t.setClassicHud(true);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2) + "/" + std::to_string(cap) + "  SPARE MAGS 2");
+    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2 - 1) + "/" + std::to_string(cap) + "  SPARE MAGS 2  -  AUTO");
     // Empty magazines on the rig are not spares: eight held, no rounds in reserve.
     t.run(3.0, none);
-    t.setMag(cap, 8);
+    t.setMag(cap + 1, 8);
     t.setReserve(0);
     t.setClassicHud(false);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "FULL  -  NO SPARES");
+    CHECK(t.hudMsg() == "FULL  -  NO SPARES  -  AUTO");
+}
+
+TEST(internal_magazine_check_excludes_the_chamber_and_preserves_loose_feed_reports) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout kit;
+    kit.primary = loadout::SNIPER;
+    t.applyKit(kit);
+    t.setMag(1, 0);
+    t.setClassicHud(true);
+    t.game.checkAmmo();
+    CHECK(t.hudMsg() == "INTERNAL MAG 0/" + std::to_string(t.wdef().magSize) + "  SPARE MAGS 0  -  SEMI");
+    CHECK(magwords::report(true, 5, 6, 24, magwords::Feed::Tube) == "TUBE 5/6  SPARE SHELLS 24");
 }
 
 TEST(the_checked_magazine_shows_brass_down_to_where_the_rounds_end) {
