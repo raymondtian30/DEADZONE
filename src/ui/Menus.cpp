@@ -832,6 +832,19 @@ void MainMenu::takeSmithHandles(const Handles& hd, const attach::Fit& fit) const
     opticHy_ = hd.optic.y;
     laserHx_ = hd.laser.x;
     laserHy_ = hd.laser.y;
+    // Put hidden parts in a separate row below the preview. Horizontal
+    // movement still maps to the same rail position as the model.
+    auto farHandle = [](double& x, double& y) {
+        x = std::clamp(x, kSmithStageX + 125, kSmithStageX + kSmithStageW - 40);
+        y = 474;
+    };
+    if (laserFar_) farHandle(laserHx_, laserHy_);
+    if (lightFar_) farHandle(lightHx_, lightHy_);
+    if (hasLaserHandle_ && hasLightHandle_ && laserFar_ && lightFar_ && std::abs(laserHx_ - lightHx_) < 38) {
+        const double mid = (laserHx_ + lightHx_) * 0.5;
+        laserHx_ = mid - 19;
+        lightHx_ = mid + 19;
+    }
     const decltype(hd.optic)* const ends[6][2] = {{nullptr, nullptr}, {&hd.opticA, &hd.opticB}, {&hd.laserA, &hd.laserB},
                                                   {&hd.gripA, &hd.gripB}, {&hd.lightA, &hd.lightB}, {&hd.magA, &hd.magB}};
     for (int k = 1; k < 6; k++) {
@@ -878,6 +891,10 @@ double MainMenu::partDist(int mount, double mx, double my) const {
     double hx = 0, hy = 0;
     if (!smithHandle(mount, hx, hy)) {
         return 1e9;
+    }
+    // Hidden geometry must not intercept clicks on the visible side.
+    if ((mount == 2 && laserFar_) || (mount == 4 && lightFar_)) {
+        return std::hypot(mx - hx, my - hy);
     }
     // The nearer of its handle and the line along the part.
     const double ax = partAx_[mount], ay = partAy_[mount], bx = partBx_[mount], by = partBy_[mount];
@@ -1349,18 +1366,28 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
     if (rails) {
-        // A part on the far side of the gun (a left-rail light seen from the right) is hidden by the gun: its handle is
-        // a faint ring, still draggable, rather than a solid one drawn over the receiver as if it were in front.
-        auto handle = [&](double x, double y, RGBA c, bool active, bool far = false) {
-            g.setColor(c.withAlpha(far ? (active ? 70 : 30) : (active ? 120 : 70)));
+        if ((hasLaserHandle_ && laserFar_) || (hasLightHandle_ && lightFar_)) {
+            g.setColor(RGBA(12, 18, 24, 235));
+            g.fillRoundRect(kSmithStageX + 16, 455, kSmithStageW - 32, 38, 8, 8);
+            g.setFont(11, true);
+            g.setColor(RGBA(215, 223, 230));
+            g.drawString("FAR SIDE", kSmithStageX + 28, 472);
+            g.setFont(9, false);
+            g.drawString("L LASER  F LIGHT", kSmithStageX + 28, 484);
+        }
+        auto handle = [&](double x, double y, RGBA c, bool active, const char* label = nullptr) {
+            g.setColor(c.withAlpha(active ? 120 : 70));
             g.fillOval(x - 15, y - 15, 30, 30);
-            g.setColor(far ? c.withAlpha(active ? 200 : 110) : c);
+            g.setColor(c);
             g.setStroke(2);
             g.drawOval(x - 9, y - 9, 18, 18);
-            if (!far) {
+            g.setStroke(1);
+            if (label) {
+                g.setFont(11, true);
+                centered(g, label, x, y + 4);
+            } else {
                 g.fillOval(x - 3, y - 3, 6, 6);
             }
-            g.setStroke(1);
         };
         if (hasOpticHandle_) {
             handle(opticHx_, opticHy_, RGBA(120, 200, 255), dragMount_ == 1);
@@ -1369,10 +1396,10 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             handle(gripHx_, gripHy_, RGBA(150, 240, 130), dragMount_ == 3);
         }
         if (hasLaserHandle_) {
-            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2, laserFar_);
+            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2, laserFar_ ? "L" : nullptr);
         }
         if (hasLightHandle_) {
-            handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4, lightFar_);
+            handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4, lightFar_ ? "F" : nullptr);
         }
         if (hasMagHandle_) {
             handle(magHx_, magHy_, RGBA(190, 160, 255), dragMount_ == 5);
