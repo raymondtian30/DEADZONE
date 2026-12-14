@@ -15354,6 +15354,8 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     b = a;
     b.ambCol[2] = 0.5;
     CHECK(!m3::lightsMatch(a, b));
+}
+
 // The gun in hand follows a new kit at once: never the previous gun's model for a frame (#521).
 TEST(the_held_gun_is_rebuilt_for_a_new_kit) {
     GameTest t;
