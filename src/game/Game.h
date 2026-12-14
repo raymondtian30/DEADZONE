@@ -1151,6 +1151,7 @@ private:
     void buildNav();
     void setGoal(Enemy& enemy, Vec2 goal, int gait);
     void clearGoal(Enemy& enemy);
+    double barricadeCost(int cx, int cy) const;
     bool arrived(const Enemy& enemy, double tolerance = 28) const;
     void moveEnemy(Enemy& enemy, double dt);
     bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24);

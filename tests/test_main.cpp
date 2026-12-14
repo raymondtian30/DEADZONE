@@ -15356,6 +15356,43 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     CHECK(!m3::lightsMatch(a, b));
 }
 
+// A soldier's route goes round a barricaded door when the way round is shorter than hacking through it, and through
+// it when there is no other way (#508).
+TEST(soldiers_route_round_a_barricade_when_they_can) {
+    Door door(2000, 1745, 30, 110, 0, 120);
+    door.barricaded = true;
+    auto throughDoor = [](const std::vector<Vec2>& path) {
+        for (size_t k = 0; k + 1 < path.size(); ++k) {
+            for (int s = 0; s <= 8; ++s) {
+                const double x = path[k].x + (path[k + 1].x - path[k].x) * s / 8.0;
+                const double y = path[k].y + (path[k + 1].y - path[k].y) * s / 8.0;
+                if (x > 1985 && x < 2045 && y > 1745 && y < 1855) return true;
+            }
+        }
+        return false;
+    };
+    {
+        GameTest t;   // a gap in the wall 200 units along: the way round
+        t.setMap({{2000, 1000, 30, 745}, {2000, 1855, 30, 105}, {2000, 2080, 30, 800}}, {door});
+        t.placePlayer(500, 500, 0);
+        t.enemies().clear();
+        t.addEnemy(1700, 1800, 0, bal::Personality::Cautious);
+        const std::vector<Vec2> p = t.plannedPath(0, {2300, 1800});
+        CHECK(!p.empty());
+        CHECK(!throughDoor(p));
+    }
+    {
+        GameTest t;   // no gap: through the planks
+        t.setMap({{2000, 1000, 30, 745}, {2000, 1855, 30, 1025}}, {door});
+        t.placePlayer(500, 500, 0);
+        t.enemies().clear();
+        t.addEnemy(1700, 1800, 0, bal::Personality::Cautious);
+        const std::vector<Vec2> p = t.plannedPath(0, {2300, 1800});
+        CHECK(!p.empty());
+        CHECK(throughDoor(p));
+    }
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
