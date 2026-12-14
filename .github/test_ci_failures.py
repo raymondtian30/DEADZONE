@@ -32,6 +32,8 @@ class TrackerTests(unittest.TestCase):
             return json.dumps([self.prs])
         if path.startswith("issues?"):
             return json.dumps([self.issues])
+        if "runs?branch=main" in path:
+            return json.dumps([{"workflow_runs": getattr(self, "integration", [])}])
         if "event=" in path:
             runs = self.merges if "workflow_dispatch" in path else [self.run]
             return json.dumps([{"workflow_runs": runs}])
@@ -45,6 +47,17 @@ class TrackerTests(unittest.TestCase):
         self.writes.clear()
         tracker.reconcile(True)
         return self.writes.copy()
+
+    def test_integration(self):
+        self.prs.clear()
+        run = dict(self.run, event="workflow_dispatch", display_title="CI", head_sha="main")
+        self.integration = [run]
+        [(_, data)] = self.sweep()
+        self.assertEqual(data["title"], "CI failure on main")
+        self.issues.append(dict(data, number=8, state="open", user={"login": "github-actions[bot]"}))
+        self.assertEqual(self.sweep(), [])
+        run["conclusion"] = "success"
+        self.assertEqual(self.sweep(), [("issues/8", {"state": "closed"})])
 
     def test_lifecycle(self):
         [(path, data)] = self.sweep()

@@ -28,7 +28,7 @@ inline const char* spares(int mags) {
 }
 
 // What feeds the gun: the check names it, and a shell-fed gun's spares are loose rounds, not magazines.
-enum class Feed { Magazine, Drum, Box, Tube, Cylinder };
+enum class Feed { Magazine, Drum, Box, Tube, Cylinder, Internal };
 
 inline bool looseFed(Feed f) {
     return f == Feed::Tube || f == Feed::Cylinder;
@@ -41,6 +41,7 @@ inline const char* feedName(Feed f) {
         case Feed::Box: return "BOX";
         case Feed::Tube: return "TUBE";
         case Feed::Cylinder: return "CYLINDER";
+        case Feed::Internal: return "INTERNAL MAG";
         case Feed::Magazine: break;
     }
     return "MAG";
@@ -69,7 +70,7 @@ inline const char* looseSpares(int rounds, int cap, Feed f) {
 // or, for a tube or a cylinder, loose rounds.
 inline std::string report(bool classic, int rounds, int cap, int spare, Feed feed = Feed::Magazine) {
     if (classic) {
-        static const char* kSpare[] = {"SPARE MAGS ", "SPARE DRUMS ", "SPARE BOXES ", "SPARE SHELLS ", "SPARE ROUNDS "};
+        static const char* kSpare[] = {"SPARE MAGS ", "SPARE DRUMS ", "SPARE BOXES ", "SPARE SHELLS ", "SPARE ROUNDS ", "SPARE MAGS "};
         return std::string(feedName(feed)) + " " + std::to_string(rounds) + "/" + std::to_string(cap) + "  "
                + kSpare[static_cast<int>(feed)] + std::to_string(spare);
     }
