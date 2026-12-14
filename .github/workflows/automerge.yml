@@ -25,7 +25,7 @@ permissions:
   contents: write        # merge, release
   pull-requests: write   # merge, labels
   issues: write          # close resolved issues and manage labels (a PR's labels are its issue's)
-  actions: write         # re-run CI when main moved
+  actions: write         # dispatch integration CI after a batch
 
 jobs:
   run:
@@ -47,12 +47,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/heads/main
           fetch-depth: 0
       - name: Labels and merge
+        id: batch
         env:
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
-          PR_FROM_RUN: ${{ github.event.workflow_run.pull_requests[0].number }}
           PR_FROM_EVENT: ${{ github.event.pull_request.number }}
           PR_FROM_INPUT: ${{ github.event.inputs.pr }}
         run: |
@@ -62,7 +63,7 @@ jobs:
           drop() { gh pr edit "$1" --remove-label "$2" >/dev/null && echo "  - $2"; }
 
           cleanup_merged() {
-            local pr=$1 head=$2 merged branch remote linked reports issue state
+            local pr=$1 head=$2 merged branch remote linked reports issue state children child
             merged=$(gh pr view "$pr" --json state,headRefOid,headRefName,baseRefName,isCrossRepository,closingIssuesReferences)
             jq -e --arg head "$head" '.state == "MERGED" and .baseRefName == "main" and
               .headRefOid == $head and .isCrossRepository == false' <<<"$merged" >/dev/null
@@ -72,10 +73,25 @@ jobs:
             if [ -n "$branch" ] && [ "$branch" != main ]; then
               remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
               if [ "$remote" = "$head" ]; then
-                gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$(jq -rn --arg b "$branch" '$b|@uri')"
-                remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
-                [ "$remote" != "$head" ] || { echo "::error::Branch deletion failed for #$pr"; return 1; }
-                echo "  Deleted merged branch for #$pr."
+                # Deleting a base ref through the API closes its open dependents.
+                # Retarget first, and keep the branch if any remain.
+                children=$(gh pr list --state open --base "$branch" --limit 1000 --json number --jq '.[].number')
+                for child in $children; do
+                  gh api --silent --method PATCH "repos/$GH_REPO/pulls/$child" -f base=main
+                  echo "  Moved stacked PR #$child to main."
+                done
+                if [ -n "$children" ]; then
+                  children=$(gh pr list --state open --base "$branch" --limit 1 --json number --jq '.[].number')
+                  remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+                fi
+                if [ -z "$children" ] && [ "$remote" = "$head" ]; then
+                  gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$(jq -rn --arg b "$branch" '$b|@uri')"
+                  remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+                  [ "$remote" != "$head" ] || { echo "::error::Branch deletion failed for #$pr"; return 1; }
+                  echo "  Deleted merged branch for #$pr."
+                else
+                  echo "::warning::Retained branch for #$pr because it changed or has open dependents."
+                fi
               elif [ -n "$remote" ]; then
                 echo "  Branch has moved since merge, keeping it."
               fi
@@ -97,11 +113,11 @@ jobs:
             done
           }
 
-          # One PR: put its test labels right, then merge it if it is done, on main, and green on the current main.
+          # One PR: put its test labels right, then merge it if it is done, on main, and green on its exact head.
           consider() {
-            local pr=$1 info state draft head base title run status conclusion tested_base main_sha checks check version notes
+            local pr=$1 info state draft head base title run status conclusion current attempt version notes resolved branch parent
             echo "::group::PR #$pr"
-            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,title,isCrossRepository,mergeable)
+            info=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,headRefName,baseRefName,title,isCrossRepository,mergeable)
             state=$(jq -r .state <<<"$info")
             if [ "$state" != OPEN ]; then echo "  $state: nothing to do."; echo "::endgroup::"; return 0; fi
             if [ "$(has "$info" "$READY")" = true ]; then drop "$pr" "$READY"; fi
@@ -113,9 +129,22 @@ jobs:
             # Test labels, from the latest CI run on the current commit.
             run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" |
               jq -c --argjson pr "$pr" '[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr))][0] // {}')
+            if [ "$run" = '{}' ] && git cat-file -e "$head^{commit}" 2>/dev/null; then
+              parent=$(python3 .github/readme_merge.py --tested-parent "$head")
+              if [ -n "$parent" ]; then
+                run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$parent&per_page=100" |
+                  jq -c --argjson pr "$pr" --arg branch "$(jq -r .headRefName <<<"$info")" '
+                    [.workflow_runs[] | select(.head_branch == $branch and
+                      (any(.pull_requests[]; .number == $pr) or .pull_requests == []))][0] // {}')
+              fi
+            fi
+            if [ "$run" = '{}' ]; then
+              # A head the bot made by keeping both sides' added lines: CI was dispatched on it ("Merge check <sha>").
+              run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100" |
+                jq -c --arg t "Merge check $head" '[.workflow_runs[] | select(.display_title == $t)][0] // {}')
+            fi
             status=$(jq -r '.status // "none"' <<<"$run")
             conclusion=$(jq -r '.conclusion // ""' <<<"$run")
-            tested_base=$(jq -r --argjson pr "$pr" '.pull_requests[]? | select(.number == $pr) | .base.sha' <<<"$run")
             echo "  CI on ${head:0:7}: $status $conclusion"
             if [ "$status" = completed ] && [ "$conclusion" != cancelled ]; then
               [ "$(has "$info" "$TESTING")" = true ] && drop "$pr" "$TESTING"
@@ -143,32 +172,61 @@ jobs:
             if [ "$status" != completed ] || [ "$conclusion" != success ]; then
               echo "  CI is not green yet: not merging."; echo "::endgroup::"; return 0
             fi
-            if [ "$(jq -r .mergeable <<<"$info")" != MERGEABLE ]; then
-              echo "  Conflicts or mergeability pending."; echo "::endgroup::"; return 0
+            # GitHub resets mergeability after every merge. Refresh the entire
+            # decision before writing, including holds added while we waited.
+            for attempt in 1 2 3 4 5; do
+              current=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable)
+              if [ "$(jq -r .mergeable <<<"$current")" != UNKNOWN ]; then break; fi
+              sleep 2
+            done
+            if ! jq -e --arg head "$head" --arg hold "$HOLD" '
+              .state == "OPEN" and .headRefOid == $head and .baseRefName == "main"
+              and .isDraft == false and .isCrossRepository == false
+              and all(.labels[]; .name != $hold)' <<<"$current" >/dev/null; then
+              echo "  Changed, held, conflicting or pending. Skipping."; echo "::endgroup::"; return 0
             fi
-            # GitHub can retain an old merge ref. Build the merge on the actual main SHA.
-            main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
-            if [ "$tested_base" != "$main_sha" ]; then
-              checks=$(gh run list -w ci.yml -e workflow_dispatch -b main --commit "$main_sha" -L 100 --json displayTitle,status,conclusion)
-              check=$(jq -c --arg title "Merge check $head" '[.[] | select(.displayTitle == $title)][0] // {}' <<<"$checks")
-              if [ "$check" != '{}' ] && [ "$(jq -r .status <<<"$check")" != completed ]; then
-                echo "  Merge check running."; exit 0
+            if [ "$(jq -r .mergeable <<<"$current")" = CONFLICTING ]; then
+              branch=$(jq -r .headRefName <<<"$current")
+              if ! resolved=$(python3 .github/readme_merge.py "$head" "$branch"); then
+                echo "::warning::Could not prepare README resolution for #$pr"
+                echo "::endgroup::"; return 0
               fi
-              case "$(jq -r '.conclusion // ""' <<<"$check")" in
-                success) ;;
-                ""|cancelled)
-                  gh workflow run ci.yml --ref main -f pr_head="$head"
-                  echo "  Started CI for $head on $main_sha."
-                  # Only test one stale PR at a time. A merge invalidates the rest.
-                  exit 0 ;;
-                *) echo "  Merge check failed."; echo "::endgroup::"; return 0 ;;
-              esac
-              if [ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$main_sha" ]; then
+              if [ -z "$resolved" ]; then
+                echo "  Conflict requires manual resolution."; echo "::endgroup::"; return 0
+              fi
+              if [[ "$resolved" == "retest "* ]]; then
+                # Both sides added lines at the same places: both kept. That is new code, so it is tested first and
+                # merges on a later run once this CI passes.
+                resolved=${resolved#retest }
+                gh workflow run ci.yml --ref main -f pr_head="$resolved"
+                add "$pr" "$TESTING"
+                echo "  Merged main into #$pr keeping both sides' added lines at $resolved; CI dispatched before it merges."
+                echo "::endgroup::"; return 0
+              fi
+              echo "  Resolved README.md for #$pr at $resolved."
+              head=$resolved
+              for attempt in {1..10}; do
+                current=$(gh pr view "$pr" --json state,isDraft,labels,headRefOid,baseRefName,isCrossRepository,mergeable)
+                if jq -e --arg h "$head" '.headRefOid == $h and .mergeable == "MERGEABLE"' <<<"$current" >/dev/null; then break; fi
+                sleep 2
+              done
+              if ! jq -e --arg head "$head" --arg hold "$HOLD" '
+                .state == "OPEN" and .headRefOid == $head and .baseRefName == "main"
+                and .isDraft == false and .isCrossRepository == false
+                and all(.labels[]; .name != $hold)' <<<"$current" >/dev/null; then
                 echo "::endgroup::"; return 0
               fi
             fi
+            if [ "$(jq -r .mergeable <<<"$current")" != MERGEABLE ]; then
+              echo "  Mergeability pending."; echo "::endgroup::"; return 0
+            fi
             add "$pr" "$READY"
-            gh pr merge "$pr" --merge --match-head-commit "$head"
+            if ! gh pr merge "$pr" --merge --match-head-commit "$head"; then
+              drop "$pr" "$READY" || true
+              echo "::warning::Merge declined for #$pr. Continuing the sweep."
+              echo "::endgroup::"; return 0
+            fi
+            echo "merged=true" >> "$GITHUB_OUTPUT"
             echo "  Merged #$pr."
             cleanup_merged "$pr" "$head"
             # The release, if the merged README names a new version.
@@ -194,14 +252,17 @@ jobs:
             exit 0
           fi
           pr="${PR_FROM_EVENT:-$PR_FROM_INPUT}"
-          if [ "$EVENT" = workflow_run ] && [ -n "$PR_FROM_RUN" ] && [ "${{ github.event.workflow_run.event }}" = pull_request ]; then
-            pr="$PR_FROM_RUN"
-          fi
+          # Check the whole queue on CI completion. Concurrent events can be coalesced.
           if [ -n "$pr" ]; then
             consider "$pr"
           else
             # The sweep: every open PR, oldest first (a stacked PR's base merges before it).
-            for n in $(gh pr list --state open --limit 200 --json number --jq 'sort_by(.number) | .[].number'); do
+            queue=$(gh pr list --state open --limit 1000 --json number --jq 'sort_by(.number) | .[].number')
+            for n in $queue; do
               consider "$n"
             done
           fi
+      # Token-authored merges do not reliably generate push runs.
+      - name: Test the integrated main branch
+        if: always() && steps.batch.outputs.merged == 'true'
+        run: gh workflow run ci.yml --ref main
