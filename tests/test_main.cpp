@@ -5762,6 +5762,72 @@ TEST(a_deployed_gun_uses_its_attachments) {
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
 }
 
+TEST(a_model_file_pistols_night_sight_dots_sit_on_its_own_sights) {
+    // #410: a model-file pistol kept the built-in pistol's night-sight dots, at its sight positions, which missed the
+    // model's own sights (Desert Eagle 2.5 mm, Five-seveN 7.5 mm, USP45 1 mm). Every handgun: each dot (the faces of
+    // its colour that touch, gathered into one box) touches some other part of the gun, within 0.5 mm.
+    const RGBA dot(190, 255, 180);
+    struct Box { double lo[3], hi[3]; };
+    auto boxOf = [](const m3::Poly3& q) {
+        Box b{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}};
+        for (int i = 0; i < q.n; i++) {
+            const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+            for (int a = 0; a < 3; a++) { b.lo[a] = std::min(b.lo[a], v[a]); b.hi[a] = std::max(b.hi[a], v[a]); }
+        }
+        return b;
+    };
+    auto gap = [](const Box& x, const Box& y) {
+        double g2 = 0;
+        for (int a = 0; a < 3; a++) {
+            const double g = std::max({0.0, y.lo[a] - x.hi[a], x.lo[a] - y.hi[a]});
+            g2 += g * g;
+        }
+        return std::sqrt(g2);
+    };
+    int checked = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        const loadout::GunStyle st = loadout::def(w).style;
+        if (st != loadout::GunStyle::Pistol && st != loadout::GunStyle::MachinePistol) continue;
+        gunmodel::Params p;
+        p.weapon = w;
+        const gunmodel::Result r = gunmodel::build(p);
+        std::vector<Box> faces, rest;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0) continue;
+            const bool isDot = q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b;
+            (isDot ? faces : rest).push_back(boxOf(q));
+        }
+        // The faces that touch, gathered into dots (union-find).
+        std::vector<size_t> root(faces.size());
+        for (size_t i = 0; i < faces.size(); i++) root[i] = i;
+        std::function<size_t(size_t)> find = [&](size_t i) { return root[i] == i ? i : root[i] = find(root[i]); };
+        for (size_t i = 0; i < faces.size(); i++)
+            for (size_t j = i + 1; j < faces.size(); j++)
+                if (gap(faces[i], faces[j]) < 1e-6) root[find(i)] = find(j);
+        std::map<size_t, Box> grouped;
+        for (size_t i = 0; i < faces.size(); i++) {
+            auto it = grouped.find(find(i));
+            if (it == grouped.end()) {
+                grouped[find(i)] = faces[i];
+                continue;
+            }
+            for (int a = 0; a < 3; a++) {
+                it->second.lo[a] = std::min(it->second.lo[a], faces[i].lo[a]);
+                it->second.hi[a] = std::max(it->second.hi[a], faces[i].hi[a]);
+            }
+        }
+        std::vector<Box> dots;
+        for (const auto& [k, b] : grouped) dots.push_back(b);
+        for (const Box& d : dots) {
+            double nearest = 1e9;
+            for (const Box& b : rest) nearest = std::min(nearest, gap(d, b));
+            CHECK_MSG(nearest <= 0.0005, "%s: a night-sight dot %.1f mm from the gun", loadout::def(w).name, nearest * 1000);
+            checked++;
+        }
+    }
+    CHECK(checked >= 9);
+}
+
 // Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
 // farthest piece lies from the biggest one's box. A part placed where the gun is not floats in the air (#239: the
 // M249's stock ridges behind its butt, a P90 laser out in front of its muzzle).
@@ -5852,70 +5918,6 @@ TEST(no_part_floats_off_any_gun_with_anything_the_gunsmith_can_fit) {
         }
     }
     CHECK(built > loadout::WEAPON_COUNT * 5);
-TEST(a_model_file_pistols_night_sight_dots_sit_on_its_own_sights) {
-    // #410: a model-file pistol kept the built-in pistol's night-sight dots, at its sight positions, which missed the
-    // model's own sights (Desert Eagle 2.5 mm, Five-seveN 7.5 mm, USP45 1 mm). Every handgun: each dot (the faces of
-    // its colour that touch, gathered into one box) touches some other part of the gun, within 0.5 mm.
-    const RGBA dot(190, 255, 180);
-    struct Box { double lo[3], hi[3]; };
-    auto boxOf = [](const m3::Poly3& q) {
-        Box b{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}};
-        for (int i = 0; i < q.n; i++) {
-            const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
-            for (int a = 0; a < 3; a++) { b.lo[a] = std::min(b.lo[a], v[a]); b.hi[a] = std::max(b.hi[a], v[a]); }
-        }
-        return b;
-    };
-    auto gap = [](const Box& x, const Box& y) {
-        double g2 = 0;
-        for (int a = 0; a < 3; a++) {
-            const double g = std::max({0.0, y.lo[a] - x.hi[a], x.lo[a] - y.hi[a]});
-            g2 += g * g;
-        }
-        return std::sqrt(g2);
-    };
-    int checked = 0;
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        const loadout::GunStyle st = loadout::def(w).style;
-        if (st != loadout::GunStyle::Pistol && st != loadout::GunStyle::MachinePistol) continue;
-        gunmodel::Params p;
-        p.weapon = w;
-        const gunmodel::Result r = gunmodel::build(p);
-        std::vector<Box> faces, rest;
-        for (const m3::Poly3& q : r.model.polys) {
-            if (q.layer != 0) continue;
-            const bool isDot = q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b;
-            (isDot ? faces : rest).push_back(boxOf(q));
-        }
-        // The faces that touch, gathered into dots (union-find).
-        std::vector<size_t> root(faces.size());
-        for (size_t i = 0; i < faces.size(); i++) root[i] = i;
-        std::function<size_t(size_t)> find = [&](size_t i) { return root[i] == i ? i : root[i] = find(root[i]); };
-        for (size_t i = 0; i < faces.size(); i++)
-            for (size_t j = i + 1; j < faces.size(); j++)
-                if (gap(faces[i], faces[j]) < 1e-6) root[find(i)] = find(j);
-        std::map<size_t, Box> grouped;
-        for (size_t i = 0; i < faces.size(); i++) {
-            auto it = grouped.find(find(i));
-            if (it == grouped.end()) {
-                grouped[find(i)] = faces[i];
-                continue;
-            }
-            for (int a = 0; a < 3; a++) {
-                it->second.lo[a] = std::min(it->second.lo[a], faces[i].lo[a]);
-                it->second.hi[a] = std::max(it->second.hi[a], faces[i].hi[a]);
-            }
-        }
-        std::vector<Box> dots;
-        for (const auto& [k, b] : grouped) dots.push_back(b);
-        for (const Box& d : dots) {
-            double nearest = 1e9;
-            for (const Box& b : rest) nearest = std::min(nearest, gap(d, b));
-            CHECK_MSG(nearest <= 0.0005, "%s: a night-sight dot %.1f mm from the gun", loadout::def(w).name, nearest * 1000);
-            checked++;
-        }
-    }
-    CHECK(checked >= 9);
 }
 
 TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line) {
