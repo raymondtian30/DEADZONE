@@ -356,11 +356,14 @@ struct MetalLens::Impl {
             desc.storageMode = MTLStorageModePrivate;
             brightTex = [device newTextureWithDescriptor:desc];
         }
+        // focus() also calls size() before the lens pass, without knowing the tube state.
+        // Release the pair only in draw(), where the actual frame settings are known.
+        const NSUInteger hw = NSUInteger(std::max(1, logicalW)), hh = NSUInteger(std::max(1, logicalH));
         if (nvg)
             for (auto& h : history)
-                if (!h) {
+                if (!h || h.width != hw || h.height != hh) {
                     auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                   width:frame.width height:frame.height
+                                                                                   width:hw height:hh
                                                                                mipmapped:NO];
                     desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
                     desc.storageMode = MTLStorageModePrivate;
@@ -438,6 +441,11 @@ void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* win
     id<MTLTexture> window = (__bridge id<MTLTexture>)windowPtr;
     I.load(device, window.pixelFormat);
     I.size(frame, logicalW, logicalH, p.nvg);
+    if (!p.nvg) {
+        I.history[0] = I.history[1] = nil;
+        I.historyValid = false;
+        I.historyCur = 0;
+    }
 
     // The frame into the mipmapped copy; mipmaps only when the blur or the tube read them.
     auto blit = [buffer blitCommandEncoder];
