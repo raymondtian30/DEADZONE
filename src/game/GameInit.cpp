@@ -24,6 +24,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    if (profile_.fromNewerBuild()) {
+        options.profileReadOnly = true;   // a newer build's profile: played from, never written over (#519)
+    }
     profile_.locks = options.locks;
     profile_.sanitizeKit(profile_.kit);   // nothing above the rank (a saved kit from before ranks is granted)
     profile_.sanitizeLooks();
@@ -139,6 +142,7 @@ void Game::resetRound() {
     recoilPitch = recoilYawV = climbed = climbedYaw = bloom = 0;   // a burst cut short by death owes nothing to the next round
     sinceShot = 1.0;
     scopeStep = 0;
+    lpvoStep = 2;
     stairRise = 0;
     stairTread = stairDip = 0;
     for (uint8_t& cell : paint) {
@@ -149,6 +153,7 @@ void Game::resetRound() {
     velX = velY = 0;
     player.health = 100;
     player.jumpH = player.jumpV = 0;
+    player.fallHurts = false;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;

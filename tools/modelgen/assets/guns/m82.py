@@ -38,7 +38,7 @@ def build():
     grip = slab([(-24, -40), (-60, -40), (-88, -128), (-80, -134), (-54, -134), (-36, -78)], -15, 15)
     body.add(rounded(grip, 4.5, axis="y"), "polymer_dark")
     body.add(box(REC_R - 16, REC_R, -W, W, -100, 24), "rubber")                # recoil pad
-    body.add(cyl((REC_R + 80, 0, -96), (REC_R + 80, 0, -150), 6.0), "steel_black")   # monopod, down
+    body.add(cyl((REC_R + 80, 0, -76), (REC_R + 80, 0, -150), 6.0), "steel_black")   # monopod, down from inside the butt
     body.add(box(REC_R + 70, REC_R + 90, -14, 14, -156, -150), "rubber")
 
     # ---- barrel and brake ----
