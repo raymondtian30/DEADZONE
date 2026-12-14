@@ -636,6 +636,10 @@ void Game::selectWeapon(int weapon) {
         swapTotal = loadout::drawTime(player.slotWeapon[weapon < 0 || weapon > 1 ? 0 : weapon]);
         swapT = swapTotal;
     }
+    if (weapon != player.weapon) {
+        scopeStep = 0;   // a variable scope comes up at its full power, not the last gun's setting (#506)
+        lpvoStep = 2;    // (and an LPVO at its own default, no zoom)
+    }
     player.holstered = false;
     unequipUtility();
     player.weapon = weapon;

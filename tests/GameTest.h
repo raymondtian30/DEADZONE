@@ -949,6 +949,8 @@ struct GameTest {
     void setLpvoStep(int s) { game.lpvoStep = s; }
     double viewFov() const { return game.viewFov(); }
     void setScopeStep(int s) { game.scopeStep = s; }
+    int scopeStepNow() const { return game.scopeStep; }
+    int lpvoStepNow() const { return game.lpvoStep; }
     size_t liveGrenades() const { return game.grenades.size(); }
     int shotsHit() const { return game.shotsHit; }
     double lastShotAt() const { return game.lastShotAt; }

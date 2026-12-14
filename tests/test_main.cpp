@@ -15356,6 +15356,20 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     CHECK(!m3::lightsMatch(a, b));
 }
 
+// Another gun comes up with its scope at its default power, not the last gun's zoom (#506).
+TEST(changing_guns_resets_the_scope_zoom) {
+    GameTest t;
+    t.setMap({});
+    t.select(0);
+    t.setScopeStep(2);
+    t.setLpvoStep(1);
+    t.select(1);
+    CHECK(t.scopeStepNow() == 0 && t.lpvoStepNow() == 2);
+    t.setScopeStep(1);
+    t.select(1);   // the same gun again: nothing changes
+    CHECK(t.scopeStepNow() == 1);
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
