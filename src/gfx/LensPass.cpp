@@ -20,6 +20,7 @@ uniform float uThreshold;
 out vec4 finalColor;
 void main() {
     vec3 c = textureLod(texture0, fragTexCoord, 0.0).rgb;   // the picture may carry stale mipmaps (blur)
+    if (uThreshold < 0.0) { finalColor = vec4(c, 1.0); return; }
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float k = smoothstep(uThreshold, 1.0, max(l, max(c.r, max(c.g, c.b)) * 0.92));
     finalColor = vec4(c * k, 1.0);
@@ -40,6 +41,8 @@ uniform float uDirtAmt;
 uniform vec3 uVig;            // r0, r1, max
 uniform float uDesat;
 uniform float uBlur;
+uniform sampler2D uSoftScene;
+uniform float uSoftBias;
 uniform float uTunnel;
 uniform float uDim;
 uniform float uGrain;
@@ -143,13 +146,13 @@ void main() {
     float soft = uBlur * (0.3 + 0.7 * smoothstep(0.15, 1.0, rEdge));
     if (soft > 0.01) {
         // Five taps at a lower mip, spread over the blur's width: soft, without the squares of one deep mip.
-        float lod = uLodBias + soft * 2.2;
+        float lod = uSoftBias + soft * 2.2;
         vec2 o = vec2(1.0 / uAspect, 1.0) * (0.004 + 0.012 * soft);
-        vec3 b = textureLod(texture0, clamp(uvG, 0.0, 1.0), lod).rgb * 0.28;
-        b += textureLod(texture0, clamp(uvG + vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
-        b += textureLod(texture0, clamp(uvG - vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
-        b += textureLod(texture0, clamp(uvG + vec2(-o.x * 0.3, o.y), 0.0, 1.0), lod).rgb * 0.18;
-        b += textureLod(texture0, clamp(uvG + vec2(o.x * 0.3, -o.y), 0.0, 1.0), lod).rgb * 0.18;
+        vec3 b = textureLod(uSoftScene, clamp(uvG, 0.0, 1.0), lod).rgb * 0.28;
+        b += textureLod(uSoftScene, clamp(uvG + vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
+        b += textureLod(uSoftScene, clamp(uvG - vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
+        b += textureLod(uSoftScene, clamp(uvG + vec2(-o.x * 0.3, o.y), 0.0, 1.0), lod).rgb * 0.18;
+        b += textureLod(uSoftScene, clamp(uvG + vec2(o.x * 0.3, -o.y), 0.0, 1.0), lod).rgb * 0.18;
         col = mix(col, b, min(1.0, soft * 1.3));
     }
 
@@ -280,7 +283,8 @@ void quad(unsigned tex, float x, float y, float w, float h) {
 
 struct LensPass::Impl {
     bool failed = false, loaded = false;
-    RenderTexture2D scene{}, bright{};
+    RenderTexture2D scene{}, bright{}, softScene{};
+    int locSoftScene = -1, locSoftBias = -1;
     int rw = 0, rh = 0, lw = 0, lh = 0;
     Shader brightSh{}, lensSh{};
     Texture2D dirt{};
@@ -328,6 +332,8 @@ struct LensPass::Impl {
         locNvgTint = GetShaderLocation(lensSh, "uNvgTint");
         locPrev = GetShaderLocation(lensSh, "uPrev");
         locPersist = GetShaderLocation(lensSh, "uPersist");
+        locSoftScene = GetShaderLocation(lensSh, "uSoftScene");
+        locSoftBias = GetShaderLocation(lensSh, "uSoftBias");
         locBlur = GetShaderLocation(lensSh, "uBlur");
         locTunnel = GetShaderLocation(lensSh, "uTunnel");
         locDim = GetShaderLocation(lensSh, "uDim");
@@ -343,6 +349,11 @@ struct LensPass::Impl {
         SetTextureFilter(dirt, TEXTURE_FILTER_BILINEAR);
         SetTextureWrap(dirt, TEXTURE_WRAP_CLAMP);
         return true;
+    }
+
+    void clearSoftScene() {
+        if (softScene.id) UnloadRenderTexture(softScene);
+        softScene = {};
     }
 
     void clearHistory() {
@@ -367,6 +378,7 @@ struct LensPass::Impl {
             UnloadRenderTexture(bright);
         }
         clearHistory();
+        clearSoftScene();
         rw = w;
         rh = h;
         sceneMips = 1;
@@ -385,6 +397,7 @@ struct LensPass::Impl {
             bright = {};
         }
         clearHistory();
+        clearSoftScene();
         if (loaded && !failed) {
             UnloadShader(brightSh);
             UnloadShader(lensSh);
@@ -439,8 +452,31 @@ void LensPass::end(const lens::Params& p) {
     Impl& I = *impl_;
     EndTextureMode();
 
-    // The blur of being hurt reads the picture's mipmaps: made only while it is needed.
-    if (p.blur > 0.005f || p.nvg) {
+    // Only the blurred contribution needs mipmaps. On high-DPI screens
+    // downsample once to logical pixels, keeping the sharp scene at native size.
+    // Night vision already needs the full mip chain for metering and halos.
+    const bool blur = p.blur > 0.01f;
+    bool reduced = blur && !p.nvg && I.rw > I.lw && I.rh > I.lh;
+    if (reduced && !I.softScene.id) {
+        I.softScene = LoadRenderTexture(I.lw, I.lh);
+        if (I.softScene.id) SetTextureWrap(I.softScene.texture, TEXTURE_WRAP_CLAMP);
+    }
+    reduced = reduced && I.softScene.id && I.softScene.texture.id;
+    if (reduced) {
+        BeginTextureMode(I.softScene);
+        ClearBackground(BLACK);
+        // Force level zero even if the source still has mips from night vision.
+        BeginShaderMode(I.brightSh);
+        const float copy = -1.0f;
+        SetShaderValue(I.brightSh, I.locThreshold, &copy, SHADER_UNIFORM_FLOAT);
+        quad(I.scene.texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));
+        EndShaderMode();
+        EndTextureMode();
+        Texture2D& tex = I.softScene.texture;
+        rlGenTextureMipmaps(tex.id, tex.width, tex.height, tex.format, &tex.mipmaps);
+        SetTextureFilter(tex, TEXTURE_FILTER_TRILINEAR);
+    }
+    if ((blur && !reduced) || p.nvg) {
         int m = 1;
         rlGenTextureMipmaps(I.scene.texture.id, I.scene.texture.width, I.scene.texture.height, I.scene.texture.format, &m);
         if (I.sceneMips != m) {
@@ -515,6 +551,11 @@ void LensPass::end(const lens::Params& p) {
     SetShaderValue(I.lensSh, I.locGrain, &p.grain, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locTime, &p.time, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locRes, res, SHADER_UNIFORM_VEC2);
+    const float softBias = reduced ? 0.0f : lodBias;
+    SetShaderValue(I.lensSh, I.locSoftBias, &softBias, SHADER_UNIFORM_FLOAT);
+    const int sceneUnit = 0;
+    if (reduced) SetShaderValueTexture(I.lensSh, I.locSoftScene, I.softScene.texture);
+    else SetShaderValue(I.lensSh, I.locSoftScene, &sceneUnit, SHADER_UNIFORM_INT);
     SetShaderValue(I.lensSh, I.locBlur, &p.blur, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locTunnel, &p.tunnel, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locDim, &p.dim, SHADER_UNIFORM_FLOAT);
