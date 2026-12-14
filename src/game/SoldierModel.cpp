@@ -723,6 +723,9 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
     const double tilt = -hipTilt * 2.6 + std::sin(p.idle * 0.55) * 0.012 * still;
     body.appendXf(up, Mat3::rotZ(-p.lean * 0.22 + tilt) * Mat3::rotX(-leanFwd) * Mat3::rotY(twist),
                   {shiftX * 0.8, pelvisY + breath * 0.003 * still, 0});
+    if (p.handsUp) {
+        body.append(buildSurrenderRifle(detail, p.weapon));   // his rifle, put down in front of him (#507)
+    }
     return body;
 }
 
@@ -752,6 +755,7 @@ Model soldierWeapon(const SoldierPose& p, int /*detail*/, const Model& rifle) {
 }
 
 Model buildSoldierWeapon(const SoldierPose& p, int detail) {
+    if (p.handsUp) return buildSurrenderRifle(detail, p.weapon);
     if (!p.armed) return Model();
     return soldierWeapon(p, detail, buildRifleCached(p.muzzle, detail, p.weapon));
 }
@@ -850,6 +854,15 @@ Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, i
     }
     body.appendXf(buildRagdollRifle(j, detail, weapon), Mat3{}, V3{});
     return body;
+}
+
+// A surrendered soldier's rifle on the ground just in front of his knees, lying across his front (model space:
+// x right, y up from the feet, z forward, in soldier heights).
+Model buildSurrenderRifle(int detail, int weapon) {
+    V3 j[rag::POINT_COUNT] = {};
+    j[rag::GUN_BUTT] = {-0.27, 0.015, 0.34};
+    j[rag::GUN_MUZZLE] = {0.27, 0.015, 0.40};
+    return buildRagdollRifle(j, detail, weapon);
 }
 
 // The dropped rifle: butt at its point, barrel toward the muzzle point, lying on its side.

@@ -755,6 +755,8 @@ inline constexpr double MORALE_RALLY_RADIUS = 350;
 inline constexpr double MORALE_RETREAT_HYST = 0.15;       // he stops falling back once morale is this far above the line
 inline constexpr double MORALE_BREAK = 0.10;              // at or under this, cornered, alone or blind: he gives up unasked
 inline constexpr double MORALE_BREAK_RANGE = 500;         // ...with the player this close
+inline constexpr double SURRENDER_WATCH_DIST = 1200;   // a kneeling man stays down while you are in sight this close...
+inline constexpr double SURRENDER_STAND_DOWN = 20.0;   // ...and gets up, armed and alert, after this long unwatched
 inline constexpr double RETREAT_MIN_DIST = 500;           // he falls back at least this far from the player
 // The shout (Z): 72 dB, to soldiers in front of you in sight within SHOUT_RANGE, once per SHOUT_COOLDOWN.
 inline constexpr double NOISE_SHOUT = 72;
