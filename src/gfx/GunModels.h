@@ -109,7 +109,7 @@ struct GrenadeInWorld {
 // The grenade's model rasterised centred at (cx, cy), about r pixels in radius, into out (screen w x h): turned by
 // roll and lit by lit (as drawGrenadeSprite draws it). False when there is no model file or nothing shows.
 bool rasterGrenade(int utilKind, double cx, double cy, double r, double roll, double lit, int screenW, int screenH,
-                   const GrenadeInWorld* world, m3::RasterOut& out);
+                   const GrenadeInWorld* world, m3::RasterOut& out, m3::V3* lightScreen = nullptr);
 
 // Where the gun sits in the view (metres) and how it is turned, hip and aimed.
 struct Pose {

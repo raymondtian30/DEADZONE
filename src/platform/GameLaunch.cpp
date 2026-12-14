@@ -159,6 +159,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             heliShot = true;
         } else if (std::strcmp(argv[i], "--crouch") == 0) {
             crouchShot = true;
+        } else if (std::strcmp(argv[i], "--flashlight") == 0) {
+            flashlightShot = true;
         } else if (std::strcmp(argv[i], "--sprint") == 0) {
             sprintShot = true;
         } else if (std::strcmp(argv[i], "--air") == 0 && i + 1 < argc) {
@@ -243,6 +245,16 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
                 if (attach::fits(gun, attach::SUPPRESSOR)) {
                     pr.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
                     pr.fit[gun][attach::MUZZLE] = attach::SUPPRESSOR;
+                    game.newLevel(options.layout);
+                }
+            }
+            if (flashlightShot) {
+                // A flashlight on the gun in hand, switched on (set after the level is built, below).
+                const int gun = game.currentLoadout().primary;
+                if (attach::fits(gun, attach::FLASHLIGHT)) {
+                    pr.attOwned |= uint64_t{1} << attach::FLASHLIGHT;
+                    pr.fit[gun][attach::LIGHT] = attach::FLASHLIGHT;
+                    pr.fit[gun].clampMounts(gun);
                     game.newLevel(options.layout);
                 }
             }
@@ -341,6 +353,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     }
     if (crouchShot) {
         game.setCrouchForShot(1.0);
+    }
+    if (flashlightShot) {
+        game.setFlashlightForShot();
     }
     if (sprintShot) {
         game.setSprintForShot();

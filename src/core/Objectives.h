@@ -8,6 +8,9 @@
 // decided from a key the map gives (so the same seed always gives the same objectives).
 namespace objective {
 
+// "1 SECTION", "3 SECTIONS" (#539).
+inline std::string sectionCount(size_t n) { return std::to_string(n) + (n == 1 ? " SECTION" : " SECTIONS"); }
+
 // Intel and Cache are the optional jobs; Data and a primary Cache are a section's own goal (Goal::Data, Goal::Destroy).
 enum class Kind : uint8_t { None = 0, Intel, Cache, Data };
 
