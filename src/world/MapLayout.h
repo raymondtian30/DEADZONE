@@ -53,6 +53,8 @@ inline constexpr uint8_t kTintTruck = 0x10;
 inline constexpr uint8_t kTintSiteCabin = 0x08;
 // The same bit on WallMat::Desk: a filing cabinet (a drawer unit against a wall), not a desk. Solid like a desk.
 inline constexpr uint8_t kTintCabinet = 0x08;
+// On a low desk the chair is on the +Y side (+X for a north-south desk).
+inline constexpr uint8_t kTintDeskPositive = 0x05;
 // The same bit on WallMat::Rock: one ring of a hill, a step of a slope that soldiers walk up and down like the player
 // (it is open to the nav grid and to their movement; it still blocks sight and rounds below its top). Bits 0..2 are
 // the rock's look (6 ledge, 7 earth bank).

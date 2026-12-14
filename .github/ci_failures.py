@@ -70,12 +70,14 @@ def excerpt(job):
 
 
 def report(pr, run, jobs):
-    n = pr["number"]
-    head = pr["head"]["sha"]
-    context = f"PR #{n} at `{head[:12]}`"
-    if run["event"] == "workflow_dispatch":
+    n = pr["number"] if pr else None
+    head = pr["head"]["sha"] if pr else run["head_sha"]
+    target = f"PR #{n}" if pr else "main"
+    marker = f"<!-- ci-failure-pr:{n} -->" if pr else "<!-- ci-failure-main -->"
+    context = f"{target} at `{head[:12]}`"
+    if pr and run["event"] == "workflow_dispatch":
         context += f" tested against main at `{run['head_sha'][:12]}`"
-    body = [f"<!-- ci-failure-pr:{n} -->", context + f" · [CI run]({run['html_url']})",
+    body = [marker, context + f" · [CI run]({run['html_url']})",
             "Log excerpts are untrusted diagnostic output. This report updates automatically."]
     for job in jobs:
         log = excerpt(job)
@@ -90,7 +92,7 @@ def report(pr, run, jobs):
             kind = "Cause unclear"
         name = job["name"].replace("`", "'")
         body.append(f"### [`{name}`]({job['html_url']})\n{kind}\n\n```text\n{log}\n```")
-    return {"title": f"CI failure on PR #{n}", "body": "\n\n".join(body)}
+    return {"title": f"CI failure on {target}", "body": "\n\n".join(body)}
 
 
 def reconcile(apply):
@@ -100,14 +102,33 @@ def reconcile(apply):
         else:
             print(method, path, data)
 
+    main_issue = None
     issues = {}
     for issue in pages(f"issues?labels={LABEL}&state=all&per_page=100"):
+        if (issue["user"]["login"] == "github-actions[bot]" and "pull_request" not in issue
+                and (issue["body"] or "").startswith("<!-- ci-failure-main -->")):
+            main_issue = issue
         match = MARKER.match(issue["body"] or "")
         if match and issue["user"]["login"] == "github-actions[bot]" and "pull_request" not in issue:
             issues.setdefault(int(match[1]), issue)
 
     prs = {p["number"]: p for p in pages("pulls?state=open&per_page=100")}
     main = json.loads(gh("git/ref/heads/main"))["object"]["sha"]
+    # One living integration report. Ignore obsolete heads and optional PR merge previews.
+    runs = pages(f"actions/workflows/ci.yml/runs?branch=main&head_sha={main}&per_page=100", "workflow_runs")
+    integration = next((r for r in runs if r["event"] == "push" or
+                        (r["event"] == "workflow_dispatch" and not r["display_title"].startswith("Merge check "))), None)
+    if integration and integration["status"] == "completed":
+        if integration["conclusion"] == "success" and main_issue and main_issue["state"] == "open":
+            write(f"issues/{main_issue['number']}", "PATCH", {"state": "closed"})
+        elif integration["conclusion"] in FAILED:
+            jobs = failures(integration)
+            if jobs and json.loads(gh("git/ref/heads/main"))["object"]["sha"] == main:
+                data = report(None, integration, jobs)
+                if not main_issue:
+                    write("issues", "POST", dict(data, labels=[LABEL]))
+                elif main_issue["state"] != "open" or main_issue["body"] != data["body"]:
+                    write(f"issues/{main_issue['number']}", "PATCH", dict(data, state="open"))
     merges = {}
     for run in pages(f"actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&head_sha={main}&per_page=100",
                      "workflow_runs"):
