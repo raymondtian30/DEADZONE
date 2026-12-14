@@ -327,6 +327,8 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         h ^= quantize(pose.aimPitch) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
         h ^= static_cast<uint64_t>(pose.weapon) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
         h ^= static_cast<uint64_t>(lod) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
+        h ^= static_cast<uint64_t>(pose.armed) * 2 + static_cast<uint64_t>(pose.handsUp) + 0x9e3779b97f4a7c15ull;
+        h *= 1099511628211ull;   // (a kneeling man with his hands up is not a crouched rifleman)
         cacheKey = h;
     }
 
