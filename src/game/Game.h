@@ -666,6 +666,7 @@ public:
     void heliForShot();   // screenshots: the reinforcement helicopter already hovering near you, in view
     void demoBlast() { addBlastEffect(player.x + std::cos(player.angle) * 420, player.y + std::sin(player.angle) * 420, 1.0); }
     void setCrouchForShot(double c) { player.crouched = c > 0; player.crouchAmount = c; }
+    void setFlashlightForShot() { player.flashOn = wdef().light; }
     void setSprintForShot() { sprint01 = 1; sprintPoseHold = true; }
     void setAirForShot(double h) { player.jumpH = h; player.jumpV = 0; }
     void frameNearestEnemy();
