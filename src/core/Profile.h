@@ -87,6 +87,13 @@ struct Profile {
     bool buyOrEquipHelmet(int i);
     bool buyOrEquipNvg(int i);
 
+    // The format this build writes (#519). fileVersion is what the last load read: 0 for a file from before the
+    // version line, above kVersion for one written by a newer build (keys it does not know are skipped, so it must
+    // not be written back over: that would drop them).
+    static constexpr int kVersion = 1;
+    int fileVersion = 0;
+    bool fromNewerBuild() const { return fileVersion > kVersion; }
+
     // Empty path = no persistence (tests).
     bool load(const std::string& path);
     bool save(const std::string& path) const;

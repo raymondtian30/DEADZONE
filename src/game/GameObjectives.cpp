@@ -244,19 +244,51 @@ std::string Game::objectiveHint(const Objective& o, const std::string& key) cons
 }
 
 std::string Game::objectiveSuffix() const {
-    std::string s;
+    // Intel jobs are grouped (#555): one entry naming the sections still holding intel, one counting what is carried.
+    std::vector<int> intelSections;
+    int carried = 0;
+    std::vector<std::string> parts;
     for (const Objective& o : objectives_) {
         if (o.done || o.primary) {
             continue;   // (a section's goal is on the line already)
         }
-        s += s.empty() ? "   |   OPTIONAL: " : ", ";
         if (o.kind == static_cast<int>(objective::Kind::Intel)) {
-            s += o.carried ? "INTEL TAKEN, EXTRACT WITH IT" : "GRAB THE INTEL";
+            if (o.carried) {
+                ++carried;
+            } else {
+                intelSections.push_back(o.stage + 1);
+            }
         } else if (o.fuse >= 0) {
-            s += "CACHE CHARGE " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, o.fuse)))) + " s";
+            parts.push_back("CACHE CHARGE " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, o.fuse)))) + " s");
         } else {
-            s += "BLOW THE WEAPONS CACHE";
+            parts.push_back("BLOW THE WEAPONS CACHE");
         }
+    }
+    std::vector<std::string> intel;
+    if (!intelSections.empty()) {
+        const int left = static_cast<int>(intelSections.size());
+        std::string grab = "GRAB THE INTEL";
+        if (stages.size() > 1) {
+            std::sort(intelSections.begin(), intelSections.end());
+            intelSections.erase(std::unique(intelSections.begin(), intelSections.end()), intelSections.end());
+            grab += intelSections.size() > 1 ? " IN SECTIONS " : " IN SECTION ";
+            for (size_t i = 0; i < intelSections.size(); ++i) {
+                grab += (i ? ", " : "") + std::to_string(intelSections[i]);
+            }
+        }
+        if (left > 1) {
+            grab += " (" + std::to_string(left) + " LEFT)";
+        }
+        intel.push_back(grab);
+    }
+    if (carried > 0) {
+        intel.push_back(carried > 1 ? std::to_string(carried) + " INTEL TAKEN, EXTRACT WITH THEM" : "INTEL TAKEN, EXTRACT WITH IT");
+    }
+    parts.insert(parts.begin(), intel.begin(), intel.end());
+    std::string s;
+    for (const std::string& p : parts) {
+        s += s.empty() ? "   |   OPTIONAL: " : ", ";
+        s += p;
     }
     return s;
 }

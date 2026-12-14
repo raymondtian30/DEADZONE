@@ -35,7 +35,7 @@ Every open pull request carries status labels:
 |---|---|---|
 | `in progress` | Being worked on, not finished | people / agents |
 | `waiting on review` | Finished, eligible for automatic merge | people / agents |
-| `ready to merge` | Optional legacy label, no effect on merging | people / agents |
+| `ready to merge` | Required CI finished successfully on the latest PR commit and the PR is eligible to merge | Auto-merge only |
 | `merge before` | Another PR builds on this one: merge this first (named in a comment) | people / agents |
 | `merge after` | Builds on another PR: merge that one first (named in a comment) | people / agents; cleared by the workflow once the PR is based on `main` |
 | `waiting on tests` | CI is running on the latest commit | the Auto-merge workflow (added on push, removed when CI finishes) |
@@ -45,9 +45,11 @@ The Auto-merge workflow merges open, non-draft PRs from this repository targetin
 on the current head. No approval or `ready to merge` label is needed. Use a draft or `in progress` to pause merging.
 Forks require manual handling. A stacked PR becomes eligible when its base changes to `main`.
 
-If the tested base is stale, the bot dispatches CI on `main` and each job merges the exact PR head into its checkout.
-The bot checks the result for that pair of commits before merging. CI completion triggers processing, with a scheduled sweep every 30 minutes and
-manual runs available under Actions > Auto-merge. A new README version still triggers a release after merging.
+CI completion and 30-minute scheduled sweeps process eligible PRs oldest first. The bot
+rechecks the head, target, holds and mergeability immediately before each merge.
+Moving main alone does not invalidate passing PR CI. After a batch, the bot
+dispatches one CI run on main. Integration failures get a shared ci-failure
+issue that closes on recovery. Releases still happen at merge time.
 
 ## CI failure issues
 
@@ -69,3 +71,37 @@ if it still points at the merged commit. It closes any still-open issues in this
 repository that GitHub lists as resolved by the PR (use `Fixes #123`), plus the
 PR's own automated CI failure report. A mention like `Related to #123` leaves
 the issue open for further work.
+
+The `pr open` label stays on an open issue while any open PR links it for
+closure or has a line starting with `Issue #123` or `Addresses #123`. These
+descriptive references set the label without closing a partially resolved issue.
+
+## Merge conflicts
+
+The conflict tracker runs after Auto-merge processes PR updates, on pushes to
+main, on PR closure and at minutes 7 and 37 each hour. It compares the PR head
+to its actual target using Git's merge-tree command. It maintains one
+`merge conflict` issue per affected PR, lists the files and closes the report
+when the PR closes or GitHub confirms it can merge. Unknown results are retried
+and otherwise left alone. Keep notes in comments because the body is generated.
+
+### README conflicts
+
+Once a PR passes CI, Auto-merge can resolve a text conflict confined to the
+root README.md. It keeps clean edits from both sides, takes the PR text where
+edits overlap and keeps the higher numeric version. The bot merges main into
+the PR branch with a normal fast-forward push, then checks the exact new head
+before merging the PR. It uses the original PR CI result and tests the combined
+changes in the batch integration run. If interrupted it must reproduce the
+resolution tree before reusing that result.
+
+### Lines both sides added
+
+Sibling PRs often add code at the same place (new tests before the same `TEST`,
+a new declaration after the same line). Once each merges, the next conflicts,
+over and over. When every conflicting hunk in a text file is lines that main and
+the PR both added, with nothing changed or removed there, Auto-merge keeps both
+(main's first), resolves README.md as above, and pushes that merge to the PR
+branch. Combined code is new code, so the bot dispatches CI on that head
+(`Merge check <sha>`) and merges only after that run passes. Any other conflict
+(a line both sides changed, a deleted or binary file) still needs a person.
