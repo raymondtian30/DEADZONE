@@ -63,6 +63,7 @@ layout(location = 6) in vec4 aBone;
 layout(location = 7) in vec4 aWeight;
 uniform mat4 uVP;
 uniform mat4 uSunVP;
+uniform vec3 uSunDir;
 uniform int uSkin;
 uniform mat4 uActor;
 uniform mat4 uBones[15];
@@ -94,7 +95,10 @@ void main() {
         vMatRaw = vMatRaw % 64;
     }
     vGlow = aGlow;
-    vSun = uSunVP * vec4(vPos + vNrm * 2.0, 1.0);
+    // Normal offset scaled by the surface's slope to the sun (#532): a surface the sun grazes needs the full push
+    // (about a shadow texel) against acne; one facing the sun needs little, and more lifts shadows off their casters.
+    float nl = clamp(dot(vNrm, normalize(uSunDir)), 0.0, 1.0);
+    vSun = uSunVP * vec4(vPos + vNrm * (0.4 + 2.0 * sqrt(1.0 - nl * nl)), 1.0);
     vModelUV = aModel.xy;
     vModelTex = aModel.z;
     gl_Position = uVP * vec4(vPos, 1.0);
@@ -294,7 +298,7 @@ void main() {
     // (Only the leaf cards' own program can discard: in the program everything else uses, a discard anywhere would
     // switch off the GPU's early depth test and hidden-surface removal for the whole map.) Further off the cut is
     // lower, so the leaves' mipmapped coverage does not thin the crown out.
-    if (leafCard && tex.a < mix(0.45, 0.18, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
+    if (leafCard && tex.a < mix(0.45, vMat == 20 ? 0.11 : 0.18, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
 #endif
     vec4 nt = scanned ? vec4(0.5, 0.5, 1.0, 0.3) : texture(uNrm, vec3(uv, float(vMat)));
     vec3 nm = nt.xyz * 2.0 - 1.0;
@@ -390,6 +394,18 @@ void main() {
     // Ambient occlusion: light reaches less into the corners where a wall meets the floor and the ceiling (strong
     // indoors, a softer dark line where an outside wall meets the ground).
     float ao = 1.0;
+    // Interpolate only visibility. Clamp the footprint to this storey before reading the stacked texture.
+    if ((ground || otherGround) && !leafCard) {
+        ivec2 szAO = textureSize(uZone, 0) / ivec2(1, 2);
+        vec2 gridAO = clamp((vPos.xy / uZoneSize) * vec2(szAO) - 0.5, vec2(0.0), vec2(szAO - 1));
+        ivec2 loAO = ivec2(floor(gridAO)), hiAO = min(loAO + 1, szAO - 1);
+        vec2 fAO = fract(gridAO);
+        int baseAO = otherFloor ? szAO.y : 0;
+        loAO.y += baseAO;
+        hiAO.y += baseAO;
+        ao = mix(mix(texelFetch(uZone, loAO, 0).a, texelFetch(uZone, ivec2(hiAO.x, loAO.y), 0).a, fAO.x),
+                     mix(texelFetch(uZone, ivec2(loAO.x, hiAO.y), 0).a, texelFetch(uZone, hiAO, 0).a, fAO.x), fAO.y);
+    }
     if (abs(N.z) < 0.3 && !leafCard) {
         float fz = mod(vPos.z + 682.0, 170.5);   // height above this storey's floor, on any floor drawn (below, above)
         ao = mix(0.5, 1.0, smoothstep(0.0, 26.0, fz));
@@ -414,7 +430,7 @@ void main() {
         vec3 d = vPos - uEye;
         float dist = length(d);
         vec3 dn = d / max(dist, 0.001);
-        float cone = smoothstep(0.90, 0.975, dot(dn, uFwd));
+        float cone = smoothstep(0.8776, 0.9872, dot(dn, uFwd));   // cos 0.5 .. cos 0.16: Game::flashlightConeCos (#530)
         float fall = pow(max(0.0, 1.0 - dist / 1200.0), 1.5);
         light += vec3(1.0, 0.97, 0.9) * uFlash * 1.5 * cone * fall * max(dot(Np, -dn), 0.25);
     }
