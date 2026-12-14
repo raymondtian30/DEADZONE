@@ -330,13 +330,6 @@ void Game::renderWorldPixels(int horizon) {
         if (!(nvgOn && profile_.nvg > 0) || nvgShader_) {
             return;
         }
-        // Night vision works on worldPx (0x00RRGGBB): hand it the GPU frame.
-        parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
-            for (int i = yBegin * WIDTH; i < yEnd * WIDTH; i++) {
-                const uint32_t c = worldRgba[static_cast<size_t>(i)];
-                worldPx[static_cast<size_t>(i)] = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
-            }
-        });
     } else {
         const Vec2 e = eye();
         classicEyeHeight_ = eyeFrac();
@@ -357,19 +350,22 @@ void Game::renderWorldPixels(int horizon) {
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
     // With night vision on, the image is amplified and re-tinted on the way.
-    const uint32_t* src = worldPx.data();
+    // The GPU already returned RGBA. Read it in place for software night vision
+    // instead of converting the entire frame into worldPx and reading it back.
+    const uint32_t* src = gpuWorldFrame ? worldRgba.data() : worldPx.data();
     uint32_t* dst = worldRgba.data();
     if (nvgOn && profile_.nvg > 0 && !nvgShader_) {   // (the lens shader's tube is far better: GameScene renderWorld)
         const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
         const int gain = static_cast<int>(nd.gain * nvgbat::flicker(nvgCharge, timeNow) * 256);
+        const int highWeight = gpuWorldFrame ? 29 : 77, lowWeight = gpuWorldFrame ? 77 : 29;
         const int tr = nd.tint.r, tg = nd.tint.g, tb = nd.tint.b;
         const uint32_t frame = static_cast<uint32_t>(timeNow * 30);
         parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
             for (int y = yBegin; y < yEnd; y++) {
                 for (int x = 0; x < WIDTH; x++) {
                     uint32_t c = src[y * WIDTH + x];
-                    int lum = (static_cast<int>((c >> 16) & 255) * 77 + static_cast<int>((c >> 8) & 255) * 150
-                               + static_cast<int>(c & 255) * 29) >> 8;
+                    int lum = (static_cast<int>((c >> 16) & 255) * highWeight + static_cast<int>((c >> 8) & 255) * 150
+                               + static_cast<int>(c & 255) * lowWeight) >> 8;
                     uint32_t h = (static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u)
                             ^ (frame * 83492791u);
                     int grain = static_cast<int>((h >> 13) & 31) - 15;
