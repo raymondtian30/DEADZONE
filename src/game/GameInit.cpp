@@ -24,6 +24,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    if (profile_.fromNewerBuild()) {
+        options.profileReadOnly = true;   // a newer build's profile: played from, never written over (#519)
+    }
     profile_.locks = options.locks;
     profile_.sanitizeKit(profile_.kit);   // nothing above the rank (a saved kit from before ranks is granted)
     profile_.sanitizeLooks();
@@ -139,6 +142,7 @@ void Game::resetRound() {
     recoilPitch = recoilYawV = climbed = climbedYaw = bloom = 0;   // a burst cut short by death owes nothing to the next round
     sinceShot = 1.0;
     scopeStep = 0;
+    lpvoStep = 2;
     stairRise = 0;
     stairTread = stairDip = 0;
     for (uint8_t& cell : paint) {
@@ -149,6 +153,7 @@ void Game::resetRound() {
     velX = velY = 0;
     player.health = 100;
     player.jumpH = player.jumpV = 0;
+    player.fallHurts = false;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
@@ -880,10 +885,34 @@ void Game::checkAmmo() {
     ammoCheckT = 0;
     // The report: a word for the magazine and for the spares (REALISTIC), exact counts (CLASSIC).
     const int ms = std::max(1, wdef().magSize);
-    const int ready = std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);   // spares with rounds in
-    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, ready));
+    const magwords::Feed feed = ammoFeed();
+    // Spares: magazines with rounds in, or a tube's or a cylinder's loose rounds.
+    const int spare = magwords::looseFed(feed)
+                              ? player.reserve[player.weapon]
+                              : std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);
+    shootMsg(magwords::report(settings_.classicHud(), ammoCheckRounds(), ms, spare, feed) + "  -  " + cfg::FIRE_MODE_NAMES[fm()]);
     hudMsgT = 2.2;
     ammoCheckSlot = player.weapon;
+}
+
+// What feeds the gun in hand: a pump gun's tube or a revolver's cylinder (loaded shell by shell), a belt-fed
+// gun's box, a fitted drum, or a magazine.
+magwords::Feed Game::ammoFeed() const {
+    const int w = player.slotWeapon[player.weapon];
+    const loadout::WeaponDef& wd = wdef();
+    if (loadout::traits(w).shellFed) {
+        return wd.style == loadout::GunStyle::Revolver ? magwords::Feed::Cylinder : magwords::Feed::Tube;
+    }
+    if (w == loadout::SNIPER) return magwords::Feed::Internal;
+    if (w == loadout::RPK) return magwords::Feed::Drum;
+    if (wd.style == loadout::GunStyle::Lmg) {
+        return magwords::Feed::Box;
+    }
+    const int mag = slotFit[player.weapon].id[attach::MAG];
+    if (mag == attach::DRUM_MAG && attach::fits(w, mag)) {
+        return magwords::Feed::Drum;
+    }
+    return magwords::Feed::Magazine;
 }
 
 namespace {
@@ -892,6 +921,10 @@ double ss(double a, double b, double x) {   // smoothstep
     return k * k * (3 - 2 * k);
 }
 } // namespace
+
+int Game::ammoCheckRounds() const {
+    return std::clamp(player.mag[player.weapon] - (roundChambered() ? 1 : 0), 0, wdef().magSize);
+}
 
 double Game::ammoCheckPull() const {
     if (ammoCheckT < 0) {
