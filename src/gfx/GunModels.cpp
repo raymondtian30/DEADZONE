@@ -753,6 +753,7 @@ struct CustomGun {
     attach::RailGeom rail{0, 0, 0, 0};      // the rules' rail on this model (attach::railHook), when hasRail
     double aimH = 5;           // sight line above the bore, cm
     double frontZ = 50;        // where the front sight's top is along the bore, cm (game axes)
+    double frontBackZ = 50;    // the back face of the front sight's top, cm (the tritium dot sits against it)
     double butt = -37, muzzle = 60, handZ = 30;   // cm, game axes
     double topH = 6.0;         // top of the receiver above the bore, cm: where optics sit
 };
@@ -987,6 +988,29 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
             sightY = top;
         }
     }
+    // The front post itself (#410): the points on the centre line, up at the sight line, in the front half of the gun
+    // (the body or the separate sights part). Its back face is where the tritium dot goes. With sight_y given the search
+    // above is skipped, and the post used to be taken 5% of the gun's length back from the muzzle, wherever that fell:
+    // the dot floated in front of the post (5 cm on the HK416).
+    double postBackRawZ = frontRawZ;
+    {
+        double z0 = 1e18, z1 = -1e18;
+        const double tol = 0.0015 * std::max(1.0, len / 0.8);   // (1.5 mm on a gun 80 cm long, in the file's units)
+        for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
+            for (const gltf::Tri& t : *part) {
+                for (const m3::V3& q : t.p) {
+                    if (q.z > zMax - 0.5 * len && std::fabs(q.x) < 0.006 * len && q.y >= sightY - tol) {
+                        z0 = std::min(z0, q.z);
+                        z1 = std::max(z1, q.z);
+                    }
+                }
+            }
+        }
+        if (z1 >= z0) {
+            frontRawZ = (z0 + z1) / 2;
+            postBackRawZ = z0;
+        }
+    }
     auto toGame = [&](m3::V3 q) { return m3::V3{-q.x * scale * kCm, (q.y - boreY) * scale * kCm, (q.z * scale + shiftZ) * kCm}; };
     static const RGBA kPartColor[kGunPartCount] = {RGBA(46, 47, 52), RGBA(70, 52, 40), RGBA(120, 122, 128), RGBA(90, 92, 98),
                                                    RGBA(70, 52, 40), RGBA(46, 47, 52), RGBA(30, 31, 36), RGBA(46, 47, 52)};
@@ -1010,6 +1034,7 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     cg->hasSights = !cg->sights.polys.empty();
     cg->aimH = (sightY - boreY) * scale;
     cg->frontZ = frontRawZ * scale + shiftZ;
+    cg->frontBackZ = postBackRawZ * scale + shiftZ;
     cg->butt = zMin * scale + shiftZ;
     cg->muzzle = zMax * scale + shiftZ;
     cg->handZ = over.count("hand_z") ? over["hand_z"] * scale + shiftZ : -3.0 + 0.53 * (cg->muzzle + 3.0);
@@ -1738,8 +1763,8 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         }
         if (opticId == attach::NONE && s.optic == 1) {
             // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
-            const double top = cg->aimH, fz = cg->frontZ;
-            b.box(-0.2, top - 0.55, fz - 0.9, 0.2, top - 0.05, fz - 0.5, RGBA(200, 255, 200));   // proud of the post's back
+            const double top = cg->aimH, back = cg->frontBackZ;
+            b.box(-0.2, top - 0.55, back - 0.4, 0.2, top - 0.05, back + 0.05, RGBA(200, 255, 200));   // proud of the post's back
             if (iron && (!cg->hasSights || p.aimed)) {
                 // The model has no rear sight of its own where its optic would go: a rear aperture on the rail, its
                 // hole on the aim line so the front post's tip shows in the middle of it.
