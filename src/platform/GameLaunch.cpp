@@ -145,6 +145,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             settingsShot = true;
         } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
             frameEnemy = true;
+        } else if (std::strcmp(argv[i], "--surrender") == 0) {
+            surrenderShot = true;
         } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
             fitSuppressor = true;
         } else if (std::strcmp(argv[i], "--kill") == 0) {
@@ -311,6 +313,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     if (nvgOnShot) game.toggleNvg();
     if (frameEnemy) {
         game.frameNearestEnemy();
+    }
+    if (surrenderShot) {
+        game.surrenderForShot();
     }
     if (stairsShot > 0) {
         game.standByStairs(stairsShot == 2);
