@@ -18502,6 +18502,19 @@ TEST(soft_floor_paint_is_the_translucent_kinds_and_has_no_per_cell_pattern) {
 }
 
 // ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)
+TEST(floor_contact_fades_away_from_a_wall_and_moves_with_it) {
+    GameTest t;
+    t.setMap({{640, 640, 24, 512}}, {}, ZoneType::Interior);
+    const auto g = t.syncFloorGridsInto();
+    const size_t i = 14 * g.zoneW + 10;
+    CHECK((g.zones.at(i) >> 24) < (g.zones.at(i + 2) >> 24));
+    CHECK((g.zones.at(i + 2) >> 24) == 255);
+    t.setMap({{960, 640, 24, 512}}, {}, ZoneType::Interior);
+    const auto moved = t.syncFloorGridsInto();
+    CHECK((moved.zones.at(i) >> 24) == 255);
+    CHECK((moved.zones.at(i + 5) >> 24) < 255);
+}
+
 TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
     GameTest t(0, 1);
     const GameTest::Grids g = t.syncFloorGridsInto();

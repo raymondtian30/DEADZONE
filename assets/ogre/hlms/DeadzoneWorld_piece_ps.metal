@@ -211,7 +211,7 @@
     @end
     float3 tint = float3(inPs.dzColour.xyz);
     @property( alpha_test_shadow_caster_only )
-        float coverage = mix(0.45, 0.18, smoothstep(250.0, 1400.0, length(inPs.pos)));
+        float coverage = mix(0.45, inPs.dzPositionDetile.w >= 0.0 ? 0.11 : 0.18, smoothstep(250.0, 1400.0, length(inPs.pos)));
         if (pixelData.diffuse.w < coverage) discard_fragment();
         if (dot(float3(pixelData.normal), -inPs.pos) < 0.0) pixelData.normal = -pixelData.normal;
         // Scanned cutouts keep their own colour. Generated cards use the legacy leaf tint.
@@ -317,6 +317,18 @@
     float3 dzZone = dzTexel(dzZones, dzCell).rgb;
     float dzAO = 1.0;
     @property( !alpha_test_shadow_caster_only )
+    // Interpolate only visibility. Clamp the footprint to this storey before reading the stacked texture.
+    if (dzN.z > 0.7 && (uint(inPs.dzMat) >> 7) == 1u) {
+        int2 szAO = dzSize;
+        float2 gridAO = clamp(dzUV * float2(szAO) - 0.5, float2(0.0), float2(szAO - 1));
+        int2 loAO = int2(floor(gridAO)), hiAO = min(loAO + 1, szAO - 1);
+        float2 fAO = fract(gridAO);
+        int baseAO = (uint(inPs.dzMat) & 64u) != 0u ? szAO.y : 0;
+        loAO.y += baseAO;
+        hiAO.y += baseAO;
+        dzAO = mix(mix(dzTexel(dzZones, loAO).a, dzTexel(dzZones, int2(hiAO.x, loAO.y)).a, fAO.x),
+                     mix(dzTexel(dzZones, int2(loAO.x, hiAO.y)).a, dzTexel(dzZones, hiAO).a, fAO.x), fAO.y);
+    }
     if (abs(dzN.z) < 0.3) {
         float z = fract((inPs.dzPositionDetile.z + 682.0) / 170.5) * 170.5;
         float corner = mix(0.5, 1.0, smoothstep(0.0, 26.0, z));
