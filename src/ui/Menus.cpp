@@ -656,6 +656,7 @@ constexpr double kSmithStageX = 316, kSmithStageW = 834;
 
 const char* const kRailNames[6] = {"TOP RAIL", "RIGHT RAIL", "LEFT RAIL", "UNDER RAIL", "MUZZLE", "MAGAZINE"};
 constexpr double kRailRowH = 26, kRailMenuW = 250;
+constexpr size_t kRailRows = static_cast<size_t>((HEIGHT - 60 - 10 - 30) / kRailRowH);
 // The handguard side each clickable rail is (the top rail carries the optic).
 constexpr int kSpotSide[6] = {-1, attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM, -1, -1};
 constexpr int kSpotCount = 6;
@@ -938,11 +939,11 @@ std::vector<int> MainMenu::smithMenuIds() const {
 }
 
 bool MainMenu::smithMenuEntry(size_t i, double& x, double& y) const {
-    if (railMenu_ < 0 || i >= railEntries(smithWeapon_, railMenu_, menuFit_).size()) {
+    if (railMenu_ < 0 || i < railFirst_ || i - railFirst_ >= kRailRows || i >= railEntries(smithWeapon_, railMenu_, menuFit_).size()) {
         return false;
     }
     x = railMenuX_ + kRailMenuW / 2;
-    y = railMenuY_ + 24 + static_cast<double>(i) * kRailRowH + kRailRowH / 2;
+    y = railMenuY_ + 24 + static_cast<double>(i - railFirst_) * kRailRowH + kRailRowH / 2;
     return true;
 }
 
@@ -1005,7 +1006,7 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
 
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverSmithWeapon_ = -1;
-    if (inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
+    if (railMenu_ < 0 && inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
         scrollGunList(2, testMouse_ ? 0.0 : -GetMouseWheelMove(), WEAPON_COUNT);
     }
     for (int i = 0; i < WEAPON_COUNT; i++) {
@@ -1063,8 +1064,15 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fitNow);
-        for (size_t i = 0; i < entries.size(); i++) {
-            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + i * kRailRowH, kRailMenuW, kRailRowH)) {
+        const size_t last = entries.size() - std::min(entries.size(), kRailRows);
+        railFirst_ = std::min(railFirst_, last);
+        if (last && !testMouse_) {
+            const float wheel = GetMouseWheelMove();
+            if (wheel < 0 && railFirst_ < last) ++railFirst_;
+            if (wheel > 0 && railFirst_ > 0) --railFirst_;
+        }
+        for (size_t i = railFirst_; i < std::min(entries.size(), railFirst_ + kRailRows); i++) {
+            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + (i - railFirst_) * kRailRowH, kRailMenuW, kRailRowH)) {
                 hoverRailEntry_ = static_cast<int>(i);
             }
         }
@@ -1137,7 +1145,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     if (lmbPressed() && hoverSpot_ >= 0) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-        const double rows = static_cast<double>(railEntries(smithWeapon_, hoverSpot_, fitNow).size());
+        railFirst_ = 0;
+        const double rows = std::min(kRailRows, railEntries(smithWeapon_, hoverSpot_, fitNow).size());
         railMenuY_ = std::max(60.0, std::min(spotY_[hoverSpot_] - 20, 790.0 - 30 - rows * kRailRowH));   // (on screen: 60..790)
         return MenuAction::None;
     }
@@ -1194,7 +1203,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             const int slot = dragSlot(dragMount_);
             railMenu_ = kPartMenu + slot;
             railMenuX_ = std::min(mx + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-            const double rows = static_cast<double>(railEntries(smithWeapon_, railMenu_, fitNow).size());
+            railFirst_ = 0;
+            const double rows = std::min(kRailRows, railEntries(smithWeapon_, railMenu_, fitNow).size());
             railMenuY_ = std::max(60.0, std::min(my - 20, 790.0 - 30 - rows * kRailRowH));
         }
         dragMount_ = 0;
@@ -1467,14 +1477,19 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
 
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
-        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + entries.size() * kRailRowH, 10, 245);
+        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + std::min(kRailRows, entries.size()) * kRailRowH, 10, 245);
         g.setFont(12, true);
         g.setColor(kGold);
         g.drawString(railMenu_ >= kPartMenu ? attach::def(fit[railMenu_ - kPartMenu]).name : kRailNames[railMenu_],
                      railMenuX_ + 12, railMenuY_ + 19);
-        for (size_t i = 0; i < entries.size(); i++) {
+        const size_t end = std::min(entries.size(), railFirst_ + kRailRows);
+        if (entries.size() > kRailRows) {
+            rightAligned(g, "SCROLL " + std::to_string(railFirst_ + 1) + "-" + std::to_string(end)
+                         + "/" + std::to_string(entries.size()), railMenuX_ + kRailMenuW - 10, railMenuY_ + 19);
+        }
+        for (size_t i = railFirst_; i < end; i++) {
             const RailEntry& e = entries[i];
-            const double y = railMenuY_ + 24 + i * kRailRowH;
+            const double y = railMenuY_ + 24 + (i - railFirst_) * kRailRowH;
             const bool hot = hoverRailEntry_ == static_cast<int>(i);
             if (hot) {
                 g.setColor(RGBA(255, 255, 255, 40));
@@ -1533,7 +1548,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         constexpr double kW = 210;
         const double h = 30 + 16.0 * std::max<size_t>(delta.size(), 1);
         const double px = railMenuX_ + kRailMenuW + 6 + kW <= WIDTH - 10 ? railMenuX_ + kRailMenuW + 6 : railMenuX_ - kW - 6;
-        const double py = std::max(60.0, std::min(railMenuY_ + 24 + hoverRailEntry_ * kRailRowH - 4, 790.0 - h));
+        const double py = std::max(60.0, std::min(railMenuY_ + 24 + (hoverRailEntry_ - static_cast<int>(railFirst_)) * kRailRowH - 4, 790.0 - h));
         panel(g, px, py, kW, h, 10, 245);
         g.setFont(11, true);
         g.setColor(kGold);
