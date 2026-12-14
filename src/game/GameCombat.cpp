@@ -578,16 +578,17 @@ void Game::strikeMelee() {
     bool hit = false;
     if (best != nullptr) {
         Enemy& e = *best;
-        // Any melee hit that lands kills outright.
-        damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
-        if (!e.dead) {
+        const double ex = e.x, ey = e.y;
+        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524.)
+        const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
+        if (!killed) {
             e.stun = std::max(e.stun, md.stun);
             e.burstLeft = 0;
         }
         hitMarkerT = 0.22;
-        hitMarkerKill = e.dead;
+        hitMarkerKill = killed;
         hitSound(false, hitMarkerKill);
-        createHitParticles(e.x, e.y);
+        createHitParticles(ex, ey);
         hit = true;
     }
     // Props in front break too (crates, boxes, coolers, drums...).
@@ -3392,10 +3393,10 @@ void Game::updateProjectiles(double dt) {
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
                     const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
                     createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
-                    damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
+                    const bool killed = damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
-                    hitMarkerKill = enemy.dead;
+                    hitMarkerKill = killed;   // (not enemy.dead: the reference is not read after the hit, #524)
                     hitSound(head, hitMarkerKill);
                     hit = true;
                     break;

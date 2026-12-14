@@ -15356,6 +15356,19 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     CHECK(!m3::lightsMatch(a, b));
 }
 
+// damageEnemy says whether the hit killed, so a caller never reads the enemy again after a kill (#524).
+TEST(damage_enemy_reports_the_kill_itself) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1300, 1000, 0, bal::Personality::Cautious);
+    CHECK(!t.damageNow(0, 1));
+    CHECK(!t.enemy(0).dead);
+    CHECK(t.damageNow(0, 1000));
+    CHECK(t.enemy(0).dead);
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
