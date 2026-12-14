@@ -31,6 +31,18 @@ TEST(key_hint_names_follow_the_bindings) {
     CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "K");
 }
 
+// Both front ends pick the music from the screen (#558).
+TEST(music_follows_the_screen) {
+    using platform::Screen;
+    CHECK(platform::musicModeFor(Screen::Menu, Screen::Menu) == music::MODE_MENU);
+    CHECK(platform::musicModeFor(Screen::Debrief, Screen::Menu) == music::MODE_MENU);
+    CHECK(platform::musicModeFor(Screen::Playing, Screen::Menu) == music::MODE_PLAY);
+    CHECK(platform::musicModeFor(Screen::Paused, Screen::Menu) == music::MODE_PAUSED);
+    CHECK(platform::musicModeFor(Screen::Inventory, Screen::Menu) == music::MODE_PAUSED);
+    CHECK(platform::musicModeFor(Screen::Settings, Screen::Paused) == music::MODE_PAUSED);
+    CHECK(platform::musicModeFor(Screen::Settings, Screen::Menu) == music::MODE_MENU);
+}
+
 TEST(losing_window_focus_pauses_only_during_play) {
     using platform::Screen;
     CHECK(platform::pausesForFocus(Screen::Playing, false, false));

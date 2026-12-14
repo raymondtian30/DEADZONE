@@ -44,6 +44,12 @@ void GameUi::draw(Canvas& canvas) {
 }
 
 bool GameUi::update(InputFrame frame, const WindowSize& size) {
+    const bool keepGoing = updateScreens(frame, size);
+    game_.applyMusic(musicModeFor(screen_, settingsFrom_));   // (captures run advanceCapture, not this: they stay silent)
+    return keepGoing;
+}
+
+bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     // Keep voices reaped and the synthesized rain rescheduled while the window is in the background.
     audio_.update();
     if (!frame.focused) {

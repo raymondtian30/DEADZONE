@@ -25,6 +25,7 @@ public:
     const settings::Settings& bindings() const { return game_.settings(); }
 
 private:
+    bool updateScreens(InputFrame frame, const WindowSize& size);
     int windowMode_ = settings::DISPLAY_WINDOWED;
     Audio& audio_;
     Game& game_;
