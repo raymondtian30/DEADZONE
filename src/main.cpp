@@ -30,6 +30,7 @@
 //   --blast                         a grenade fireball ahead (use --frames 20)
 //   --heli                          the reinforcement helicopter hovering near you, unloading (use --frames 60)
 //   --crouch                        crouched
+//   --flashlight                    a flashlight fitted to the primary and switched on (screenshots)
 //   --sprint                        the gun held in the sprint pose (screenshots)
 //   --air H                         held H (game units, 0.4 = a crate) off the ground every frame, as if mid-jump (screenshots)
 //   --pitch RADIANS                 look up (+) or down (-)
@@ -453,6 +454,7 @@ int main(int argc, char** argv) {
             if (screen != screenBefore) {
                 screenFadeSince = menuTime;
             }
+            game.flushProfile();   // a menu's changes are written once, at the end of the frame's input (#515)
             if (!scripted && screen != Screen::Playing) {
                 // Menu sounds: a purchase, a new tab, or a click on a button, tab or card (#115).
                 if (game.profile().money < moneyBefore) {
@@ -463,15 +465,7 @@ int main(int argc, char** argv) {
                     game.uiSound(Game::UiSound::Click);
                 }
             }
-            {
-                // Music (#174): the menu theme on the start menu and the debrief, the mission score in play (held down
-                // under the pause menu, the backpack and settings opened from pause). Screenshot runs stay silent.
-                const bool overMission = screen == Screen::Paused || screen == Screen::Inventory
-                        || (screen == Screen::Settings && settingsFrom == Screen::Paused);
-                game.applyMusic(scripted ? music::MODE_SILENT
-                                : screen == Screen::Playing ? music::MODE_PLAY
-                                : overMission ? music::MODE_PAUSED : music::MODE_MENU);
-            }
+            game.applyMusic(scripted ? music::MODE_SILENT : platform::musicModeFor(screen, settingsFrom));   // captures stay silent
             audio.update();
 
             BeginDrawing();
