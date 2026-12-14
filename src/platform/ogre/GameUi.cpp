@@ -104,7 +104,19 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             }
             handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
                              frame.released[settings::ACT_FIRE]);
-            game_.addMouseLook(frame.lookX, frame.lookY);
+            {
+                // Third person: the orbit binding (or aim with empty hands) drags the camera round, as in the legacy
+                // loop, instead of turning the player (#557).
+                const auto& keys = game_.settings().keys;
+                const bool orbit = game_.orbitAllowed()
+                    && (frame.down.count(keys[settings::ACT_ORBIT]) > 0
+                        || (game_.unarmed() && frame.down.count(keys[settings::ACT_AIM]) > 0));
+                if (orbit) {
+                    game_.addOrbit(frame.lookX, frame.lookY);
+                } else {
+                    game_.addMouseLook(frame.lookX, frame.lookY);
+                }
+            }
             game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
                 game_.saveProfile();

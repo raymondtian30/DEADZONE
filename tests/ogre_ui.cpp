@@ -1,12 +1,16 @@
 // Headless lifetime checks for the Metal GameUi: profile saving on teardown and focus loss (P17a, P17b).
 #include "platform/ogre/GameUi.h"
 #include "TestRunner.h"
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 
 struct GameTest {
     static bool cooking(const Game& g) { return g.gDown; }
     static bool forward(const Game& g) { return g.input.forward; }
+    static void thirdPerson(Game& g) { g.thirdPerson = true; }
+    static double orbitYaw(const Game& g) { return g.orbitYaw; }
+    static double yaw(const Game& g) { return g.player.angle; }
 };
 
 namespace {
@@ -133,6 +137,28 @@ TEST(the_metal_ui_requests_menu_and_mission_music) {
     CHECK(bui.update(bag, kSize));
     CHECK(!bui.playing());
     CHECK(bagAudio.musicTarget(music::EXPLORE) == paused);
+}
+
+// Third person: holding the orbit binding swings the camera, not the player (#557); without it the look turns him.
+TEST(orbit_input_moves_the_third_person_camera_not_the_player) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    GameTest::thirdPerson(game);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    frame.lookX = 100;
+    frame.down.insert(game.settings().keys[settings::ACT_ORBIT]);
+    const double yaw0 = GameTest::yaw(game);
+    CHECK(ui.update(frame, kSize));
+    CHECK(std::fabs(GameTest::yaw(game) - yaw0) < 1e-9);
+    CHECK(GameTest::orbitYaw(game) != 0);
+    platform::InputFrame look = frame;
+    look.down.clear();
+    CHECK(ui.update(look, kSize));
+    CHECK(GameTest::yaw(game) != yaw0);
 }
 
 int main(int argc, char** argv) {
