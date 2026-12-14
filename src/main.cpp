@@ -288,7 +288,7 @@ int main(int argc, char** argv) {
                         platform::menuSelectionChanged(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview,
                                                        pendingLoad);
                     } else if (a == MenuAction::ProfileChanged) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                     } else if (a == MenuAction::Play) {
                         game.setDifficulty(mainMenu.difficultyLevel());
                         if (platform::menuPlay(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview, pendingLoad)) {
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
                         game.advance(dt);
                     }
                     if (!scripted && game.debriefReady()) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         debriefMenu.open(false, game.canRetryCheckpoint());
                         enterMenu(Screen::Debrief);
                     }
@@ -364,15 +364,15 @@ int main(int argc, char** argv) {
                 case Screen::Debrief: {
                     const MenuAction a = scripted ? MenuAction::None : debriefMenu.update(dt);
                     if (a == MenuAction::MainMenu) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
                     } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
-                        game.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+                        game.requestProfileSave();   // (the K.I.A. payout taken back: the mission goes on)
                         enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         const int n = MapGenerator::kLayoutCount;
                         if (a == MenuAction::Restart) {
                             game.restartMap();   // RETRY: the same map again (#76)
@@ -400,7 +400,7 @@ int main(int argc, char** argv) {
                     if (a == MenuAction::Resume) {
                         enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NewMap) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         if (a == MenuAction::Restart) {
                             game.restartMap();
                         } else {
@@ -414,7 +414,7 @@ int main(int argc, char** argv) {
                         settingsFrom = Screen::Paused;
                         enterMenu(Screen::Settings);
                     } else if (a == MenuAction::MainMenu) {
-                        game.saveProfile();
+                        game.requestProfileSave();
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
@@ -452,6 +452,7 @@ int main(int argc, char** argv) {
             if (screen != screenBefore) {
                 screenFadeSince = menuTime;
             }
+            game.flushProfile();   // a menu's changes are written once, at the end of the frame's input (#515)
             if (!scripted && screen != Screen::Playing) {
                 // Menu sounds: a purchase, a new tab, or a click on a button, tab or card (#115).
                 if (game.profile().money < moneyBefore) {
@@ -462,15 +463,7 @@ int main(int argc, char** argv) {
                     game.uiSound(Game::UiSound::Click);
                 }
             }
-            {
-                // Music (#174): the menu theme on the start menu and the debrief, the mission score in play (held down
-                // under the pause menu, the backpack and settings opened from pause). Screenshot runs stay silent.
-                const bool overMission = screen == Screen::Paused || screen == Screen::Inventory
-                        || (screen == Screen::Settings && settingsFrom == Screen::Paused);
-                game.applyMusic(scripted ? music::MODE_SILENT
-                                : screen == Screen::Playing ? music::MODE_PLAY
-                                : overMission ? music::MODE_PAUSED : music::MODE_MENU);
-            }
+            game.applyMusic(scripted ? music::MODE_SILENT : platform::musicModeFor(screen, settingsFrom));   // captures stay silent
             audio.update();
 
             BeginDrawing();

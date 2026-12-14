@@ -61,5 +61,8 @@ def build():
     for sd in (1, -1):
         body.add(ridges(-240, -150, -56, 10, sd * W, 6, side=sd, along="z"), "polymer")
 
-    a.align = {"bore_y": 0, "rail_top": (RAIL_Z + 7.0) / 1000.0, "sight_y": 0.085, "hand_z": 0.08}
+    # rail_z0 / rail_z1 / rail_side: the side rails above, so lasers and lights clamp on them (without these the game
+    # placed them on a conventional handguard, out in front of this short bullpup).
+    a.align = {"bore_y": 0, "rail_top": (RAIL_Z + 7.0) / 1000.0, "sight_y": 0.085, "hand_z": 0.08,
+               "rail_z0": 110 / 1000.0, "rail_z1": (NOSE - 6) / 1000.0, "rail_side": (W + 6.0) / 1000.0}
     return a

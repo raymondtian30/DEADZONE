@@ -140,4 +140,7 @@ void render(const Model& m, const Xform& model, const Camera& cam, const Light& 
 
 V3 project(V3 viewPoint, const Camera& cam, bool* visible = nullptr);
 
+// Two lights that shade alike to within a fraction of one 8-bit colour step (#545).
+bool lightsMatch(const Light& a, const Light& b);
+
 } // namespace m3
