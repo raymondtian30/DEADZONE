@@ -173,7 +173,9 @@ bool Profile::load(const std::string& path) {
     bool oldUtilSeen = false;
     bool ranked = false;   // written since ranks exist ("progression 1")
     bool hinted = false;   // written since first-run tips exist ("hints_seen", #94)
-    bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
+    bool oldSupp[loadout::WEAPON_COUNT] = {};
+    bool oldFlashlight[loadout::WEAPON_COUNT] = {};   // the flashlight read from the laser slot (moved to LIGHT, #528)
+    bool lightMount[loadout::WEAPON_COUNT] = {};      // a mount_<gun>_4 or _5 line: the light's own place   // "supp_<gun> 1" from a profile written before the can was a part
     bestSeconds.clear();
     mapRecords.clear();
     fileVersion = 0;
@@ -297,6 +299,7 @@ bool Profile::load(const std::string& path) {
                     }
                 }
                 attach::Fit& f = fit[w];
+                if (k == 4 || k == 5) lightMount[w] = true;
                 if (k == 6) {
                     f.magnifierSlide = v;
                 } else if (k == 2 || k == 5) {
@@ -327,10 +330,23 @@ bool Profile::load(const std::string& path) {
                 const int id = static_cast<int>(std::max(0LL, std::min<long long>(value, attach::COUNT - 1)));
                 if (id == attach::FLASHLIGHT && s == attach::LASER) {
                     fit[w][attach::LIGHT] = id;   // older profiles kept the flashlight in the laser slot
+                    fit[w][attach::LASER] = attach::NONE;
+                    oldFlashlight[w] = true;
                 } else {
                     fit[w][s] = id;
                 }
             }
+        }
+    }
+    // A flashlight moved out of the laser slot takes the place it had there with it (those files have no light
+    // mount lines), and the laser slot goes back to its default place.
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        if (oldFlashlight[w] && !lightMount[w]) {
+            attach::Fit& f = fit[w];
+            f.lightSlide = f.laserSlide;
+            f.lightSide = f.laserSide;
+            f.laserSlide = attach::Fit{}.laserSlide;
+            f.laserSide = attach::Fit{}.laserSide;
         }
     }
     // The old suppressor switches, applied after the whole file is read (att_owned may come after them).
