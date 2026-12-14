@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/WaitRing.h"
 #include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
@@ -13,6 +14,7 @@
 #include <iterator>
 #include <regex>
 #include <algorithm>
+#include "gfx/ClassicAtmosphere.h"
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -4228,8 +4230,30 @@ TEST(soldiers_walk_up_a_hill_and_stand_on_it) {
     });
     const Enemy& up = t.enemy(0);
     CHECK_MSG(std::hypot(up.x - top.x, up.y - top.y) < 60, "stopped at %.0f,%.0f", up.x, up.y);
-    CHECK(std::fabs(t.standZ(up) - 0.6) < 1e-4);   // on the top ring
+    // On the top of the mound the hill is drawn as (#32): the terraces are blurred, so the summit is a little under
+    // the top ring's 0.6 step, but well up the hill, and he stands exactly on the drawn surface.
+    const double z = t.standZ(up);
+    CHECK_MSG(z > 0.4 && z < 0.6, "stands at %.3f", z);
+    CHECK(std::fabs(z - t.hillSurfaceAt(up.x, up.y)) < 1e-12);
     (void)e;
+}
+
+TEST(a_soldier_on_a_hill_stands_on_the_smooth_mound_that_is_drawn) {
+    // #32: the drawn hill is one smooth mound over its foot ring (hillField), not ten 0.06 terraces. Standing height
+    // follows it: nothing at the foot, rising steadily to the summit, under the top ring there, and within a step
+    // or two of the ring underfoot everywhere.
+    GameTest t;
+    addHill(t, 1000, 1000, 800);
+    CHECK(t.hillSurfaceAt(900, 1400) == 0.0);    // off the hill
+    CHECK(t.hillSurfaceAt(1002, 1400) < 0.02);   // just inside the foot
+    double prev = -1;
+    for (int x = 1010; x <= 1400; x += 10) {
+        const double z = t.hillSurfaceAt(x, 1400);
+        CHECK_MSG(z >= prev - 1e-9, "dips at x %d: %.4f after %.4f", x, z, prev);
+        CHECK_MSG(std::fabs(z - t.slopeHeightAt(x, 1400)) < 0.15, "x %d: mound %.3f, ring %.3f", x, z, t.slopeHeightAt(x, 1400));
+        prev = z;
+    }
+    CHECK_MSG(prev > 0.4 && prev < 0.6, "summit at %.3f", prev);
 }
 
 TEST(sprinting_up_a_small_hill_at_a_low_frame_rate_does_not_stall) {
@@ -4258,7 +4282,9 @@ TEST(a_round_from_a_hilltop_comes_down_to_the_chest_at_any_speed) {
         t.fireAt(0, 2600, 1400, 0.0);
         CHECK(t.enemyBullets().size() == 1);
         Bullet b = t.enemyBullets()[0];
-        CHECK(std::fabs(b.height01 - 0.98) < 1e-6);   // from his gun, up on the hill
+        const double ground = t.standZ(t.enemy(0));   // the mound's top under him (#32), a little under 0.6
+        CHECK(ground > 0.4);
+        CHECK(std::fabs(b.height01 - (ground + 0.38)) < 1e-6);   // from his gun, up on the hill
         const double secs = (2600 - b.x) / b.speed;
         CHECK_MSG(std::fabs(b.height01 + b.vVel * secs - 0.38) < 0.02, "type %d arrives at %.2f", sniper, b.height01 + b.vVel * secs);
     }
@@ -5736,6 +5762,96 @@ TEST(a_deployed_gun_uses_its_attachments) {
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
 }
 
+// Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
+// farthest piece lies from the biggest one's box. A part placed where the gun is not floats in the air (#239: the
+// M249's stock ridges behind its butt, a P90 laser out in front of its muzzle).
+static double farthestLoosePiece(const m3::Model& model, int* polysOut = nullptr) {
+    struct Box { double x0, y0, z0, x1, y1, z1; };
+    std::vector<Box> b;
+    for (const m3::Poly3& q : model.polys) {
+        if (q.layer != 0) continue;
+        Box x{1e9, 1e9, 1e9, -1e9, -1e9, -1e9};
+        for (int i = 0; i < q.n; i++) {
+            x.x0 = std::min(x.x0, q.p[i].x); x.y0 = std::min(x.y0, q.p[i].y); x.z0 = std::min(x.z0, q.p[i].z);
+            x.x1 = std::max(x.x1, q.p[i].x); x.y1 = std::max(x.y1, q.p[i].y); x.z1 = std::max(x.z1, q.p[i].z);
+        }
+        b.push_back(x);
+    }
+    const int n = static_cast<int>(b.size());
+    std::vector<int> par(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) par[static_cast<size_t>(i)] = i;
+    auto root = [&](int a) { while (par[static_cast<size_t>(a)] != a) a = par[static_cast<size_t>(a)] = par[static_cast<size_t>(par[static_cast<size_t>(a)])]; return a; };
+    std::vector<int> order(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) order[static_cast<size_t>(i)] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int c) { return b[static_cast<size_t>(a)].x0 < b[static_cast<size_t>(c)].x0; });
+    const double near = 0.002;
+    for (int ii = 0; ii < n; ii++) {
+        const Box& A = b[static_cast<size_t>(order[static_cast<size_t>(ii)])];
+        for (int jj = ii + 1; jj < n && b[static_cast<size_t>(order[static_cast<size_t>(jj)])].x0 <= A.x1 + near; jj++) {
+            const Box& B = b[static_cast<size_t>(order[static_cast<size_t>(jj)])];
+            if (B.y0 <= A.y1 + near && A.y0 <= B.y1 + near && B.z0 <= A.z1 + near && A.z0 <= B.z1 + near) {
+                const int ra = root(order[static_cast<size_t>(ii)]), rb = root(order[static_cast<size_t>(jj)]);
+                if (ra != rb) par[static_cast<size_t>(ra)] = rb;
+            }
+        }
+    }
+    std::vector<int> count(static_cast<size_t>(n), 0);
+    std::vector<Box> box(static_cast<size_t>(n), Box{1e9, 1e9, 1e9, -1e9, -1e9, -1e9});
+    for (int i = 0; i < n; i++) {
+        const int r = root(i);
+        count[static_cast<size_t>(r)]++;
+        Box& x = box[static_cast<size_t>(r)];
+        const Box& y = b[static_cast<size_t>(i)];
+        x = {std::min(x.x0, y.x0), std::min(x.y0, y.y0), std::min(x.z0, y.z0), std::max(x.x1, y.x1), std::max(x.y1, y.y1), std::max(x.z1, y.z1)};
+    }
+    int main = 0;
+    for (int i = 0; i < n; i++) if (count[static_cast<size_t>(i)] > count[static_cast<size_t>(main)]) main = i;
+    const Box& M = box[static_cast<size_t>(main)];
+    double worst = 0;
+    for (int i = 0; i < n; i++) {
+        if (count[static_cast<size_t>(i)] == 0 || i == main) continue;
+        const Box& C = box[static_cast<size_t>(i)];
+        const double gx = std::max({0.0, M.x0 - C.x1, C.x0 - M.x1}), gy = std::max({0.0, M.y0 - C.y1, C.y0 - M.y1});
+        const double gz = std::max({0.0, M.z0 - C.z1, C.z0 - M.z1}), gap = std::sqrt(gx * gx + gy * gy + gz * gz);
+        if (gap > worst) {
+            worst = gap;
+            if (polysOut) *polysOut = count[static_cast<size_t>(i)];
+        }
+    }
+    return worst;
+}
+
+TEST(no_part_floats_off_any_gun_with_anything_the_gunsmith_can_fit) {
+    // Every gun bare, then with each attachment it can take, placed by the Gunsmith's own rules (on a rail kit or a
+    // mount where the gun needs one): no piece of the model more than 1 cm from the rest of it.
+    int built = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int a = 0; a < attach::COUNT; a++) {
+            gunmodel::Params p;
+            p.weapon = w;
+            if (a != attach::NONE) {
+                if (a == attach::RAIL_KIT || a == attach::OPTIC_MOUNT) continue;   // (fitted below, with what needs them)
+                const int slot = attach::def(a).slot;
+                if (attach::fits(w, attach::RAIL_KIT) && (slot == attach::LASER || slot == attach::LIGHT || slot == attach::GRIP)) {
+                    p.fit.id[attach::RAIL] = attach::RAIL_KIT;
+                }
+                if (attach::fits(w, attach::OPTIC_MOUNT) && (slot == attach::OPTIC || slot == attach::MAGNIFIER)) {
+                    p.fit.id[attach::MOUNT] = attach::OPTIC_MOUNT;
+                }
+                if (slot == attach::MAGNIFIER) p.fit.id[attach::OPTIC] = attach::RED_DOT;
+                p.fit.id[slot] = a;
+                if (!p.fit.canFit(w, a)) continue;
+                if ((slot == attach::LASER || slot == attach::LIGHT || slot == attach::GRIP) && !p.fit.placeAnywhere(w, slot)) continue;
+            }
+            const gunmodel::Result r = gunmodel::build(p);
+            int polys = 0;
+            const double gap = farthestLoosePiece(r.model, &polys);
+            CHECK_MSG(gap <= 0.01, "%s with attachment %d: a piece of %d polygons %.1f cm off the gun",
+                      loadout::def(w).name, a, polys, gap * 100);
+            built++;
+        }
+    }
+    CHECK(built > loadout::WEAPON_COUNT * 5);
 TEST(a_model_file_pistols_night_sight_dots_sit_on_its_own_sights) {
     // #410: a model-file pistol kept the built-in pistol's night-sight dots, at its sight positions, which missed the
     // model's own sights (Desert Eagle 2.5 mm, Five-seveN 7.5 mm, USP45 1 mm). Every handgun: each dot (the faces of
@@ -6049,6 +6165,70 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     t->run(6.0, {}, [&]() { low = std::min(low, t->player().health); t->player().health = std::max(t->player().health, 30.0); });
     CHECK_MSG(low < 100, "never hit (health %.0f)", low);
     CHECK(t->paneIsBroken(t->level(), key));   // his rounds came in through the glass
+}
+
+TEST(upstairs_a_round_from_the_street_stops_on_another_building_on_its_way) {
+    // #31: a round fired up at you from the street flies in your floor's frame, whose walls are only your building's.
+    // Another building down there (two storeys tall) between the shooter and you stops it, as it stops yours.
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    Stair up{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) {
+            up = s;
+        }
+    }
+    t->climb(up);
+    CHECK(t->levelKind() == 1);
+    const IRect f = t->footprint();
+    // A full-height outer wall of another building on the ground floor (brick, concrete or plaster), long and thin.
+    const auto& g = t->groundLevel();
+    int wall = -1;
+    for (size_t i = 0; i < g.walls.size() && wall < 0; i++) {
+        const IRect& r = g.walls[i];
+        const bool thin = r.width <= 24 || r.height <= 24, longish = std::max(r.width, r.height) >= 200;
+        const WallMat m = g.wallMat[i];
+        const bool building = m == WallMat::Brick || m == WallMat::Concrete || m == WallMat::Plaster;
+        if (building && g.wallHeight[i] > 0.99f && thin && longish
+            && !f.contains(r.x + r.width / 2, r.y + r.height / 2)) {
+            wall = static_cast<int>(i);
+        }
+    }
+    CHECK(wall >= 0);
+    if (wall < 0) {
+        return;
+    }
+    const IRect& r = g.walls[static_cast<size_t>(wall)];
+    const Vec2 mid{r.x + r.width / 2.0, r.y + r.height / 2.0};
+    const Vec2 you{t->player().x, t->player().y};
+    const double d = std::hypot(mid.x - you.x, mid.y - you.y);
+    // The shooter 150 units beyond that wall, firing level at you, halfway up the ground storey (your frame: -0.5),
+    // under any wall's top.
+    const Vec2 from{mid.x + (mid.x - you.x) / d * 150, mid.y + (mid.y - you.y) / d * 150};
+    Bullet b = Bullet::enemyShot(from.x, from.y, std::atan2(you.y - from.y, you.x - from.x));
+    b.damage = 30;
+    b.height01 = -0.5;
+    b.groundH = -1;
+    b.life = 5.0;
+    t->enemyBullets().clear();
+    t->impacts().clear();
+    t->enemyBullets().push_back(b);
+    const double hp = t->player().health;
+    bool atWall = false;
+    size_t seen = 0;
+    t->run(0.5, {}, [&]() {   // (impacts fade: look every frame)
+        for (const Impact& im : t->impacts()) {
+            seen++;
+            atWall = atWall || std::hypot(im.x - mid.x, im.y - mid.y) < std::max(r.width, r.height) / 2.0 + 40;
+        }
+    });
+    CHECK(t->enemyBullets().empty());
+    CHECK(t->player().health == hp);
+    CHECK_MSG(atWall, "no impact at the wall (%zu impacts seen)", seen);
 }
 
 TEST(a_soldier_at_an_upper_window_sees_you_in_the_street_and_shoots) {
@@ -6478,7 +6658,9 @@ TEST(building_uses_change_nothing_but_their_own_ground_floor) {
             for (size_t w = 0; w < b.walls.size(); w++) {
                 if (inside(b.walls[w]) && !(b.wallTint[w] & (kTintStep | kTintVoid))) {
                     CHECK_MSG((b.wallTint[w] & (kTintWindows | kTintLook)) == 0 || b.wallMat[w] == WallMat::Barrel
-                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster,
+                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster
+                                      || (b.wallMat[w] == WallMat::Desk && b.wallHeight[w] < 0.99f &&
+                                          b.wallTint[w] == kTintDeskPositive),
                               "layout %d seed %d: an inner wall at %d, %d has tint %d", layout, static_cast<int>(seed),
                               b.walls[w].x, b.walls[w].y, b.wallTint[w]);
                 }
@@ -6710,6 +6892,21 @@ TEST(you_can_jump_out_of_a_broken_upper_window_and_the_fall_hurts) {
     CHECK(t->level() == 0);
     CHECK((t->player().x - glass.x) * ux + (t->player().y - glass.y) * uy > 20);   // outside, under the window
     CHECK(t->player().health < hp && t->player().health > 0);
+}
+
+TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
+    GameTest t;
+    t.player().fallHurts = true;   // out of a window and still falling when RESTART is pressed
+    t.player().jumpH = 1.38;
+    t.game.restartMap();
+    CHECK(!t.player().fallHurts);
+    t.setMap({});
+    t.enemies().clear();
+    t.placePlayer(1000, 1800, 0);
+    t.run(0.3);
+    t.jumpKey();
+    t.run(1.0);
+    CHECK(t.player().health == 100);
 }
 
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
@@ -8386,6 +8583,8 @@ TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
     Rng r(3);
     const auto layout = MapGenerator::generate(r, 4);
     CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+    CHECK(operation.game.insertionObjective().find("3 SECTIONS") == 0);
+    CHECK(objective::sectionCount(1) == "1 SECTION" && objective::sectionCount(3) == "3 SECTIONS");   // #539
 }
 
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
@@ -8429,6 +8628,46 @@ TEST(objectives_are_placed_the_same_for_a_seed_and_reach_the_objective_line) {
     CHECK(a.objectiveLine().find("OPTIONAL") != std::string::npos);
     CHECK(objective::pick(5, 3) == objective::pick(5, 3));
     CHECK(objective::pick(5, 0).empty());
+}
+
+// Several intel jobs read as one entry naming their sections, and carried intel is counted apart (#555).
+TEST(the_objective_line_tells_intel_jobs_apart_by_section) {
+    std::unique_ptr<GameTest> t;
+    for (int seed = 1; seed < 80 && !t; ++seed) {
+        for (const int layout : {4, 7}) {
+            auto g = std::make_unique<GameTest>(layout, seed, false);
+            int intel = 0;
+            for (const Objective& o : g->objectivesList()) {
+                intel += !o.primary && o.kind == static_cast<int>(objective::Kind::Intel);
+            }
+            if (intel >= 2 && g->stageCount() > 1) {
+                t = std::move(g);
+                break;
+            }
+        }
+    }
+    CHECK(t != nullptr);
+    if (!t) return;
+    auto count = [](const std::string& s, const std::string& w) {
+        int n = 0;
+        for (size_t p = s.find(w); p != std::string::npos; p = s.find(w, p + 1)) ++n;
+        return n;
+    };
+    std::vector<size_t> intel;
+    for (size_t i = 0; i < t->objectivesList().size(); ++i) {
+        const Objective& o = t->objectivesList()[i];
+        if (!o.primary && o.kind == static_cast<int>(objective::Kind::Intel)) intel.push_back(i);
+    }
+    std::string line = t->objectiveLine();
+    CHECK_MSG(count(line, "GRAB THE INTEL") == 1 && line.find("SECTION") != std::string::npos, "\"%s\"", line.c_str());
+    CHECK_MSG(line.find("(" + std::to_string(intel.size()) + " LEFT)") != std::string::npos, "\"%s\"", line.c_str());
+    t->objectivesMut()[intel[0]].carried = true;
+    line = t->objectiveLine();
+    CHECK_MSG(count(line, "GRAB THE INTEL") == 1 && line.find("INTEL TAKEN, EXTRACT WITH IT") != std::string::npos, "\"%s\"", line.c_str());
+    for (size_t i : intel) t->objectivesMut()[i].carried = true;
+    line = t->objectiveLine();
+    CHECK_MSG(line.find("GRAB THE INTEL") == std::string::npos
+              && line.find(std::to_string(intel.size()) + " INTEL TAKEN, EXTRACT WITH THEM") != std::string::npos, "\"%s\"", line.c_str());
 }
 
 // ---- #70: a standard map is a one-section operation: clear it, then extract where you came in
@@ -10319,6 +10558,31 @@ TEST(mist_hides_you_only_when_it_is_out_and_only_on_lines_through_it) {
     CHECK(t.mistCover(1500, 1500, 2600, 1500) > 0.45);
 }
 
+TEST(classic_mist_and_lamp_dust_are_clipped_by_the_wall_depth) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.setEnv(env::NIGHT, env::CLEAR);
+    t.addMist(1200, 1000, 250);  // rim crosses the eye
+    for (int kind = 0; kind < 2; ++kind) {
+        if (kind) {
+            t.setMap({});
+            t.placePlayer(1000, 1000, 0);
+            t.setCeilingLamp(1150, 1000, 260);
+        }
+        const auto mesh = t.atmosphere();
+        std::vector<uint32_t> pixels(320 * 240);
+        std::vector<float> depth(pixels.size(), 1);
+        auto draw = [&]() {
+            classic::atmosphere(mesh, 1000, 1000, 90, 0, 200, 120, 320, 240, depth.data(), pixels.data());
+            return std::count_if(pixels.begin(), pixels.end(), [](uint32_t p) { return p != 0; });
+        };
+        CHECK(draw() == 0);
+        std::fill(depth.begin(), depth.end(), 1000);
+        CHECK(draw() > 0);
+    }
+}
+
 TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     w3d::MeshData d;
     d.veilDisc(100, 100, 5, 50, 12, 0xc0c0c0, 60);
@@ -10332,6 +10596,22 @@ TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     CHECK(t.veilVerts() == 0);
     t.setEnv(env::NIGHT, env::CLEAR);
     CHECK(t.veilVerts() >= 4 * 41);
+}
+
+TEST(rolling_grenade_light_tracks_the_visible_model) {
+    constexpr int size = 240;
+    for (int kind : {loadout::UTIL_FRAG, loadout::UTIL_FLASH, loadout::UTIL_DECOY}) {
+        for (int i = 0; i < 8; ++i) {
+            m3::V3 light;
+            m3::RasterOut out;
+            CHECK(gunmodel::rasterGrenade(kind, 120, 120, 50, i * 3.141592653589793 / 4, 1, size, size,
+                                          nullptr, out, &light));
+            const int x = static_cast<int>(light.x) - out.x0, y = static_cast<int>(light.y) - out.y0;
+            CHECK(x >= 0 && x < out.w && y >= 0 && y < out.h && (out.rgba[y * out.w + x] >> 24) != 0);
+            if (i == 2) CHECK(light.x < 120);
+            if (i == 6) CHECK(light.x > 120);
+        }
+    }
 }
 
 // #50: a grenade in the world is hidden where scenery is nearer and fades into the fog, like a soldier there.
@@ -10893,6 +11173,25 @@ TEST(cars_give_way_at_a_crossing_instead_of_driving_through_each_other) {
     CHECK(t.car(a).x > 2600 || t.car(b).y > 2000);   // and one of them got through
 }
 
+TEST(cars_waiting_on_each_other_in_a_ring_let_the_lowest_numbered_go) {
+    // #32: three cars round two crossings, each giving way to the next: car 2 waits for 0, 0 for 1, 1 for 2.
+    std::vector<int> wait{1, 2, 0, -1};
+    auto w = [&](size_t k) { return wait[k]; };
+    CHECK(waitring::firstInRing(0, wait.size(), w));     // the lowest in the ring goes
+    CHECK(!waitring::firstInRing(1, wait.size(), w));
+    CHECK(!waitring::firstInRing(2, wait.size(), w));
+    CHECK(!waitring::firstInRing(3, wait.size(), w));    // not waiting at all
+    // Two cars waiting on each other: the old rule, the one listed first goes.
+    wait = {1, 0};
+    CHECK(waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A chain that ends at a moving car is no ring: everyone keeps waiting for it.
+    wait = {1, 2, -1};
+    CHECK(!waitring::firstInRing(0, wait.size(), w) && !waitring::firstInRing(1, wait.size(), w));
+    // A car waiting on a ring it is not part of does not go: 3 waits for the ring 0-1-2.
+    wait = {1, 2, 0, 0};
+    CHECK(!waitring::firstInRing(3, wait.size(), w) && waitring::firstInRing(0, wait.size(), w));
+}
+
 TEST(a_fast_car_can_kill_a_soldier_and_nobody_is_paid) {
     GameTest t;
     t.setMap({});
@@ -11188,6 +11487,32 @@ TEST(holding_aim_while_sprinting_ends_the_sprint_and_releasing_it_resumes) {
     t.run(0.5, sprint);                     // aim released, Shift still held
     CHECK(t.player().sprinting);
     CHECK(t.moveSpeedNow() > walkSpeed);
+}
+
+TEST(desk_handles_and_scanned_placements_face_the_chair_on_all_four_sides) {
+    for (bool horizontal : {false, true}) {
+        GameTest t;
+        t.setMap({{1000, 1000, horizontal ? 130 : 60, horizontal ? 60 : 130}}, {}, ZoneType::Interior, {0.24f});
+        t.setWallMat(4, WallMat::Desk);
+        for (bool positive : {false, true}) {
+            t.setTint(4, positive ? kTintDeskPositive : 0);
+            t.placePlayer(3000, 3000, 0);
+            const auto mesh = t.wallMesh(4);
+            int handles = 0;
+            for (const auto& v : mesh.v) {
+                if (v.r != 0xc4 || v.g != 0xc6 || v.b != 0xca) continue;
+                CHECK(((horizontal ? v.y : v.x) > 1030) == positive);
+                ++handles;
+            }
+            CHECK(handles > 0);
+            t.placePlayer(980, 980, 0);
+            std::vector<w3d::ModelPlacement> models;
+            worldmodel::Recorder record(&models);
+            t.wallMesh(4);
+            CHECK(models.size() == 1);
+            if (!models.empty()) CHECK(models.front().turns == (horizontal ? (positive ? 2 : 0) : (positive ? 1 : 3)));
+        }
+    }
 }
 
 TEST(cardboard_and_desks_shrug_off_rounds) {
@@ -13735,21 +14060,34 @@ TEST(the_realistic_ammo_check_says_a_word_and_never_the_count_classic_says_the_n
     t.setClassicHud(false);
     t.game.checkAmmo();
     const std::string w = t.hudMsg();
-    CHECK(w == "ABOUT HALF  -  A FEW SPARES");
+    CHECK(w == "ABOUT HALF  -  A FEW SPARES  -  AUTO");
     CHECK(w.find_first_of("0123456789") == std::string::npos);
     InputState none;
     t.run(3.0, none);
     t.clearHudMsg();
     t.setClassicHud(true);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2) + "/" + std::to_string(cap) + "  SPARE MAGS 2");
+    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2 - 1) + "/" + std::to_string(cap) + "  SPARE MAGS 2  -  AUTO");
     // Empty magazines on the rig are not spares: eight held, no rounds in reserve.
     t.run(3.0, none);
-    t.setMag(cap, 8);
+    t.setMag(cap + 1, 8);
     t.setReserve(0);
     t.setClassicHud(false);
     t.game.checkAmmo();
-    CHECK(t.hudMsg() == "FULL  -  NO SPARES");
+    CHECK(t.hudMsg() == "FULL  -  NO SPARES  -  AUTO");
+}
+
+TEST(internal_magazine_check_excludes_the_chamber_and_preserves_loose_feed_reports) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout kit;
+    kit.primary = loadout::SNIPER;
+    t.applyKit(kit);
+    t.setMag(1, 0);
+    t.setClassicHud(true);
+    t.game.checkAmmo();
+    CHECK(t.hudMsg() == "INTERNAL MAG 0/" + std::to_string(t.wdef().magSize) + "  SPARE MAGS 0  -  SEMI");
+    CHECK(magwords::report(true, 5, 6, 24, magwords::Feed::Tube) == "TUBE 5/6  SPARE SHELLS 24");
 }
 
 TEST(the_checked_magazine_shows_brass_down_to_where_the_rounds_end) {
@@ -15059,6 +15397,27 @@ TEST(flashlight_and_laser_have_separate_switches) {
     CHECK(u.flashlightOn());                         // the laser key leaves the flashlight alone
     u.toggleFlash();
     CHECK(!u.flashlightOn());
+}
+
+// The held-gun cache keeps its pixels across frames whose light differs by float noise, not by a visible step (#545).
+TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
+    m3::Light a;
+    a.ambient = 0.4123456;
+    a.key[1] = 0.77;
+    m3::Light b = a;
+    b.ambient += 1e-7;
+    b.key[1] -= 3e-6;
+    b.dir.x += 1e-6;
+    CHECK(m3::lightsMatch(a, b));
+    b = a;
+    b.ambient += 0.01;
+    CHECK(!m3::lightsMatch(a, b));
+    b = a;
+    b.flash = 0.2;
+    CHECK(!m3::lightsMatch(a, b));
+    b = a;
+    b.ambCol[2] = 0.5;
+    CHECK(!m3::lightsMatch(a, b));
 }
 
 TEST(f_opens_a_door_when_aimed_at_one) {
@@ -16459,6 +16818,31 @@ TEST(mounts_save_and_load_on_whole_notches) {
     Profile r;
     CHECK(r.load(path));
     CHECK(r.fit[M4].opticSlide == 4 && r.fit[M4].gripSlide == -2 && r.fit[M4].laserSide == 1);
+    std::remove(path.c_str());
+}
+
+// An old profile with the flashlight in the laser slot: it moves to the light slot with its place on the rail, and
+// the laser slot is left empty at its default place (#528).
+TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
+    using namespace loadout;
+    const std::string path = "build/test_profile_oldlight.txt";
+    {
+        std::ofstream out(path);
+        out << "att_owned " << (uint64_t{1} << attach::FLASHLIGHT) << "\nfit_0_" << attach::LASER << " " << attach::FLASHLIGHT
+            << "\nmount_0_1 3\nmount_0_2 " << attach::SIDE_LEFT << "\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    CHECK(p.fit[M4][attach::LIGHT] == attach::FLASHLIGHT);
+    CHECK(p.fit[M4][attach::LASER] == attach::NONE);
+    attach::Fit want;
+    want[attach::LIGHT] = attach::FLASHLIGHT;
+    want.lightSlide = 3;
+    want.lightSide = attach::SIDE_LEFT;
+    want.clampMounts(M4);   // (onto the light's own stretch of this gun's rail)
+    CHECK_MSG(p.fit[M4].lightSlide == want.lightSlide && p.fit[M4].lightSide == want.lightSide, "%f %d", p.fit[M4].lightSlide, p.fit[M4].lightSide);
+    CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
+    CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
     std::remove(path.c_str());
 }
 
@@ -18236,6 +18620,19 @@ TEST(soft_floor_paint_is_the_translucent_kinds_and_has_no_per_cell_pattern) {
 }
 
 // ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)
+TEST(floor_contact_fades_away_from_a_wall_and_moves_with_it) {
+    GameTest t;
+    t.setMap({{640, 640, 24, 512}}, {}, ZoneType::Interior);
+    const auto g = t.syncFloorGridsInto();
+    const size_t i = 14 * g.zoneW + 10;
+    CHECK((g.zones.at(i) >> 24) < (g.zones.at(i + 2) >> 24));
+    CHECK((g.zones.at(i + 2) >> 24) == 255);
+    t.setMap({{960, 640, 24, 512}}, {}, ZoneType::Interior);
+    const auto moved = t.syncFloorGridsInto();
+    CHECK((moved.zones.at(i) >> 24) == 255);
+    CHECK((moved.zones.at(i + 5) >> 24) < 255);
+}
+
 TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
     GameTest t(0, 1);
     const GameTest::Grids g = t.syncFloorGridsInto();
@@ -18314,6 +18711,40 @@ TEST(the_tone_curve_rolls_off_highlights_instead_of_clipping) {
     CHECK(g.find("uniform float uExposure;") != std::string::npos);
     CHECK(g.find("vec3 toneMap(vec3 c)") != std::string::npos);
     CHECK(g.find("exp(-(c - TONE_KNEE) / w)") != std::string::npos);
+}
+
+// The profile carries its format version (#519): this build's files read back as current, a file from before the
+// version line still loads, and one from a newer build is played from but never written over.
+TEST(the_profile_records_its_version_and_a_newer_one_is_not_overwritten) {
+    const std::string path = "build/test_profile_version.txt";
+    Profile p;
+    p.money = 77;
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path) && q.fileVersion == Profile::kVersion && !q.fromNewerBuild() && q.money == 77);
+    {
+        std::ofstream out(path);
+        out << "money 55\n";
+    }
+    CHECK(q.load(path) && q.fileVersion == 0 && !q.fromNewerBuild() && q.money == 55);
+    {
+        std::ofstream out(path);
+        out << "profile_version " << (Profile::kVersion + 1) << "\nmoney 66\nsome_future_key 3\n";
+    }
+    CHECK(q.load(path) && q.fromNewerBuild() && q.money == 66);
+    {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.profilePath = path;
+        Audio audio;
+        Game game(audio, "assets", o);
+        CHECK(game.profile().money == 66);
+        game.profile().money = 1;
+        game.saveProfile();
+    }
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("some_future_key 3") != std::string::npos && text.find("money 66") != std::string::npos);
+    std::remove(path.c_str());
 }
 
 TEST(world_exposure_follows_the_time_of_day) {
@@ -18884,7 +19315,7 @@ TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
         const size_t staticTriangles = rest.idx.size() / 3;
         // Bake the placements back in: the same triangles, per material key, as the baked level.
         for (const w3d::ModelPlacement& p : models)
-            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly));
+            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly, p.turns));
         const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
         CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
         for (const auto& [key, c] : a.keys) {
@@ -21220,4 +21651,36 @@ TEST(low_steps_ease_the_eye_up_and_down_while_feet_snap_to_support) {
     CHECK(t.player().jumpH == 0 && t.eyeFrac() > base + 0.04);
     t.run(0.25);
     CHECK(std::fabs(t.eyeFrac() - base) < 0.002);
+}
+
+TEST(lpvo_zoom_resets_on_restart_and_floor_change) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->profile().attOwned |= uint64_t{1} << attach::LPVO;
+    t->profile().fit[loadout::M4] = attach::Fit{};
+    t->profile().fit[loadout::M4][attach::OPTIC] = attach::LPVO;
+    loadout::Loadout k;
+    t->applyKit(k);
+    t->setAds(1);
+    const double low = t->scopeMul();
+    CHECK(low > 1.5);
+    t->game.adjustScopeZoom(1);
+    t->game.adjustScopeZoom(1);
+    CHECK(std::fabs(t->scopeMul() - 1.0) < 1e-9);
+
+    t->game.restartMap();
+    t->setAds(1);
+    CHECK(std::fabs(t->scopeMul() - low) < 1e-9);
+
+    t->game.adjustScopeZoom(1);
+    t->game.adjustScopeZoom(1);
+    CHECK(std::fabs(t->scopeMul() - 1.0) < 1e-9);
+
+    CHECK(t->changeFloorByFirstFlight(false));
+    t->setAds(1);
+    CHECK(std::fabs(t->scopeMul() - low) < 1e-9);
 }
