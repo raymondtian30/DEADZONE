@@ -15354,6 +15354,8 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     b = a;
     b.ambCol[2] = 0.5;
     CHECK(!m3::lightsMatch(a, b));
+}
+
 // The infrared laser's beam and dot are drawn only through night vision; red and green always (#543).
 TEST(the_infrared_laser_beam_shows_only_through_night_vision) {
     GameTest t;
