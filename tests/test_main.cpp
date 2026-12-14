@@ -6843,6 +6843,8 @@ TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
     t.jumpKey();
     t.run(1.0);
     CHECK(t.player().health == 100);
+}
+
 TEST(a_restart_while_crouched_and_leaning_starts_standing_and_can_jump) {
     GameTest t;
     t.setMap({});
