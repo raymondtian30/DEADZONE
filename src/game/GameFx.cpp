@@ -965,9 +965,35 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
             break;
         }
         case WallMat::Lamp: {
+            const bool lit = envLook.lampsOn && !(wallLight[wallIdx] >= 0 && lights[wallLight[wallIdx]].broken);
+            if (wallTint[wallIdx] & 1) {
+                // A floodlight mast (#35), as the 3D renderer builds it: two square white lamp heads on a cross arm,
+                // a thicker braced steel mast and a concrete footing.
+                const double u = len > 0 ? rel / len : 0.5;
+                if (v01 < 0.12) {
+                    const bool head = (u > 0.04 && u < 0.44) || (u > 0.56 && u < 0.96);
+                    if (head && v01 > 0.02) {
+                        if (lit) {
+                            return 0x1000000 | (244 << 16) | (246 << 8) | 255;   // a hard white light
+                        }
+                        r = 216; g = 216; b = 206;
+                    } else {
+                        r = 52; g = 54; b = 58;   // the arm and the heads' housings
+                    }
+                } else if (v01 > 0.94) {
+                    r = 154; g = 150; b = 140;    // concrete footing
+                } else {
+                    r = 90; g = 92; b = 96;
+                    const double a = std::fmod(u + v01 * 6.0, 1.0), c = std::fmod(u - v01 * 6.0 + 6.0, 1.0);
+                    if (a < 0.1 || c < 0.1) {
+                        r = 64; g = 66; b = 70;   // cross bracing
+                    }
+                }
+                break;
+            }
             r = 70; g = 72; b = 78;
             if (v01 < 0.11) {
-                if (envLook.lampsOn && !(wallLight[wallIdx] >= 0 && lights[wallLight[wallIdx]].broken)) {
+                if (lit) {
                     return 0x1000000 | (255 << 16) | (226 << 8) | 150;   // glowing head
                 }
                 r = 214; g = 214; b = 204;
