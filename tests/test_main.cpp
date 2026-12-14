@@ -5762,6 +5762,77 @@ TEST(a_deployed_gun_uses_its_attachments) {
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
 }
 
+TEST(every_optic_stands_on_a_rail_of_the_gun) {
+    // #410: an optic was centred on a fixed spot along the bore, whatever the gun's top rail looked like: on the HK416
+    // and M110 a sight sat over the break between the receiver and handguard rails, 2.4 mm from both, and on the AUG
+    // the LPVO's rings stood out past its short rail, 15 mm over the barrel. Every gun with each optic it takes: the
+    // optic (any big piece of the model) is within 1 mm of the rest of the gun.
+    struct Box { double lo[3], hi[3]; };
+    auto gap = [](const Box& x, const Box& y) {
+        double g2 = 0;
+        for (int a = 0; a < 3; a++) {
+            const double g = std::max({0.0, y.lo[a] - x.hi[a], x.lo[a] - y.hi[a]});
+            g2 += g * g;
+        }
+        return std::sqrt(g2);
+    };
+    int built = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int a = 1; a < attach::COUNT; a++) {
+            if (attach::def(a).slot != attach::OPTIC || a == attach::IRON_SIGHTS) continue;
+            gunmodel::Params p;
+            p.weapon = w;
+            if (attach::fits(w, attach::OPTIC_MOUNT)) p.fit.id[attach::MOUNT] = attach::OPTIC_MOUNT;
+            p.fit.id[attach::OPTIC] = a;
+            if (!p.fit.canFit(w, a)) continue;
+            const gunmodel::Result r = gunmodel::build(p);
+            std::vector<Box> b;
+            for (const m3::Poly3& q : r.model.polys) {
+                if (q.layer != 0) continue;
+                Box x{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}};
+                for (int i = 0; i < q.n; i++) {
+                    const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                    for (int k = 0; k < 3; k++) { x.lo[k] = std::min(x.lo[k], v[k]); x.hi[k] = std::max(x.hi[k], v[k]); }
+                }
+                b.push_back(x);
+            }
+            // Pieces that touch (within 0.3 mm), by a sweep along x.
+            const size_t n = b.size();
+            std::vector<size_t> root(n), order(n);
+            for (size_t i = 0; i < n; i++) root[i] = order[i] = i;
+            std::function<size_t(size_t)> find = [&](size_t i) { return root[i] == i ? i : root[i] = find(root[i]); };
+            std::sort(order.begin(), order.end(), [&](size_t i, size_t j) { return b[i].lo[0] < b[j].lo[0]; });
+            for (size_t ii = 0; ii < n; ii++)
+                for (size_t jj = ii + 1; jj < n && b[order[jj]].lo[0] <= b[order[ii]].hi[0] + 0.0003; jj++)
+                    if (gap(b[order[ii]], b[order[jj]]) <= 0.0003) root[find(order[ii])] = find(order[jj]);
+            std::map<size_t, int> count;
+            for (size_t i = 0; i < n; i++) count[find(i)]++;
+            size_t mainRoot = 0;
+            int mainCount = -1;
+            for (const auto& [k, c] : count) if (c > mainCount) { mainCount = c; mainRoot = k; }
+            std::map<size_t, double> lowest;   // a piece's lowest point: an optic stands above the bore
+            for (size_t i = 0; i < n; i++) {
+                auto it = lowest.find(find(i));
+                if (it == lowest.end()) lowest[find(i)] = b[i].lo[1];
+                else it->second = std::min(it->second, b[i].lo[1]);
+            }
+            for (const auto& [k, c] : count) {
+                // (an optic is hundreds of polygons, above the bore; pins, dots and a folded bipod are not)
+                if (k == mainRoot || c < 500 || lowest[k] < 0) continue;
+                double nearest = 1e9;
+                for (size_t i = 0; i < n; i++) {
+                    if (find(i) != k) continue;
+                    for (size_t j = 0; j < n; j++) if (find(j) != k) nearest = std::min(nearest, gap(b[i], b[j]));
+                }
+                CHECK_MSG(nearest <= 0.001, "%s with optic %d: a piece of %d polygons %.1f mm from the gun",
+                          loadout::def(w).name, a, c, nearest * 1000);
+            }
+            built++;
+        }
+    }
+    CHECK(built > 50);
+}
+
 // Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
 // farthest piece lies from the biggest one's box. A part placed where the gun is not floats in the air (#239: the
 // M249's stock ridges behind its butt, a P90 laser out in front of its muzzle).
@@ -5852,75 +5923,6 @@ TEST(no_part_floats_off_any_gun_with_anything_the_gunsmith_can_fit) {
         }
     }
     CHECK(built > loadout::WEAPON_COUNT * 5);
-TEST(every_optic_stands_on_a_rail_of_the_gun) {
-    // #410: an optic was centred on a fixed spot along the bore, whatever the gun's top rail looked like: on the HK416
-    // and M110 a sight sat over the break between the receiver and handguard rails, 2.4 mm from both, and on the AUG
-    // the LPVO's rings stood out past its short rail, 15 mm over the barrel. Every gun with each optic it takes: the
-    // optic (any big piece of the model) is within 1 mm of the rest of the gun.
-    struct Box { double lo[3], hi[3]; };
-    auto gap = [](const Box& x, const Box& y) {
-        double g2 = 0;
-        for (int a = 0; a < 3; a++) {
-            const double g = std::max({0.0, y.lo[a] - x.hi[a], x.lo[a] - y.hi[a]});
-            g2 += g * g;
-        }
-        return std::sqrt(g2);
-    };
-    int built = 0;
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        for (int a = 1; a < attach::COUNT; a++) {
-            if (attach::def(a).slot != attach::OPTIC || a == attach::IRON_SIGHTS) continue;
-            gunmodel::Params p;
-            p.weapon = w;
-            if (attach::fits(w, attach::OPTIC_MOUNT)) p.fit.id[attach::MOUNT] = attach::OPTIC_MOUNT;
-            p.fit.id[attach::OPTIC] = a;
-            if (!p.fit.canFit(w, a)) continue;
-            const gunmodel::Result r = gunmodel::build(p);
-            std::vector<Box> b;
-            for (const m3::Poly3& q : r.model.polys) {
-                if (q.layer != 0) continue;
-                Box x{{1e9, 1e9, 1e9}, {-1e9, -1e9, -1e9}};
-                for (int i = 0; i < q.n; i++) {
-                    const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
-                    for (int k = 0; k < 3; k++) { x.lo[k] = std::min(x.lo[k], v[k]); x.hi[k] = std::max(x.hi[k], v[k]); }
-                }
-                b.push_back(x);
-            }
-            // Pieces that touch (within 0.3 mm), by a sweep along x.
-            const size_t n = b.size();
-            std::vector<size_t> root(n), order(n);
-            for (size_t i = 0; i < n; i++) root[i] = order[i] = i;
-            std::function<size_t(size_t)> find = [&](size_t i) { return root[i] == i ? i : root[i] = find(root[i]); };
-            std::sort(order.begin(), order.end(), [&](size_t i, size_t j) { return b[i].lo[0] < b[j].lo[0]; });
-            for (size_t ii = 0; ii < n; ii++)
-                for (size_t jj = ii + 1; jj < n && b[order[jj]].lo[0] <= b[order[ii]].hi[0] + 0.0003; jj++)
-                    if (gap(b[order[ii]], b[order[jj]]) <= 0.0003) root[find(order[ii])] = find(order[jj]);
-            std::map<size_t, int> count;
-            for (size_t i = 0; i < n; i++) count[find(i)]++;
-            size_t mainRoot = 0;
-            int mainCount = -1;
-            for (const auto& [k, c] : count) if (c > mainCount) { mainCount = c; mainRoot = k; }
-            std::map<size_t, double> lowest;   // a piece's lowest point: an optic stands above the bore
-            for (size_t i = 0; i < n; i++) {
-                auto it = lowest.find(find(i));
-                if (it == lowest.end()) lowest[find(i)] = b[i].lo[1];
-                else it->second = std::min(it->second, b[i].lo[1]);
-            }
-            for (const auto& [k, c] : count) {
-                // (an optic is hundreds of polygons, above the bore; pins, dots and a folded bipod are not)
-                if (k == mainRoot || c < 500 || lowest[k] < 0) continue;
-                double nearest = 1e9;
-                for (size_t i = 0; i < n; i++) {
-                    if (find(i) != k) continue;
-                    for (size_t j = 0; j < n; j++) if (find(j) != k) nearest = std::min(nearest, gap(b[i], b[j]));
-                }
-                CHECK_MSG(nearest <= 0.001, "%s with optic %d: a piece of %d polygons %.1f mm from the gun",
-                          loadout::def(w).name, a, c, nearest * 1000);
-            }
-            built++;
-        }
-    }
-    CHECK(built > 50);
 }
 
 TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line) {
