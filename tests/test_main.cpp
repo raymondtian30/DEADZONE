@@ -8604,6 +8604,8 @@ TEST(the_objective_line_tells_intel_jobs_apart_by_section) {
     line = t->objectiveLine();
     CHECK_MSG(line.find("GRAB THE INTEL") == std::string::npos
               && line.find(std::to_string(intel.size()) + " INTEL TAKEN, EXTRACT WITH THEM") != std::string::npos, "\"%s\"", line.c_str());
+}
+
 // A solid wall between you and the intel blocks the prompt and the pick-up; a nearer blocked one does not hide a
 // reachable one (#536).
 TEST(intel_cannot_be_taken_through_a_wall) {
