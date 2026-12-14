@@ -1731,8 +1731,8 @@ std::vector<std::string> MainMenu::briefingLines() const {
             const int base = Stage::baseGarrison(stage.garrisonArea(map.compound));
             estimate += int(std::lround(base * difficulty::scales(difficultySel_).garrison));
         }
-        lines.push_back("OPERATION  /  " + std::to_string(map.stages.size()) +
-                        " SECTIONS  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
+        lines.push_back("OPERATION  /  " + objective::sectionCount(map.stages.size()) +
+                        "  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
         const std::vector<objective::Goal> goals = objective::pickGoals(map.objectiveKey(), int(map.stages.size()));
         for (size_t i = 0; i < map.stages.size(); ++i)   // each section's title, or its goal there (#97)
             lines.push_back(std::to_string(i + 1) + ". " + objective::goalLine(goals[i], map.stages[i].title));
