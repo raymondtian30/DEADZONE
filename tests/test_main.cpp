@@ -5762,6 +5762,52 @@ TEST(a_deployed_gun_uses_its_attachments) {
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
 }
 
+TEST(the_tritium_dot_sits_on_the_front_post_of_every_long_gun) {
+    // #410: a model-file gun's tritium dot was put 5% of the gun's length back from the muzzle when its align file
+    // gives sight_y, wherever the front post really is: it floated in the air (5 cm ahead of the HK416's post).
+    // Every long gun on open sights: the dot (its own colour) touches some other part of the gun, within 0.5 mm.
+    const RGBA dot(200, 255, 200);
+    int checked = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        const loadout::GunStyle st = loadout::def(w).style;
+        if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
+            continue;   // (handguns: their own night-sight dots)
+        }
+        gunmodel::Params p;
+        p.weapon = w;
+        const gunmodel::Result r = gunmodel::build(p);
+        double d0[3] = {1e9, 1e9, 1e9}, d1[3] = {-1e9, -1e9, -1e9};
+        bool hasDot = false;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0 || !(q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
+            hasDot = true;
+            for (int i = 0; i < q.n; i++) {
+                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                for (int a = 0; a < 3; a++) { d0[a] = std::min(d0[a], v[a]); d1[a] = std::max(d1[a], v[a]); }
+            }
+        }
+        if (!hasDot) continue;
+        double nearest = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0 || (q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
+            double q0[3] = {1e9, 1e9, 1e9}, q1[3] = {-1e9, -1e9, -1e9};
+            for (int i = 0; i < q.n; i++) {
+                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                for (int a = 0; a < 3; a++) { q0[a] = std::min(q0[a], v[a]); q1[a] = std::max(q1[a], v[a]); }
+            }
+            double g2 = 0;
+            for (int a = 0; a < 3; a++) {
+                const double g = std::max({0.0, q0[a] - d1[a], d0[a] - q1[a]});
+                g2 += g * g;
+            }
+            nearest = std::min(nearest, std::sqrt(g2));
+        }
+        CHECK_MSG(nearest <= 0.0005, "%s: the tritium dot is %.1f mm from the gun", loadout::def(w).name, nearest * 1000);
+        checked++;
+    }
+    CHECK(checked >= 10);
+}
+
 // Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
 // farthest piece lies from the biggest one's box. A part placed where the gun is not floats in the air (#239: the
 // M249's stock ridges behind its butt, a P90 laser out in front of its muzzle).
@@ -5852,50 +5898,6 @@ TEST(no_part_floats_off_any_gun_with_anything_the_gunsmith_can_fit) {
         }
     }
     CHECK(built > loadout::WEAPON_COUNT * 5);
-TEST(the_tritium_dot_sits_on_the_front_post_of_every_long_gun) {
-    // #410: a model-file gun's tritium dot was put 5% of the gun's length back from the muzzle when its align file
-    // gives sight_y, wherever the front post really is: it floated in the air (5 cm ahead of the HK416's post).
-    // Every long gun on open sights: the dot (its own colour) touches some other part of the gun, within 0.5 mm.
-    const RGBA dot(200, 255, 200);
-    int checked = 0;
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        const loadout::GunStyle st = loadout::def(w).style;
-        if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
-            continue;   // (handguns: their own night-sight dots)
-        }
-        gunmodel::Params p;
-        p.weapon = w;
-        const gunmodel::Result r = gunmodel::build(p);
-        double d0[3] = {1e9, 1e9, 1e9}, d1[3] = {-1e9, -1e9, -1e9};
-        bool hasDot = false;
-        for (const m3::Poly3& q : r.model.polys) {
-            if (q.layer != 0 || !(q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
-            hasDot = true;
-            for (int i = 0; i < q.n; i++) {
-                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
-                for (int a = 0; a < 3; a++) { d0[a] = std::min(d0[a], v[a]); d1[a] = std::max(d1[a], v[a]); }
-            }
-        }
-        if (!hasDot) continue;
-        double nearest = 1e9;
-        for (const m3::Poly3& q : r.model.polys) {
-            if (q.layer != 0 || (q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
-            double q0[3] = {1e9, 1e9, 1e9}, q1[3] = {-1e9, -1e9, -1e9};
-            for (int i = 0; i < q.n; i++) {
-                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
-                for (int a = 0; a < 3; a++) { q0[a] = std::min(q0[a], v[a]); q1[a] = std::max(q1[a], v[a]); }
-            }
-            double g2 = 0;
-            for (int a = 0; a < 3; a++) {
-                const double g = std::max({0.0, q0[a] - d1[a], d0[a] - q1[a]});
-                g2 += g * g;
-            }
-            nearest = std::min(nearest, std::sqrt(g2));
-        }
-        CHECK_MSG(nearest <= 0.0005, "%s: the tritium dot is %.1f mm from the gun", loadout::def(w).name, nearest * 1000);
-        checked++;
-    }
-    CHECK(checked >= 10);
 }
 
 TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line) {
