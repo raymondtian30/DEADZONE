@@ -10,6 +10,15 @@
 #include "world/Materials.h"
 
 namespace {
+// Cancel opposing keys before rotating the input. Normalizing a tiny trigonometric
+// residual would otherwise turn it into a full-speed step.
+Vec2 movementDirection(const InputState& input, double yaw) {
+    const int forward = input.forward - input.back;
+    const int right = input.right - input.left;
+    const double c = std::cos(yaw), s = std::sin(yaw);
+    return {forward * c - right * s, forward * s + right * c};
+}
+
 // The round as if it flew only one leg of its path this frame (a ricochet makes more than one).
 Bullet alongLeg(const Bullet& bullet, const BulletLeg& leg) {
     Bullet probe = bullet;
@@ -674,9 +683,11 @@ void Game::updateHeal(double dt) {
     }
     player.healT = std::max(0.0, player.healT - dt);
     if (player.healT <= 0) {
-        player.health = std::min(100.0, player.health + bal::MEDKIT_HEAL);
+        const double before = player.health;
+        player.health = std::min(100.0, before + bal::MEDKIT_HEAL);
+        const long restored = std::lround(player.health - before);
         player.medkits--;
-        shootMsg("+" + std::to_string(static_cast<int>(bal::MEDKIT_HEAL)) + " HP   MEDKITS LEFT: " + std::to_string(player.medkits));
+        shootMsg("+" + std::to_string(restored) + " HP   MEDKITS LEFT: " + std::to_string(player.medkits));
         if (audio.valid(sfx.medkit)) {
             playLocal(sfx.medkit, 0.6);
         } else {
@@ -742,7 +753,7 @@ int Game::nearestItemDrop() const {
     double bd = bal::ITEM_PICKUP_RANGE;
     for (size_t i = 0; i < itemDrops.size(); i++) {
         const double d = std::hypot(itemDrops[i].x - player.x, itemDrops[i].y - player.y);
-        if (d <= bd) {
+        if (d <= bd && los(player.x, player.y, itemDrops[i].x, itemDrops[i].y)) {
             bd = d;
             best = static_cast<int>(i);
         }
@@ -797,8 +808,9 @@ void Game::setBackpackBag(inv::Bag& b) {
     if (utilEquipped && (player.utilHeld < 0 || player.utilSlot[player.utilHeld] != player.utilSel)) {
         unequipUtility();   // the one in hand was moved or dropped
     }
-    if (player.healT > 0 && player.medkits <= 0) {
-        player.healT = 0;   // the last medkit was dropped mid-treatment
+    if (player.medkits <= 0) {
+        player.healT = 0;
+        if (medEquipped) unequipUtility();
     }
     player.loadT = 0;       // a manual load in progress is abandoned
 }
@@ -939,12 +951,8 @@ void Game::jump() {
     player.jumpH += 0.001;   // from the ground or from the top of a prop
     // The legs push off toward the held keys, so W + Space from a standstill still clears a low crate; the air
     // barely steers after this (#144).
-    const double fx = std::cos(player.angle), fy = std::sin(player.angle);
-    double wx = 0, wy = 0;
-    if (input.forward) { wx += fx; wy += fy; }
-    if (input.back) { wx -= fx; wy -= fy; }
-    if (input.left) { wx += fy; wy -= fx; }
-    if (input.right) { wx -= fy; wy += fx; }
+    const Vec2 wish = movementDirection(input, player.angle);
+    const double wx = wish.x, wy = wish.y;
     const double wl = std::hypot(wx, wy);
     if (wl > 0) {
         const double along = (velX * wx + velY * wy) / wl;
@@ -1497,24 +1505,8 @@ void Game::updateGame(double dt) {
     player.crouchAmount += (crouchTarget - player.crouchAmount) * ease60(dt, 12);
 
     // ---- movement ----
-    double moveX = 0;
-    double moveY = 0;
-    if (input.forward) {
-        moveX += std::cos(player.angle);
-        moveY += std::sin(player.angle);
-    }
-    if (input.back) {
-        moveX -= std::cos(player.angle);
-        moveY -= std::sin(player.angle);
-    }
-    if (input.left) {
-        moveX += std::cos(player.angle - kPi / 2);
-        moveY += std::sin(player.angle - kPi / 2);
-    }
-    if (input.right) {
-        moveX += std::cos(player.angle + kPi / 2);
-        moveY += std::sin(player.angle + kPi / 2);
-    }
+    const Vec2 wish = movementDirection(input, player.angle);
+    double moveX = wish.x, moveY = wish.y;
     double len = std::hypot(moveX, moveY);
     if (len > 0) {
         moveX /= len;

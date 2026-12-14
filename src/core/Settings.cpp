@@ -110,16 +110,24 @@ bool heldAction(int a) {
     }
 }
 
+static bool wheelConflict(int action, int code) {
+    return (code == kWheelUp || code == kWheelDown) && heldAction(action);
+}
+
 void Settings::rebind(int a, int code) {
     if (a < 0 || a >= ACTION_COUNT) {
         return;
     }
-    if ((code == kWheelUp || code == kWheelDown) && heldAction(a)) {
+    if (wheelConflict(a, code)) {
         return;   // (the old key stays)
     }
     if (code == kKeyNone) {
         keys[a] = kKeyNone;
         return;
+    }
+    // Validate the entire swap before changing any binding, including duplicate keys.
+    for (int o = 0; o < ACTION_COUNT; o++) {
+        if (o != a && keys[o] == code && wheelConflict(o, keys[a])) return;
     }
     for (int o = 0; o < ACTION_COUNT; o++) {
         if (o != a && keys[o] == code) {
@@ -149,8 +157,8 @@ bool validBinding(int code) {
 }  // namespace
 
 void Settings::clamp() {
-    mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
-    aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
+    mouseSens = std::isnan(mouseSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, mouseSens));
+    aimSens = std::isnan(aimSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, aimSens));
     padSens = std::isnan(padSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, padSens));
     verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
