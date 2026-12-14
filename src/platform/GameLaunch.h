@@ -32,6 +32,14 @@ inline bool worldStandsStill(Screen s, Screen settingsFrom) {
     return s == Screen::Paused || s == Screen::Inventory || s == Screen::Debrief
         || (s == Screen::Settings && settingsFrom == Screen::Paused);
 }
+// Music (#174, #558): the menu theme on the start menu and the debrief, the mission score in play, held down under the
+// pause menu, the backpack and settings opened from pause. Both front ends ask for the layers through this.
+inline music::Mode musicModeFor(Screen s, Screen settingsFrom) {
+    if (s == Screen::Playing) return music::MODE_PLAY;
+    const bool overMission = s == Screen::Paused || s == Screen::Inventory
+        || (s == Screen::Settings && settingsFrom == Screen::Paused);
+    return overMission ? music::MODE_PAUSED : music::MODE_MENU;
+}
 // Play pauses when the window loses focus or is minimised (#83): alt-tab opens the pause menu and frees the cursor, and
 // the game waits there until RESUME, so the player does not come back to a fight that went on without them.
 inline bool pausesForFocus(Screen s, bool focused, bool minimized) {

@@ -1,0 +1,56 @@
+name: Sync open PR labels
+on:
+  # Auto-merge runs on PR opens, edits and reopens, and may itself merge a PR.
+  workflow_run:
+    workflows: [Auto-merge]
+    types: [completed]
+  pull_request:
+    types: [closed]
+  issues:
+    types: [closed, reopened]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */3 * * *'
+
+concurrency:
+  group: sync-open-pr-labels
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+  pull-requests: read
+  contents: read
+
+jobs:
+  sync:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Reconcile issue labels across all open PRs
+        run: |
+          set -euo pipefail
+          gh pr list --state open --limit 1000 --json body,closingIssuesReferences > prs.json
+          gh issue list --state open --limit 1000 --json number > open.json
+          gh issue list --state all --label 'pr open' --limit 1000 --json number > tagged.json
+          jq -nr --arg prefix "https://github.com/$GH_REPO/issues/" \
+            --slurpfile prs prs.json --slurpfile active open.json --slurpfile tagged tagged.json '
+            [$prs[0][] |
+              (.closingIssuesReferences[] | select(.url == ($prefix + (.number|tostring))) | .number),
+              ((.body // "") | scan("^(?:Issue|Addresses|Fix(?:es|ed)?|Close[sd]?|Resolve[sd]?)[:]?[[:space:]]+#([0-9]+)"; "i") | .[0] | tonumber)
+            ] | unique as $refs |
+            ($active[0] | map(.number)) as $open |
+            ($tagged[0] | map(.number)) as $have |
+            ($refs - ($refs - $open)) as $want |
+            (($want - $have)[] | "add \(.)"), (($have - $want)[] | "remove \(.)")
+          ' > changes
+          while read -r action number; do
+            if [ "$action" = add ]; then
+              gh api --silent "repos/$GH_REPO/issues/$number/labels" -f 'labels[]=pr open'
+            else
+              gh api --silent --method DELETE "repos/$GH_REPO/issues/$number/labels/pr%20open"
+            fi
+          done < changes
