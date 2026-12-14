@@ -15354,6 +15354,8 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     b = a;
     b.ambCol[2] = 0.5;
     CHECK(!m3::lightsMatch(a, b));
+}
+
 // A route index past the end of its path drops the route instead of reading past it (#525).
 TEST(a_walked_out_route_index_never_reads_past_the_path) {
     GameTest t;
