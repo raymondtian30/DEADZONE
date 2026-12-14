@@ -258,12 +258,17 @@ const gunmodel::Result& Game::heldGun() const {
 // and the baked sun shadow, the coloured lamps in line of sight, the flashlight, and the sky or room ambient
 // (dimmed by broken ceiling lights). Colours are normalised so a clear day in open sun comes out near white
 // (the old fixed light); dusk is warm, night and a dead room are dark. Computed once per call.
-double Game::thrownGrenadeLit(double x, double y) const {
+double Game::flashlightAt(double x, double y, double height) const {
+    const Vec2 e = eye();
+    const double dx = x - e.x, dy = y - e.y, dz = (height - eyeFrac()) * WALL_WORLD_HEIGHT;
+    const double d = std::max(0.001, std::hypot(dx, dy, dz));
+    const double forward = dx * std::cos(player.angle) + dy * std::sin(player.angle);
+    return flashlight::beam((forward * std::cos(player.pitch) + dz * std::sin(player.pitch)) / d, d);
+}
+
+double Game::thrownGrenadeLit(double x, double y, double height) const {
     double lit = 0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(x, y));
-    if (flashlightOn()) {
-        const double rel = normAng(std::atan2(y - player.y, x - player.x) - player.angle);
-        lit *= 1.0 + 0.7 * flashlightBoost(rel, std::hypot(x - player.x, y - player.y));
-    }
+    if (flashlightOn()) lit += flashlightAt(x, y, height);
     return std::min(1.1, lit);   // rasterGrenade takes up to 1.1
 }
 
@@ -276,7 +281,7 @@ double Game::heldItemLit() const {
     return std::clamp(sum / 3.0, 0.25, 1.1);
 }
 
-heldgun::Light Game::heldLight() const {
+heldgun::Light Game::heldLight(m3::V3 sample) const {
     heldgun::Light L;
     const env::Look& E = envLook;
     const double amb = ambientNow();
@@ -363,14 +368,16 @@ heldgun::Light Game::heldLight() const {
         }
     }
 
-    // Flashlight: a modest white key from the viewer.
+    // Viewmodel positions are in metres. Sample the beam at the posed item before surface shading.
     bool flashKey = false;
     if (flashlightOn()) {
-        for (int i = 0; i < 3; i++) {
-            key[i] += 0.45;
-        }
-        if (0.45 > best) {
-            best = 0.45;
+        const double d = std::max(0.001, m3::length(sample));
+        const double beam = flashlight::beam(sample.z / d, d * WALL_WORLD_HEIGHT * 0.52 / 1.66);
+        key[0] += beam;
+        key[1] += beam * 0.97;
+        key[2] += beam * 0.90;
+        if (beam > best) {
+            best = beam;
             flashKey = true;
         }
     }
@@ -435,7 +442,7 @@ Game::ViewmodelSetup Game::viewmodelSetup() const {
     vs.gun = heldGun_;
     vs.xf = viewmodelPose(*vs.gun);
     vs.cam = viewmodelCamera();
-    vs.light = heldLightM3(heldLight());
+    vs.light = heldLightM3(heldLight(vs.xf.apply(vs.gun->muzzle)));
     return vs;
 }
 
@@ -446,7 +453,6 @@ bool Game::heldItem(HeldItem& out) const {
         return false;
     }
     if (player.meleeT > 0 || meleeEquipped) {
-        const heldgun::Light light = heldLight();
         double t = meleeProgress();
         if (t < 0) {
             if (!meleeEquipped) return false;
@@ -457,13 +463,14 @@ bool Game::heldItem(HeldItem& out) const {
                           std::min(255, u.uniformDark.b + 18));
         const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b};
         if (meleeMeshKey_.size() != sizeof key || std::memcmp(meleeMeshKey_.data(), key, sizeof key) != 0) {
-            meleeMesh_ = heldgun::build(gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve), false);
+            meleeModel_ = gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve);
+            meleeMesh_ = heldgun::build(meleeModel_, false);
             meleeMeshKey_.assign(key, key + sizeof key);
         }
         out.mesh = &meleeMesh_;
         out.xf = gunmodel::meleePose(t);
         out.lens = viewmodelCamera();
-        out.light = light;
+        out.light = heldLight(out.xf.t);
         return true;
     }
     const ViewmodelSetup vs = viewmodelSetup();
@@ -525,10 +532,8 @@ bool Game::heldItemCovers(double x, double y) const {
         HeldItem held;
         if (heldItem(held)) {
             const bool blade = player.meleeT > 0 || meleeEquipped;
-            const m3::Model blademodel = blade ? gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), RGBA(70, 82, 64))
-                                               : m3::Model();
             m3::Light light;   // coverage only: plain shading, no supersampling
-            heldCoverAny_ = m3::rasterize(blade ? blademodel : heldGun().model, held.xf, held.lens, light, WIDTH, HEIGHT,
+            heldCoverAny_ = m3::rasterize(blade ? meleeModel_ : heldGun().model, held.xf, held.lens, light, WIDTH, HEIGHT,
                                           nullptr, 1.0, heldCover_, m3::RasterClip());
         }
     }

@@ -1,3 +1,4 @@
+#include "core/Flashlight.h"
 #include "gfx/World3D.h"
 #include "gfx/SoldierSkin.h"
 #include "gfx/WorldModel.h"
@@ -175,6 +176,7 @@ uniform float uFogMax;
 uniform vec3 uEye;
 uniform vec3 uFwd;
 uniform float uFlash;
+uniform vec4 uBeam;
 uniform float uTime;
 uniform float uRain;
 uniform float uFogGlow;   // 0..1: lamps glow in the air (rain, storm, fog; not clear weather)
@@ -341,8 +343,7 @@ void main() {
         vec2 tc = pu * vec2(tsz) - 0.5;
         ivec2 c0 = ivec2(floor(tc));
         vec2 fr = fract(tc);
-        float bl = 0.0, sw = 0.0, cw = 0.0;
-        vec3 bc = vec3(0.0);
+        float sw = 0.0, cw = 0.0;
         vec4 sc = vec4(0.0);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
@@ -352,10 +353,7 @@ void main() {
                 at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + halfH - 1));
                 vec4 q = texelFetch(uPaint, at, 0);
                 float w = (i == 1 ? fr.x : 1.0 - fr.x) * (j == 1 ? fr.y : 1.0 - fr.y);
-                if (isBlood(q)) {
-                    bl += w;
-                    bc += q.rgb * w;
-                } else if (isSoft(q)) {
+                if (isSoft(q) && !isBlood(q)) {
                     sw += w;
                     sc += vec4(q.rgb * q.a, q.a) * w;
                     if (isCrack(q)) cw += w;
@@ -374,10 +372,16 @@ void main() {
             a *= mix(1.0, line * 1.7, cw / sw);
             alb = mix(alb, col * (0.82 + 0.18 * tex.r), clamp(a * m, 0.0, 1.0));
         }
-        if (bl > 0.0) {
-            float rough = pNoise(vPos.xy * 0.07) * 0.55 + pNoise(vPos.xy * 0.23) * 0.3 + pNoise(vPos.xy * 0.61) * 0.15;
-            float m = smoothstep(0.32, 0.62, bl + (rough - 0.5) * 0.85);
-            alb = mix(alb, (bc / bl) * (0.9 + 0.1 * tex.r), m * 0.92);   // (wet: the floor's grain shows through little)
+        if (isBlood(p)) {
+            // Match materialNoise(wx >> 2, wy >> 2) and kPaintBlood in GameFx.
+            uvec2 cell = uvec2(floor(vPos.xy * 0.25));
+            uint h = cell.x * 0x1f1f1f1fu + cell.y * 0x5f356495u;
+            h ^= h >> 16u;
+            h *= 0x45d9f3bu;
+            h ^= h >> 16u;
+            int n = int(h >> 27u);
+            alb = n < 20 ? vec3(84 + 2*n, 8 + n/3, 10 + n/3) / 255.0
+                         : alb * vec3(0.72, 0.66, 0.66);
         }
     }
 
@@ -430,9 +434,9 @@ void main() {
         vec3 d = vPos - uEye;
         float dist = length(d);
         vec3 dn = d / max(dist, 0.001);
-        float cone = smoothstep(0.8776, 0.9872, dot(dn, uFwd));   // cos 0.5 .. cos 0.16: Game::flashlightConeCos (#530)
-        float fall = pow(max(0.0, 1.0 - dist / 1200.0), 1.5);
-        light += vec3(1.0, 0.97, 0.9) * uFlash * 1.5 * cone * fall * max(dot(Np, -dn), 0.25);
+        float cone = smoothstep(uBeam.x, uBeam.y, dot(dn, uFwd));
+        float fall = pow(max(0.0, 1.0 - dist / uBeam.z), uBeam.w);
+        light += vec3(1.0, 0.97, 0.9) * uFlash * cone * fall;
     }
     if (leafCard) {
         // Sunlight through a leaf from behind: it glows yellow-green.
@@ -1439,7 +1443,8 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uFogMax"), v.fogMax);
         glUniform3fv(I.loc(p, "uEye"), 1, eye);
         glUniform3fv(I.loc(p, "uFwd"), 1, fwd);
-        glUniform1f(I.loc(p, "uFlash"), v.flashlight);
+        glUniform1f(I.loc(p, "uFlash"), v.flashlight * flashlight::intensity);
+        glUniform4f(I.loc(p, "uBeam"), flashlight::edge, flashlight::core, flashlight::reach, flashlight::exponent);
         glUniform1f(I.loc(p, "uWet"), v.wet ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
         glUniform1f(I.loc(p, "uRain"), v.rain);

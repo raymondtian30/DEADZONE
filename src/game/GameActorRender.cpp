@@ -9,6 +9,8 @@
 #include "game/RayMath.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
+#include "gfx/SoldierGpu.h"
+#include "gfx/SoldierSkin.h"
 #include "gfx/Raster3D.h"
 
 using namespace cfg;
@@ -20,6 +22,57 @@ using namespace cfg;
 
 
 namespace {
+// Use the same bind mesh, palette and region colours for the preview and software passes.
+// Keep procedural attachments and a fallback for missing skin data or unsupported poses.
+m3::Model posedSoldier(const std::string& assetsDir, const SoldierPose& pose, const SoldierLook& look, int detail) {
+    static const auto mesh = w3d::loadSoldierSkin(assetsDir + "/models/soldier/body.mhsk");
+    if (mesh.empty() || (pose.handsUp && !pose.rag)) {
+        // The skin palette has no raised-hands pose yet.
+        return pose.rag ? buildSoldierRagdollModel(pose.rag, look, detail, pose.weapon)
+                        : buildSoldierModel(pose, look, detail);
+    }
+    w3d::SkinActor actor;
+    if (pose.rag) {
+        // Undo ragdollToModel in a local frame one soldier tall.
+        rag::P3 joints[rag::POINT_COUNT];
+        for (int i = 0; i < rag::POINT_COUNT; ++i) {
+            const auto& p = pose.rag[i];
+            joints[i] = {p.z, p.x, p.y};
+        }
+        actor = soldiergpu::ragdoll(joints, look, 0, 0, 0, 1);
+    } else {
+        actor = soldiergpu::actor(pose, look, 0, 0, 0, 0, 1);
+    }
+    m3::Model model;
+    model.polys.reserve(mesh.size() / 3);
+    for (size_t i = 0; i < mesh.size(); i += 3) {
+        m3::V3 points[3], normals[3];
+        for (int j = 0; j < 3; ++j) {
+            const auto& v = mesh[i + j];
+            float m[16]{};
+            for (int k = 0; k < 4; ++k) {
+                if (!v.weight[k]) continue;
+                const float* bone = actor.bones.data() + v.bone[k] * 16;
+                for (int n = 0; n < 16; ++n) m[n] += bone[n] * v.weight[k];
+            }
+            // Skin coordinates are right/forward/up, m3 uses right/up/forward.
+            auto transform = [&](float x, float y, float z, float w) {
+                return m3::V3{m[0]*x + m[4]*y + m[8]*z + m[12]*w,
+                              m[2]*x + m[6]*y + m[10]*z + m[14]*w,
+                              m[1]*x + m[5]*y + m[9]*z + m[13]*w};
+            };
+            points[j] = transform(v.x, v.y, v.z, 1) * actor.height;
+            normals[j] = m3::normalized(transform(v.nx, v.ny, v.nz, 0));
+        }
+        const int region = std::clamp(int(mesh[i].mat + 0.5f) / 128, 0, 5);
+        const float* c = actor.colors.data() + region * 3;
+        model.face(3, points, normals, RGBA(int(c[0]*255+.5), int(c[1]*255+.5), int(c[2]*255+.5)));
+    }
+    if (pose.rag) model.append(buildRagdollRifle(pose.rag, 1, pose.weapon));
+    else if (pose.armed) model.append(buildSoldierWeapon(pose, 1));
+    return model;
+}
+
 constexpr double kCorpseCullDist = 55;
 }
 
@@ -175,8 +228,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.flash = false;   // (a hit shows as a jerk of the body, not a white flash: applyHitFlinch, #137)
     applyHitFlinch(enemy, pose);
     if (flashlightOn()) {
-        const double rel = normAng(std::atan2(enemy.y - cam.y, enemy.x - cam.x) - player.angle);
-        pose.brightness = std::min(255, static_cast<int>(pose.brightness * (1.0 + 0.7 * flashlightBoost(rel, distance))));
+        const double height = lift - drop + (enemy.dead ? 0.06 : 0.3);
+        const double beam = flashlightAt(enemy.x, enemy.y, height);
+        pose.brightness = std::min(255, pose.brightness + static_cast<int>(230 * beam));
     }
     // Out in the sun the shadow lies away from it, long when the sun is low, and fades in the shade.
     if (envLook.sunStrength > 0.05 && outdoor(zoneAt(enemy.x, enemy.y))) {
@@ -207,16 +261,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierLook look = lookForEnemy(enemy);
 
-    if (enemy.dead && settings_.gore && groundTilt->ok && !gpuWorldFrame) {
-        // A pool spreading under the body for the first few seconds. (The GPU floor draws the real pool, soft-edged,
-        // from the paint grid: this flat oval on top of it was a pixelated second pool.)
-        const double grow = std::min(1.0, enemy.deathT / 4.0);
-        const double w = pose.height * (0.18 + 0.5 * std::sqrt(grow));
-        g.setColor(RGBA(96, 8, 10, static_cast<int>(200 * pose.alpha)));
-        g.fillOval(pose.x - w, pose.feetY - w * 0.14, w * 2, w * 0.3);
-        g.setColor(RGBA(130, 14, 16, static_cast<int>(120 * pose.alpha)));
-        g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
-    }
+    // Both floors already draw the paint grid. A second screen-space pool obscures the splatter.
     if (groundTilt->ok && !onGpu) {
         drawSoldierShadow(g, pose);
     }
@@ -258,7 +303,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 // SOLDIER MODEL
 // ============================================================
 //
-// Soldiers are 3D figures (buildSoldierModel, SoldierModel.cpp) put through the same camera as the walls and
+// Soldiers are 3D figures (posedSoldier) put through the same camera as the walls and
 // rasterised with a depth buffer (Raster3D), so they turn smoothly as you walk round them and scenery in front
 // hides them pixel by pixel. Only the ground shadow is still painted flat.
 
@@ -330,6 +375,9 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         cacheKey = h;
     }
 
+    cacheKey = (cacheKey ^ soldierLookKey(look)) * 1099511628211ull;
+    cacheKey ^= (pose.armed | (pose.handsUp << 1) | (pose.muzzle << 2) | ((pose.rag != nullptr) << 3));
+
     // Thread-local model cache (LRU, max 16 entries)
     struct CachedModel {
         uint64_t key = 0;
@@ -353,10 +401,7 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     m3::Model modelStorage; // fallback if not cached
     if (!modelPtr) {
         PERF_SCOPE("soldier model build");
-        // Reserve space to avoid reallocations (typical soldier ~3000-5000 polys)
-        modelStorage.polys.reserve(5000);
-        modelStorage = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
-                                           : buildSoldierModel(pose, look, lod);
+        modelStorage = posedSoldier(assetsDir, pose, look, lod);
         modelPtr = &modelStorage;
 
         // Add to cache if there's room, otherwise replace LRU
@@ -524,7 +569,7 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
 void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const {
     SoldierPose pose;
     pose.raise = 0.55;
-    pose.idle = time;
+    pose.idle = 0;   // The cached pose is fixed. The camera turn below animates the preview.
     SoldierLook look = lookFromProfile(p);
     look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
 
@@ -552,7 +597,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
 
     m3::Model modelStorage;
     if (!modelPtr) {
-        modelStorage = buildSoldierModel(pose, look, 2);
+        modelStorage = posedSoldier(assetsDir, pose, look, 2);
         modelPtr = &modelStorage;
         if (previewCache.size() < 8) {
             previewCache.push_back({lookKey, std::move(modelStorage), frameCounter});
@@ -583,7 +628,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     light.dir = {-0.45, 0.75, -0.5};
     light.ambient = 0.5;
     light.brightness = 1.05;
-    m3::RasterOut out;
+    static thread_local m3::RasterOut out;
     if (m3::rasterize(*modelPtr, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
     }

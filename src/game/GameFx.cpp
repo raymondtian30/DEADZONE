@@ -1566,17 +1566,12 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     g = (g * ambIn >> 8) * lit >> 8;
                     b = (b * ambIn >> 8) * lit >> 8;
                 }
-                if (flash && floor && along < 1200 && beamDot > 0) {
-                    // The torch beam on the ground: bright in the cone, fading with distance.
-                    const double fall = flashlightFall(along);
-                    if (fall > 0) {
-                        // The beam lights the ground itself, so it shows at night when the ambient is nearly black.
-                        const double length = std::sqrt(viewInvCos[x] * viewInvCos[x] + slope * slope);
-                        const int k = static_cast<int>(flashlightConeCos(beamDot / length) * fall * 256);
-                        r += std::max(0, (texR * 215 >> 8) - r) * k >> 8;
-                        g += std::max(0, (texG * 205 >> 8) - g) * k >> 8;
-                        b += std::max(0, (texB * 185 >> 8) - b) * k >> 8;
-                    }
+                if (flash && floor && along < flashlight::reach && beamDot > 0) {
+                    const double length = std::hypot(viewInvCos[x], slope);
+                    const double beam = flashlight::beam(beamDot / length, distance * length);
+                    r += static_cast<int>(texR * beam);
+                    g += static_cast<int>(texG * beam * 0.97);
+                    b += static_cast<int>(texB * beam * 0.90);
                 }
                 if (floor && shadeOn) {
                     // Baked shadows and corner darkening (bilinear), see buildShading().
