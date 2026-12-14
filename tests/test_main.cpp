@@ -16779,6 +16779,9 @@ TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
     CHECK_MSG(p.fit[M4].lightSlide == want.lightSlide && p.fit[M4].lightSide == want.lightSide, "%f %d", p.fit[M4].lightSlide, p.fit[M4].lightSide);
     CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
     CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
+    std::remove(path.c_str());
+}
+
 // mount_<gun>_6 is the magnifier's place and is read back; a k past it is ignored (#505).
 TEST(the_magnifier_mount_key_round_trips_and_unknown_mount_keys_are_ignored) {
     using namespace loadout;
