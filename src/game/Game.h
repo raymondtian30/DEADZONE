@@ -1524,6 +1524,7 @@ private:
     void fillWorldCamera(w3d::View& v) const;
     void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
+    void drawClassicStairwell(int horizon, Vec2 eye);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
                         int clipY0, int clipY1);
     // faceHint >= 0 draws the wall as a lintel over a doorway: 0 when the wall runs along X (its face looks along
