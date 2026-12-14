@@ -605,6 +605,8 @@ Game::PreviewHandles Game::gunPreview(Canvas* g, double cx, double cy, double le
     };
     auto isSet = [&](const m3::V3& p) { return p.x != 0 || p.y != 0 || p.z != 0; };
     auto along = [](const m3::V3& p, double cm) { return m3::V3{p.x, p.y, p.z + cm * 0.01}; };
+    // A side-rail part on the far side of the gun: deeper from the camera than the bore at the same point.
+    auto farSide = [&](const m3::V3& p) { return xf.apply(p).z > xf.apply(m3::V3{0.0, p.y, p.z}).z + 1e-4; };
     if (isSet(gun.opticMid)) {
         handles.hasOptic = true;
         handles.optic = screen(gun.opticMid);
@@ -622,12 +624,14 @@ Game::PreviewHandles Game::gunPreview(Canvas* g, double cx, double cy, double le
         handles.laser = screen(gun.laserLens);
         handles.laserA = screen(along(gun.laserLens, -6.5));   // the lens is the front of the module
         handles.laserB = handles.laser;
+        handles.laserFar = farSide(gun.laserLens);
     }
     if (isSet(gun.lightLens)) {
         handles.hasLight = true;
         handles.light = screen(gun.lightLens);
         handles.lightA = screen(along(gun.lightLens, -9.6));
         handles.lightB = handles.light;
+        handles.lightFar = farSide(gun.lightLens);
     }
     if (isSet(gun.magnifierMid)) {
         handles.hasMag = true;
@@ -674,11 +678,7 @@ struct Game::ViewmodelPrep {
         // Even a surface at the near plane moves less than half a pixel. Compare to the
         // last rasterised pose so small movements accumulate until a redraw is due.
         if (std::hypot(xf.t.x - next.xf.t.x, xf.t.y - next.xf.t.y) * cam.f > 0.5 * cam.nearZ) return false;
-        const auto& a = setup.light;
-        const auto& b = next.light;
-        return a.dir.x == b.dir.x && a.dir.y == b.dir.y && a.dir.z == b.dir.z &&
-               a.ambient == b.ambient && a.brightness == b.brightness && a.flash == b.flash &&
-               std::equal(a.key, a.key + 3, b.key) && std::equal(a.ambCol, a.ambCol + 3, b.ambCol);
+        return m3::lightsMatch(setup.light, next.light);
     }
 };
 
