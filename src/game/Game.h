@@ -191,6 +191,7 @@ inline int soldierDetailFor(double heightPx) { return heightPx > 380 ? 2 : heigh
 m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, int detail, int weapon);
 // Its dropped rifle alone, in the same model space (C04: the OGRE body is skinned; its rifle is a dynamic mesh).
 m3::Model buildRagdollRifle(const m3::V3* j, int detail, int weapon);
+m3::Model buildSurrenderRifle(int detail, int weapon);
 // A skeleton's world points in the model space of a soldier drawn at (ox, oy) facing 0 (world +x is model +z, world
 // +y is model +x), `tall` world units to one model unit.
 void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, m3::V3* out);
@@ -670,6 +671,10 @@ public:
     void setSprintForShot() { sprint01 = 1; sprintPoseHold = true; }
     void setAirForShot(double h) { player.jumpH = h; player.jumpV = 0; }
     void frameNearestEnemy();
+    void surrenderForShot() {   // screenshots: the first soldier framed, his hands up
+        frameNearestEnemy();
+        if (!enemies.empty()) surrender(enemies.front());
+    }
     void dropDemoGrenade();
     void dropDemoSmoke(double dist);   // screenshots: a spread smoke cloud `dist` units ahead
     void moveToCenter();
@@ -1244,6 +1249,7 @@ private:
     bool aloneInFight(const Enemy& enemy) const;       // no free, living squad mate within bal::MORALE_ALONE_RADIUS
     bool freeSoldier(const Enemy& enemy) const;        // alive, on his feet, not dormant, not surrendered
     void surrender(Enemy& enemy);
+    void standDown(Enemy& enemy);
     void arrest(Enemy& enemy);                         // restrained: paid, and led away (removed)
     void scareWitnesses(const Enemy& victim, double seen, double heard);   // mates who see or hear him fall (or give up)
     void updateArrest(double dt);
