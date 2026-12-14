@@ -6843,6 +6843,8 @@ TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
     t.jumpKey();
     t.run(1.0);
     CHECK(t.player().health == 100);
+}
+
 // A section cleared while you are upstairs opens its ground-floor gate: back down, it is unsealed and unlocked, and
 // the door cache matches the door (#513).
 TEST(a_gate_unsealed_from_an_upper_floor_is_open_on_the_way_back_down) {
