@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "gfx/ClassicAtmosphere.h"
 #include <cmath>
 
 #include "core/Parallel.h"
@@ -348,6 +349,10 @@ void Game::renderWorldPixels(int horizon) {
                 drawWallColumn(i, horizon, e.x, e.y);
             }
         });
+        w3d::MeshData veils;
+        addAtmosphere(veils);
+        classic::atmosphere(veils, e.x, e.y, classicEyeHeight_ * WALL_WORLD_HEIGHT, player.angle,
+                            focal(), horizon, WIDTH, HEIGHT, pixDepth.data(), worldPx.data());
     }
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
@@ -935,7 +940,7 @@ void Game::drawFireballs(Canvas& g) const {
                 continue;
             }
             const double cx = sx;
-            const double cy = projectHeight(std::max(1.0, depth), p.z / cfg::WALL_WORLD_HEIGHT).y;
+            const double cy = projectHeight(std::max(1.0, depth), p.z / cfg::WALL_WORLD_HEIGHT + f.rise).y;
             TiltScope tilt(g, *this, cx, cy);
             if (!tilt.ok) {
                 continue;
