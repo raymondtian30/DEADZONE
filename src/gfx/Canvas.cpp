@@ -239,6 +239,23 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
     rlSetTexture(0);
 }
 
+// A renderer-owned GL texture has its top row at v=1. Apply the same
+// shake and lean transform as drawPixels without staging an upload.
+void Canvas::drawResolvedWorld(unsigned texture, int w, int h, bool smooth) {
+    Texture2D borrowed{texture, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    SetTextureFilter(borrowed, smooth ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT);
+    rlSetTexture(texture);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlNormal3f(0, 0, 1);
+    rlTexCoord2f(0, 1); put(xf_, 0, 0);
+    rlTexCoord2f(0, 0); put(xf_, 0, h);
+    rlTexCoord2f(1, 0); put(xf_, w, h);
+    rlTexCoord2f(1, 1); put(xf_, w, 0);
+    rlEnd();
+    rlSetTexture(0);
+}
+
 void Canvas::drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH,
                               bool smooth) {
     if (rw <= 0 || rh <= 0) {

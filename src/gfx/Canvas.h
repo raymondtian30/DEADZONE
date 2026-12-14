@@ -86,6 +86,7 @@ public:
     // Uploads a w*h RGBA8 buffer to a reused streaming texture and draws it
     // at (0,0)-(w,h) under the current transform.
     void drawPixels(const uint32_t* rgba, int w, int h, bool smooth);
+    void drawResolvedWorld(unsigned texture, int w, int h, bool smooth);
     // Draws an rw x rh block of RGBA pixels (alpha respected) at (rx, ry) of
     // a fullW x fullH layer, through the current transform. Used to put
     // nearer scenery back over sprites.

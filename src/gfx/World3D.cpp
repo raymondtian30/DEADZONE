@@ -857,6 +857,7 @@ public:
     void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2) override;
     void setZones(const uint32_t* rgba, int w, int h, float cell) override;
 
+    unsigned resolvedColor() const override;
     void submit(const View& view) override;
     bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) override;
 
@@ -874,6 +875,7 @@ struct Renderer::Impl {
     size_t modelTexCount = 0;
     GLuint shadowFbo = 0, shadowTex = 0;
     GLuint hiFbo = 0, hiColor = 0, hiDepth = 0, loFbo = 0, loColor = 0, loDepth = 0;
+    GLuint resolvedTex = 0;
     int fboW = 0, fboH = 0, fboSS = 0;
     int ss = kSSMax;   // samples per pixel each way (setSupersample)
     GLuint paintTex = 0, zoneTex = 0;
@@ -1088,6 +1090,8 @@ void Renderer::Impl::ensureTargets(int w, int h) {
         glDeleteFramebuffers(1, &loFbo);
         GLuint rbs[4] = {hiColor, hiDepth, loColor, loDepth};
         glDeleteRenderbuffers(4, rbs);
+        glDeleteTextures(1, &resolvedTex);
+        resolvedTex = loColor = 0;
     }
     fboW = w;
     fboH = h;
@@ -1102,7 +1106,10 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     };
     hiColor = makeRb(GL_RGBA8, w * kSS, h * kSS);
     hiDepth = makeRb(GL_DEPTH_COMPONENT24, w * kSS, h * kSS);
-    loColor = makeRb(GL_RGBA8, w, h);
+    // Keep the resolved colour on the GPU for presentation. Sampling ignores
+    // the ground marker in alpha, while glReadPixels still sees the raw marker.
+    resolvedTex = makeTexture2D(GL_RGBA8, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, GL_NEAREST);
+    if (resolvedTex) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
     loDepth = makeRb(GL_DEPTH_COMPONENT24, w, h);
     glGenFramebuffers(1, &hiFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, hiFbo);
@@ -1110,12 +1117,24 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, hiDepth);
     glGenFramebuffers(1, &loFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, loFbo);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, loColor);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolvedTex, 0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, loDepth);
+    if (!resolvedTex || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glDeleteTextures(1, &resolvedTex);
+        resolvedTex = 0;
+        loColor = makeRb(GL_RGBA8, w, h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, loColor);
+    }
 }
 
 Renderer::Renderer() : impl_(new Impl) {}
-Renderer::~Renderer() = default;
+Renderer::~Renderer() {
+    if (impl_->resolvedTex && IsWindowReady()) glDeleteTextures(1, &impl_->resolvedTex);
+}
+
+unsigned Renderer::resolvedColor() const {
+    return impl_->resolvedTex;
+}
 
 bool Renderer::ready() {
     if (!impl_->tried) {

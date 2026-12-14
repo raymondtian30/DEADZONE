@@ -162,8 +162,17 @@ void Game::renderScene(Canvas& g) {
         applyAimFocus();
     }
     {
-        PERF_SCOPE("drawPixels upload");
-        g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        // CPU sprites still use worldRgba for occlusion restoration, but
+        // only aim focus and software night vision modify the base picture.
+        const bool edited = (ads01 >= 0.04 && !thirdPerson) || (nvgOn && profile_.nvg > 0 && !nvgShader_);
+        const unsigned texture = gpuWorldFrame && !edited ? gpu->resolvedColor() : 0;
+        if (texture) {
+            PERF_SCOPE("draw resolved texture");
+            g.drawResolvedWorld(texture, WIDTH, HEIGHT, leanRoll() != 0);
+        } else {
+            PERF_SCOPE("drawPixels upload");
+            g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        }
     }
 
     drawThirdPersonPlayer(g);

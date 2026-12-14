@@ -182,6 +182,8 @@ public:
     // for everything else), so something drawn on another floor can still be hidden by this floor.
     // submit() queues the frame and its read-back and returns at once, so the CPU can work
     // while the GPU draws; finish() waits for the pixels and fills the buffers (false: nothing was submitted).
+    // Borrowed GL colour texture, bottom row first. Zero requires the CPU upload path.
+    virtual unsigned resolvedColor() const { return 0; }
     virtual void submit(const View& view) = 0;
     virtual bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) = 0;
 };
