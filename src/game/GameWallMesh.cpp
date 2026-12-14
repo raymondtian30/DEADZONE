@@ -159,7 +159,7 @@ struct Game::WallMeshBuilder {
                     game.levels[game.otherLevel].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
     float top = storey ? 2 * kH : hgt * kH;
 
-    bool scanned(const char* name, float x0, float y0, float z0, float x1, float y1, float z1, bool solidOnly = false) const {
+    bool scanned(const char* name, float x0, float y0, float z0, float x1, float y1, float z1, bool solidOnly = false, int turns = 0) const {
         using namespace w3d;
         const float dx = (x0 + x1) * 0.5f - static_cast<float>(game.player.x);
         const float dy = (y0 + y1) * 0.5f - static_cast<float>(game.player.y);
@@ -167,7 +167,7 @@ struct Game::WallMeshBuilder {
         if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
         const bool lod = distance2 > 350.0f * 350.0f;
         return worldmodel::append(m, game.assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
-                                  solidOnly);
+                                  solidOnly, turns);
     }
 
     void seg(float a0, float a1, float z0, float z1, uint32_t rgb, w3d::Mat mat, float grow = 0, float glow = 0) const {
@@ -537,9 +537,12 @@ struct Game::WallMeshBuilder {
             appendCabinet();
             return;
         }
+        const bool positive = tint == kTintDeskPositive;
+        const int turns = alongX ? (positive ? 2 : 0) : (positive ? 1 : 3);
         if (scanned((idx & 3) == 0 ? "woodentable_01" :
                     (idx & 3) == 1 ? "schooldesk_01" : "metal_office_desk",
-                    x0, y0, 0, x1, y1, top)) return;
+                    x0, y0, 0, x1, y1, top, false, turns)) return;
+        const size_t first = m.v.size();
         const float legs = 4;
         m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
         m.box(x0 - 0.5f, y0 - 0.5f, top - 1.2f, x1 + 0.5f, y1 + 0.5f, top, 0xb88c5c, kPlanks, 0, false);   // edge band
@@ -591,6 +594,16 @@ struct Game::WallMeshBuilder {
                 const float pu = u0 + (u1 - u0) * 0.78f;
                 on(pu, wm - 3, top, pu + 5, wm + 3, top + 1.4f, 0xe8e6de, kPlastic);   // paper
                 on(pu + 8, wm + 3, top, pu + 11, wm + 6, top + 4, 0xc23a30, kPlastic);   // mug
+            }
+        }
+        // The built-in desk already follows the long axis. Turn its drawers and contents together.
+        if (positive) {
+            for (size_t j = first; j < m.v.size(); ++j) {
+                auto& v = m.v[j];
+                v.x = x0 + x1 - v.x;
+                v.y = y0 + y1 - v.y;
+                v.nx = -v.nx;
+                v.ny = -v.ny;
             }
         }
     }
@@ -1103,6 +1116,48 @@ struct Game::WallMeshBuilder {
 void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
     if (wallHeight[i] <= 0 || (wallTint[i] & kTintVoid)) return;
     const size_t first = m.v.size();
+    if (wallMat[i] == WallMat::Tree || wallMat[i] == WallMat::Hedge) {
+        // From the cache when this wall built the same mesh before (see foliageCache_). A tree's detail band follows
+        // WallMeshBuilder::scanned: near, the cheaper scan past 350 units, the built-in mesh past 1000.
+        const IRect& r = walls[i];
+        int band = 0;
+        if (wallMat[i] == WallMat::Tree) {
+            const float dx = (r.x + r.x + r.width) * 0.5f - static_cast<float>(player.x);
+            const float dy = (r.y + r.y + r.height) * 0.5f - static_cast<float>(player.y);
+            const float d2 = dx * dx + dy * dy;
+            band = d2 > 1000.0f * 1000.0f ? 2 : d2 > 350.0f * 350.0f ? 1 : 0;
+        }
+        if (band < 2 && wallMat[i] == WallMat::Tree && worldmodel::recordingPlacements()) {
+            // A near tree is a scanned model the renderer places itself: the build must run to record it.
+            WallMeshBuilder{*this, m, i, hiddenUpper}.append();
+            return;
+        }
+        if (foliageCache_.size() <= i) foliageCache_.resize(walls.size());
+        FoliageChunk& c = foliageCache_[i];
+        const bool same = c.r.x == r.x && c.r.y == r.y && c.r.width == r.width && c.r.height == r.height
+                          && c.tint == wallTint[i] && c.height == wallHeight[i] && c.mat == static_cast<int>(wallMat[i])
+                          && c.band == band && c.hidden == hiddenUpper;
+        if (same) {
+            const uint32_t base = static_cast<uint32_t>(first);
+            m.v.insert(m.v.end(), c.v.begin(), c.v.end());
+            m.idx.reserve(m.idx.size() + c.idx.size());
+            for (uint32_t k : c.idx) m.idx.push_back(base + k);
+            return;
+        }
+        const size_t firstIdx = m.idx.size();
+        WallMeshBuilder{*this, m, i, hiddenUpper}.append();
+        c.r = r;
+        c.tint = wallTint[i];
+        c.height = wallHeight[i];
+        c.mat = static_cast<int>(wallMat[i]);
+        c.band = band;
+        c.hidden = hiddenUpper;
+        c.v.assign(m.v.begin() + static_cast<std::ptrdiff_t>(first), m.v.end());
+        c.idx.clear();
+        c.idx.reserve(m.idx.size() - firstIdx);
+        for (size_t k = firstIdx; k < m.idx.size(); ++k) c.idx.push_back(m.idx[k] - static_cast<uint32_t>(first));
+        return;   // (a tree or hedge is never a slope or a stair tread)
+    }
     WallMeshBuilder{*this, m, i, hiddenUpper}.append();
     const IRect& r = walls[i];
     const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
