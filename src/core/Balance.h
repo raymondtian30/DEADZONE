@@ -365,6 +365,7 @@ inline double moveDirectionMul(double fwd, double side) {
     return m;
 }
 inline constexpr double STEP_UP = 0.07;           // a step (in walls) you walk up onto without jumping: gentle slopes, low kerbs
+inline constexpr int DOOR_JAMB_SLIP = 14;        // units sideways the player slips round a jamb walked into almost head-on (#184)
 inline constexpr double FALL_DAMAGE = 30;         // a storey's drop out of an upper window
 inline constexpr double FALL_HURT_SPEED = 4.6;    // ...and 10 more per unit of landing speed over this
 inline constexpr double PERCH_MAX = 0.62;          // tallest prop (in walls) a jump can land on and stand on
