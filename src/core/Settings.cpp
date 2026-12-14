@@ -210,6 +210,7 @@ bool Settings::load(const std::string& path) {
     if (path.empty()) {
         return false;
     }
+    discardOldSaveTemp(path);
     std::ifstream in(path);
     if (!in) {
         return false;
