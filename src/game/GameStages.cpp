@@ -17,7 +17,7 @@ using namespace cfg;
 
 std::string Game::insertionObjective() const {
     if (stages.empty()) return "FREE ROAM  /  EXPLORE THE AREA";
-    return std::to_string(stages.size()) + " SECTIONS  /  " + stages.front().title;
+    return objective::sectionCount(stages.size()) + "  /  " + stages.front().title;
 }
 
 int Game::stageAt(double x, double y) const {
