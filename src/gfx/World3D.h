@@ -135,6 +135,7 @@ struct ModelPlacement {
     std::string file;
     float x0, y0, z0, x1, y1, z1;
     bool solidOnly;   // the model's cut-out parts left out
+    int turns = 0;    // quarter turns around game Z before fitting to the box
 };
 
 // The meshes a world renderer is given. The Metal build's OGRE world takes only these; the legacy GPU renderer
