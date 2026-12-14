@@ -614,6 +614,7 @@ struct GameTest {
     std::vector<Enemy>& groundEnemies() { return game.levels[0].enemies; }
     std::vector<Grenade>& groundGrenades() { return game.levels[0].grenades; }
     std::vector<Car>& groundCars() { return game.levels[0].cars; }
+    const Game::LevelData& groundLevel() const { return game.levels[0]; }
     double groundWallHit(double x0, double y0, double x1, double y1, double h) { return game.groundWallHit(x0, y0, x1, y1, h); }
     void setPitch(double p) { game.player.pitch = p; }
     std::vector<Bullet>& playerBullets() { return game.bullets; }
@@ -688,6 +689,7 @@ struct GameTest {
     uint32_t& hintsSeen() { return game.profile_.hintsSeen; }
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
+    std::vector<Objective>& objectivesMut() { return game.objectives_; }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
     bool objectiveReachable(size_t i) const { return game.nav.componentAt(game.objectives_[i].x, game.objectives_[i].y) == game.nav.largestComponent(); }
     int objectiveMoney() const { return game.mission_.money[prog::MONEY_OBJECTIVE]; }
@@ -1275,6 +1277,7 @@ struct GameTest {
     bool sniperSpot(Vec2 from, Vec2& out) { return game.sniperSpot(from, nullptr, out); }
     void goTo(Enemy& e, Vec2 p, int gait) { game.setGoal(e, p, gait); }
     double standZ(const Enemy& e) const { return game.standZ(e); }
+    double hillSurfaceAt(double x, double y) const { return game.hillSurfaceAt(x, y); }
     bool los(double x1, double y1, double x2, double y2) { return game.los(x1, y1, x2, y2); }
     size_t enemyShots() { return game.enemyBullets.size(); }
     std::vector<Enemy>& enemies() { return game.enemies; }
