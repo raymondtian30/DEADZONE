@@ -298,7 +298,7 @@ void main() {
     // (Only the leaf cards' own program can discard: in the program everything else uses, a discard anywhere would
     // switch off the GPU's early depth test and hidden-surface removal for the whole map.) Further off the cut is
     // lower, so the leaves' mipmapped coverage does not thin the crown out.
-    if (leafCard && tex.a < mix(0.45, vMat == 20 ? 0.11 : 0.18, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
+    if (leafCard && tex.a < mix(0.45, vMat == 20 ? 0.11 : 0.14, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
 #endif
     vec4 nt = scanned ? vec4(0.5, 0.5, 1.0, 0.3) : texture(uNrm, vec3(uv, float(vMat)));
     vec3 nm = nt.xyz * 2.0 - 1.0;
