@@ -178,12 +178,16 @@ bool Profile::load(const std::string& path) {
     bool lightMount[loadout::WEAPON_COUNT] = {};      // a mount_<gun>_4 or _5 line: the light's own place   // "supp_<gun> 1" from a profile written before the can was a part
     bestSeconds.clear();
     mapRecords.clear();
+    fileVersion = 0;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
         std::string key;
         long long value = 0;
         if (!(ls >> key >> value)) {
             continue;
+        }
+        if (key == "profile_version") {
+            fileVersion = static_cast<int>(std::max(0LL, std::min<long long>(value, std::numeric_limits<int>::max())));
         }
         if (key == "best_seconds") {
             int level;
@@ -411,6 +415,7 @@ bool Profile::load(const std::string& path) {
 bool Profile::save(const std::string& path) const {
     // Written to a temporary file and renamed over the real one (core/SaveFile.h).
     return saveFileAtomically(path, [&](std::ostream& out) {
+        out << "profile_version " << kVersion << '\n';
         for (const auto& record : bestSeconds) {
             out << "best_seconds " << record.second << ' ' << record.first.second << ' '
                 << std::quoted(record.first.first) << '\n';

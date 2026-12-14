@@ -24,6 +24,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    if (profile_.fromNewerBuild()) {
+        options.profileReadOnly = true;   // a newer build's profile: played from, never written over (#519)
+    }
     profile_.locks = options.locks;
     profile_.sanitizeKit(profile_.kit);   // nothing above the rank (a saved kit from before ranks is granted)
     profile_.sanitizeLooks();
