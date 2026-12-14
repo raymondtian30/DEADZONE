@@ -494,4 +494,14 @@ void render(const Model& m, const Xform& model, const Camera& cam, const Light& 
     });
 }
 
+bool lightsMatch(const Light& a, const Light& b) {
+    constexpr double eps = 1e-3;   // a quarter of one 8-bit step on a fully lit surface
+    auto near = [](double x, double y) { return std::fabs(x - y) <= eps; };
+    for (int i = 0; i < 3; ++i) {
+        if (!near(a.key[i], b.key[i]) || !near(a.ambCol[i], b.ambCol[i])) return false;
+    }
+    return near(a.dir.x, b.dir.x) && near(a.dir.y, b.dir.y) && near(a.dir.z, b.dir.z) && near(a.ambient, b.ambient)
+           && near(a.brightness, b.brightness) && near(a.flash, b.flash) && a.perPixel == b.perPixel;
+}
+
 } // namespace m3
