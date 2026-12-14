@@ -16780,6 +16780,8 @@ TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
     CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
     CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
     std::remove(path.c_str());
+}
+
 // A bipod's clamp must sit on the under rail; its folded legs may reach past the rail's front, and only that clamp
 // decides where it can go (#526). Its whole length still keeps other parts off the same rail.
 TEST(a_bipod_clamp_sits_on_the_rail_while_its_legs_may_overhang) {
