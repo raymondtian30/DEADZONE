@@ -90,6 +90,9 @@ public:
     // a fullW x fullH layer, through the current transform. Used to put
     // nearer scenery back over sprites.
     void drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH, bool smooth);
+    // Draws an existing GPU texture (an OpenGL id, w x h, rows bottom-up) opaquely at (0,0)-(w,h) under the current
+    // transform, with no upload. False where the canvas cannot (the Metal one): use drawPixels instead (#205).
+    bool drawGlTexture(unsigned id, int w, int h, bool smooth);
 
     // ---- clipping ----
     // Everything drawn until clearClip() is cut off outside this screen rectangle (no transform applied).

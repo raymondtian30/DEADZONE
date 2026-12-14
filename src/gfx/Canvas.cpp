@@ -239,6 +239,34 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
     rlSetTexture(0);
 }
 
+bool Canvas::drawGlTexture(unsigned id, int w, int h, bool smooth) {
+    if (id == 0 || w <= 0 || h <= 0) {
+        return false;
+    }
+    const int filter = smooth ? RL_TEXTURE_FILTER_LINEAR : RL_TEXTURE_FILTER_NEAREST;
+    rlTextureParameters(id, RL_TEXTURE_MIN_FILTER, filter);
+    rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, filter);
+    rlDrawRenderBatchActive();
+    rlDisableColorBlend();   // opaque: the texture's alpha is a ground mask, not coverage
+    rlSetTexture(id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlNormal3f(0, 0, 1);
+    rlTexCoord2f(0, 1);   // (GL rows run bottom-up)
+    put(xf_, 0, 0);
+    rlTexCoord2f(0, 0);
+    put(xf_, 0, h);
+    rlTexCoord2f(1, 0);
+    put(xf_, w, h);
+    rlTexCoord2f(1, 1);
+    put(xf_, w, 0);
+    rlEnd();
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    rlEnableColorBlend();
+    return true;
+}
+
 void Canvas::drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH,
                               bool smooth) {
     if (rw <= 0 || rh <= 0) {
