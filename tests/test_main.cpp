@@ -15355,6 +15355,8 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     b = a;
     b.ambCol[2] = 0.5;
     CHECK(!m3::lightsMatch(a, b));
+}
+
 // Grid cells are indexed in size_t: a row past INT_MAX / gridW still lands on the right cell (#523).
 TEST(grid_cell_index_does_not_overflow_int) {
     CHECK(raymath::gridIndex(3, 2, 10) == 23);
