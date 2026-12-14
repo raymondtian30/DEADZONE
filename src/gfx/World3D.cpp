@@ -61,6 +61,7 @@ layout(location = 4) in float aGlow;
 layout(location = 5) in vec3 aModel;
 layout(location = 6) in vec4 aBone;
 layout(location = 7) in vec4 aWeight;
+layout(location = 8) in uint aPaintSurface;
 uniform mat4 uVP;
 uniform mat4 uSunVP;
 uniform vec3 uSunDir;
@@ -72,6 +73,7 @@ out vec3 vPos;
 out vec3 vNrm;
 out vec4 vCol;
 flat out int vMatRaw;
+flat out int vUpperPaint;
 out float vGlow;
 out vec4 vSun;
 out vec2 vModelUV;
@@ -89,6 +91,7 @@ void main() {
     vNrm = normalize(n);
     vCol = aCol;
     vMatRaw = int(aMat + 0.5);
+    vUpperPaint = (uSkin == 0 && aPaintSurface == 2u) ? 1 : 0;
     if (uSkin != 0) {
         int region = clamp(vMatRaw / 128, 0, 5);
         vCol.rgb = uSkinColor[region];
@@ -149,6 +152,7 @@ in vec3 vPos;
 in vec3 vNrm;
 in vec4 vCol;
 flat in int vMatRaw;
+flat in int vUpperPaint;
 in float vGlow;
 in vec2 vModelUV;
 flat in float vModelTex;
@@ -160,6 +164,7 @@ uniform sampler2DArray uModelAlb;
 uniform sampler2DShadow uShadow;
 uniform sampler2D uPaint;
 uniform sampler2D uZone;
+uniform int uPaintLayers;
 uniform vec2 uPaintSize;   // world units covered by the paint texture
 uniform vec2 uZoneSize;
 uniform vec3 uSunDir;
@@ -330,9 +335,11 @@ void main() {
     // Floor paint: road lines, carpets, stairs, soft stains and patches, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;
     bool otherGround = otherFloor && N.z > 0.7 && abs(abs(vPos.z) - uStorey) < 1.0;
-    if ((ground && vPos.z > -0.1 && !otherFloor) || otherGround) {
+    bool upperGround = vUpperPaint != 0 && uPaintLayers == 3 && N.z > 0.7;
+    if ((ground && vPos.z > -0.1 && !otherFloor) || otherGround || upperGround) {
+        int plane = upperGround ? 2 : (otherFloor ? 1 : 0);
         vec2 pu = vPos.xy / uPaintSize;
-        pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
+        pu.y = (clamp(pu.y, 0.0, 0.9999) + float(plane)) / float(uPaintLayers);
         vec4 p = texture(uPaint, pu);
         ivec2 tsz = textureSize(uPaint, 0);
         if (!isBlood(p) && !isSoft(p)) {   // road lines, stripes, carpets, stairs, iron: crisp cells
@@ -346,10 +353,10 @@ void main() {
         vec4 sc = vec4(0.0);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
-                // (only this floor's half of the stacked texture: the other floor's paint must not bleed in)
-                int halfH = tsz.y / 2, y0 = int(rowBase * float(tsz.y) + 0.5);
+                // Keep blended neighbours inside this paint plane. Zones still use two layers.
+                int planeH = tsz.y / uPaintLayers, y0 = plane * planeH;
                 ivec2 at = c0 + ivec2(i, j);
-                at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + halfH - 1));
+                at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + planeH - 1));
                 vec4 q = texelFetch(uPaint, at, 0);
                 float w = (i == 1 ? fr.x : 1.0 - fr.x) * (j == 1 ? fr.y : 1.0 - fr.y);
                 if (isBlood(q)) {
@@ -784,6 +791,8 @@ struct GpuMesh {
             glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, glow)));
             glEnableVertexAttribArray(5);
             glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, u)));
+            glEnableVertexAttribArray(8);
+            glVertexAttribIPointer(8, 1, GL_UNSIGNED_INT, stride, reinterpret_cast<void*>(offsetof(Vert, paintSurface)));
         }
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -854,6 +863,7 @@ public:
     void setSoldiers(const std::vector<SkinActor>& actors) override;
     void setVeil(const MeshData& m) override;
     void setSupersample(int ss) override;
+    bool wantsUpperPaint() const override { return true; }
     void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2) override;
     void setZones(const uint32_t* rgba, int w, int h, float cell) override;
 
@@ -877,6 +887,7 @@ struct Renderer::Impl {
     int fboW = 0, fboH = 0, fboSS = 0;
     int ss = kSSMax;   // samples per pixel each way (setSupersample)
     GLuint paintTex = 0, zoneTex = 0;
+    int paintLayers = 2;
     int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
     float paintCell = 1, zoneCell = 1;
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
@@ -1224,13 +1235,14 @@ void uploadGrid(GLuint tex, int& curW, int& curH, const uint32_t* rgba, int w, i
 }
 } // namespace
 
-void Renderer::setPaint(const uint32_t* rgba, int w, int h, float cell, int) {
+void Renderer::setPaint(const uint32_t* rgba, int w, int h, float cell, int layers) {
     if (!ready() || w <= 0 || h <= 0) {
         return;
     }
     rlDrawRenderBatchActive();
     uploadGrid(impl_->paintTex, impl_->paintW, impl_->paintH, rgba, w, h, GL_NEAREST);
     impl_->paintCell = cell;
+    impl_->paintLayers = layers == 3 ? 3 : 2;
 }
 
 void Renderer::setZones(const uint32_t* rgba, int w, int h, float cell) {
@@ -1423,7 +1435,8 @@ void Renderer::submit(const View& v) {
         glUniform1i(I.loc(p, "uPaint"), 4);
         glUniform1i(I.loc(p, "uZone"), 5);
         glUniform1i(I.loc(p, "uModelAlb"), 6);
-        glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, std::max(1, I.paintH / 2) * I.paintCell);   // two stacked grids
+        glUniform1i(I.loc(p, "uPaintLayers"), I.paintLayers);
+        glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, std::max(1, I.paintH / I.paintLayers) * I.paintCell);
         glUniform2f(I.loc(p, "uZoneSize"), I.zoneW * I.zoneCell, std::max(1, I.zoneH / 2) * I.zoneCell);
         glUniform1f(I.loc(p, "uStorey"), v.storey);
         glUniform3fv(I.loc(p, "uSunDir"), 1, L);
