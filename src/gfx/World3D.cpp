@@ -63,6 +63,7 @@ layout(location = 6) in vec4 aBone;
 layout(location = 7) in vec4 aWeight;
 uniform mat4 uVP;
 uniform mat4 uSunVP;
+uniform vec3 uSunDir;
 uniform int uSkin;
 uniform mat4 uActor;
 uniform mat4 uBones[15];
@@ -94,7 +95,10 @@ void main() {
         vMatRaw = vMatRaw % 64;
     }
     vGlow = aGlow;
-    vSun = uSunVP * vec4(vPos + vNrm * 2.0, 1.0);
+    // Normal offset scaled by the surface's slope to the sun (#532): a surface the sun grazes needs the full push
+    // (about a shadow texel) against acne; one facing the sun needs little, and more lifts shadows off their casters.
+    float nl = clamp(dot(vNrm, normalize(uSunDir)), 0.0, 1.0);
+    vSun = uSunVP * vec4(vPos + vNrm * (0.4 + 2.0 * sqrt(1.0 - nl * nl)), 1.0);
     vModelUV = aModel.xy;
     vModelTex = aModel.z;
     gl_Position = uVP * vec4(vPos, 1.0);
