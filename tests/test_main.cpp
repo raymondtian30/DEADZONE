@@ -15354,6 +15354,8 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     b = a;
     b.ambCol[2] = 0.5;
     CHECK(!m3::lightsMatch(a, b));
+}
+
 // A grenade in the world is lit like the gun in hand, from its own spot: the same light at the player's feet, the
 // flashlight adding to it as much as its beam reaches it (#534).
 TEST(a_grenade_on_the_ground_is_lit_like_the_gun_in_hand_from_where_it_lies) {
