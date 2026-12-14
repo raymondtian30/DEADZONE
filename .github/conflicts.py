@@ -30,7 +30,7 @@ def report(pr, files):
 
 
 def open_prs():
-    fields = "number,baseRefName,baseRefOid,headRefOid,mergeable"
+    fields = "number,baseRefName,headRefOid,mergeable"
     rows = json.loads(subprocess.check_output(
         ["gh", "pr", "list", "--repo", REPO, "--state", "open", "--limit", "1000",
          "--json", fields]))
@@ -50,9 +50,13 @@ def plan(n, pr, issue):
         return
     if pr["mergeable"] != "CONFLICTING":
         return
-    base, head = pr["baseRefOid"], pr["headRefOid"]
-    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "origin", base,
+    # GitHub may keep a PR's base SHA at the last successful test merge.
+    # Fetch the target by name first so FETCH_HEAD names its live tip.
+    target = "refs/heads/" + pr["baseRefName"]
+    head = pr["headRefOid"]
+    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "origin", target,
                     f"refs/pull/{n}/head"], check=True)
+    base = subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], text=True).strip()
     files = paths(base, head)
     if not files:
         return
@@ -61,7 +65,10 @@ def plan(n, pr, issue):
         return
     current = json.loads(gh(f"pulls/{n}"))
     if (current["state"] != "open" or current["head"]["sha"] != head
-            or current["base"]["sha"] != base or current["base"]["ref"] != pr["baseRefName"]):
+            or current["base"]["ref"] != pr["baseRefName"] or current.get("mergeable") is True):
+        return
+    tip = subprocess.check_output(["git", "ls-remote", "--heads", "origin", target], text=True)
+    if not tip.startswith(base + "\t"):
         return
     if issue:
         return dict(data, state="open")
