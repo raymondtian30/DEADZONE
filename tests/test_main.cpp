@@ -5979,11 +5979,11 @@ static bool findUpperWithWindows(GameTest*& out, Stair& upOut,
 }
 
 // A window over open street, `out` units clear in front of it (see GameTest::outerWindow).
-static std::function<bool(GameTest&)> windowOverStreet(double out) {
-    return [out](GameTest& t) {
+static std::function<bool(GameTest&)> windowOverStreet(double out, bool needStandingRoom = false) {
+    return [out, needStandingRoom](GameTest& t) {
         Vec2 glass, outside;
         int key = -1;
-        return t.outerWindow(glass, outside, key, out, true);
+        return t.outerWindow(glass, outside, key, out, true, needStandingRoom);
     };
 }
 
@@ -6072,24 +6072,26 @@ TEST(the_ground_floor_keeps_running_while_you_are_upstairs) {
 TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     GameTest* tp = nullptr;
     Stair up{};
-    CHECK(findUpperWithWindows(tp, up, windowOverStreet(700)));
+    CHECK(findUpperWithWindows(tp, up, windowOverStreet(700, true)));
     if (tp == nullptr) {
         return;
     }
     std::unique_ptr<GameTest> t(tp);
+    // Isolate the street encounter before the climb. Clearing only two lists
+    // afterwards leaves followers in transit and actors on other floors.
+    t->clearAllSoldiers();
     t->climb(up);
     CHECK(t->levelKind() == 1);
     Vec2 glass, outside;
     int key = -1;
-    CHECK(t->outerWindow(glass, outside, key, 700, true));   // (one facing the street, not a neighbour's wall)
+    CHECK(t->outerWindow(glass, outside, key, 700, true, true));   // (one facing the street, not a neighbour's wall)
     if (key < 0) {
         return;
     }
     // You stand just inside the window; a soldier in the street 7 m out looks up at it.
     const double ix = glass.x - (outside.x - glass.x) / 700 * 40, iy = glass.y - (outside.y - glass.y) / 700 * 40;
     t->placePlayer(ix, iy, std::atan2(outside.y - iy, outside.x - ix));
-    t->enemies().clear();   // (nobody up here: only the street can shoot)
-    t->groundEnemies().clear();
+    t->groundCars().clear();   // traffic must not displace the only actor in the street
     Rng rng(9);
     Enemy e(outside.x, outside.y, rng);
     e.facing = std::atan2(iy - outside.y, ix - outside.x);
@@ -6097,10 +6099,12 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     e.stage = -1;
     t->groundEnemies().push_back(e);
     t->setGrace(0);
+    const int upper = t->level();
     double low = 100;
     t->run(6.0, {}, [&]() { low = std::min(low, t->player().health); t->player().health = std::max(t->player().health, 30.0); });
     CHECK_MSG(low < 100, "never hit (health %.0f)", low);
-    CHECK(t->paneIsBroken(t->level(), key));   // his rounds came in through the glass
+    CHECK(t->level() == upper);
+    CHECK(t->paneIsBroken(upper, key));   // his rounds came in through the glass
 }
 
 TEST(upstairs_a_round_from_the_street_stops_on_another_building_on_its_way) {
