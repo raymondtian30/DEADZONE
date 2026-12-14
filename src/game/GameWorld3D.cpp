@@ -2267,7 +2267,7 @@ void Game::fillWorldView(w3d::View& v) const {
         p.x = static_cast<float>(f.x);
         p.y = static_cast<float>(f.y);
         p.z = static_cast<float>(bl.z + f.rise * cfg::WALL_WORLD_HEIGHT);
-        p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
+        p.radius = static_cast<float>(f.outside ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);
         p.b = static_cast<float>(bl.b);
