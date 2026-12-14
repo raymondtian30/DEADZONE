@@ -92,7 +92,7 @@ bool modelSize(const std::string& file, float out[3]) {
 }
 
 bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, float z0,
-            float x1, float y1, float z1, bool lod, bool solidOnly) {
+            float x1, float y1, float z1, bool lod, bool solidOnly, int turns) {
     const std::string file = lod ? path.substr(0, path.size() - 4) + "_lod.mdl" : path;
     auto it = cache.find(file);
     if (it == cache.end()) {
@@ -101,10 +101,11 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
         it = cache.emplace(file, std::move(loaded)).first;
     }
     const Model& model = it->second;
-    const float sx = (x1 - x0) / model.size[0], sy = (y1 - y0) / model.size[1], sz = (z1 - z0) / model.size[2];
+    const float sx = (x1 - x0) / model.size[turns & 1], sy = (y1 - y0) / model.size[1 - (turns & 1)];
+    const float sz = (z1 - z0) / model.size[2];
     if (sx <= 0 || sy <= 0 || sz <= 0) return false;
     if (recording) {
-        recording->push_back({file, x0, y0, z0, x1, y1, z1, solidOnly});
+        recording->push_back({file, x0, y0, z0, x1, y1, z1, solidOnly, turns});
         return true;
     }
     for (const Part& part : model.parts) {
@@ -112,7 +113,13 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
         const int layer = textureIndex(part.color);
         const uint32_t base = static_cast<uint32_t>(dst.v.size());
         dst.v.reserve(dst.v.size() + part.verts.size());
-        for (const auto& p : part.verts) {
+        for (auto p : part.verts) {
+            for (int j = 0; j < (turns & 3); ++j) {
+                std::swap(p[0], p[1]);
+                std::swap(p[3], p[4]);
+                p[0] = -p[0];
+                p[3] = -p[3];
+            }
             w3d::Vert v{};
             v.x = (x0 + x1) * 0.5f + p[0] * sx;
             v.y = (y0 + y1) * 0.5f + p[1] * sy;

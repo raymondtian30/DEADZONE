@@ -6594,7 +6594,9 @@ TEST(building_uses_change_nothing_but_their_own_ground_floor) {
             for (size_t w = 0; w < b.walls.size(); w++) {
                 if (inside(b.walls[w]) && !(b.wallTint[w] & (kTintStep | kTintVoid))) {
                     CHECK_MSG((b.wallTint[w] & (kTintWindows | kTintLook)) == 0 || b.wallMat[w] == WallMat::Barrel
-                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster,
+                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster
+                                      || (b.wallMat[w] == WallMat::Desk && b.wallHeight[w] < 0.99f &&
+                                          b.wallTint[w] == kTintDeskPositive),
                               "layout %d seed %d: an inner wall at %d, %d has tint %d", layout, static_cast<int>(seed),
                               b.walls[w].x, b.walls[w].y, b.wallTint[w]);
                 }
@@ -11421,6 +11423,32 @@ TEST(holding_aim_while_sprinting_ends_the_sprint_and_releasing_it_resumes) {
     t.run(0.5, sprint);                     // aim released, Shift still held
     CHECK(t.player().sprinting);
     CHECK(t.moveSpeedNow() > walkSpeed);
+}
+
+TEST(desk_handles_and_scanned_placements_face_the_chair_on_all_four_sides) {
+    for (bool horizontal : {false, true}) {
+        GameTest t;
+        t.setMap({{1000, 1000, horizontal ? 130 : 60, horizontal ? 60 : 130}}, {}, ZoneType::Interior, {0.24f});
+        t.setWallMat(4, WallMat::Desk);
+        for (bool positive : {false, true}) {
+            t.setTint(4, positive ? kTintDeskPositive : 0);
+            t.placePlayer(3000, 3000, 0);
+            const auto mesh = t.wallMesh(4);
+            int handles = 0;
+            for (const auto& v : mesh.v) {
+                if (v.r != 0xc4 || v.g != 0xc6 || v.b != 0xca) continue;
+                CHECK(((horizontal ? v.y : v.x) > 1030) == positive);
+                ++handles;
+            }
+            CHECK(handles > 0);
+            t.placePlayer(980, 980, 0);
+            std::vector<w3d::ModelPlacement> models;
+            worldmodel::Recorder record(&models);
+            t.wallMesh(4);
+            CHECK(models.size() == 1);
+            if (!models.empty()) CHECK(models.front().turns == (horizontal ? (positive ? 2 : 0) : (positive ? 1 : 3)));
+        }
+    }
 }
 
 TEST(cardboard_and_desks_shrug_off_rounds) {
@@ -19189,7 +19217,7 @@ TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
         const size_t staticTriangles = rest.idx.size() / 3;
         // Bake the placements back in: the same triangles, per material key, as the baked level.
         for (const w3d::ModelPlacement& p : models)
-            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly));
+            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly, p.turns));
         const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
         CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
         for (const auto& [key, c] : a.keys) {

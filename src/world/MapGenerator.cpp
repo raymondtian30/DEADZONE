@@ -1115,7 +1115,7 @@ void MapGenerator::cubicles(const IRect& in) {
                 IRect desk = part.width > part.height ? IRect{part.x + 25, part.y + 18, 120, 50}
                                                       : IRect{part.x + 18, part.y + 25, 50, 100};
                 if (rand_.nextDouble() < 0.7 && canPlace(desk, 45)) {
-                    wall(desk, WallMat::Desk, 0, 0.24f);
+                    wall(desk, WallMat::Desk, kTintDeskPositive, 0.24f);
                     // Its chair, on the open side (facing the partition).
                     addDecor(desk.width > desk.height ? IRect{desk.x + 43, desk.y + desk.height + 5, 34, 34}
                                                       : IRect{desk.x + desk.width + 5, desk.y + 33, 34, 34},
@@ -1404,7 +1404,7 @@ bool MapGenerator::workstation(const IRect& a) {
     if (!solidBehind(againstWall(a, side, along, -6, kLen, 4)) || !fitsAgainstWall(desk, side, 70, kEnds)) {
         return false;
     }
-    wall(desk, WallMat::Desk, 0, 0.24f);
+    wall(desk, WallMat::Desk, (side == 0 || side == 3) ? kTintDeskPositive : 0, 0.24f);
     addDecor(againstWall(a, side, along + kLen / 2 - 17, kOff + kDepth + 5, 34, 34), DecorKind::Chair, side, false);
     const bool cabinetHigh = rand_.nextBoolean();   // which end the cabinet goes (the bin takes the other)
     if (rand_.nextDouble() < 0.5) {
@@ -1490,12 +1490,12 @@ void MapGenerator::furnishOffice(const Room& room) {
             }
             if (horiz) {
                 wall({x, y, 130, 60}, WallMat::Desk, 0, 0.24f);
-                wall({x, y + 60, 130, 60}, WallMat::Desk, 0, 0.24f);
+                wall({x, y + 60, 130, 60}, WallMat::Desk, kTintDeskPositive, 0.24f);
                 addDecor({x + 48, y - 39, 34, 34}, DecorKind::Chair, 2, false);
                 addDecor({x + 48, y + 125, 34, 34}, DecorKind::Chair, 0, false);
             } else {
                 wall({x, y, 60, 130}, WallMat::Desk, 0, 0.24f);
-                wall({x + 60, y, 60, 130}, WallMat::Desk, 0, 0.24f);
+                wall({x + 60, y, 60, 130}, WallMat::Desk, kTintDeskPositive, 0.24f);
                 addDecor({x - 39, y + 48, 34, 34}, DecorKind::Chair, 1, false);
                 addDecor({x + 125, y + 48, 34, 34}, DecorKind::Chair, 3, false);
             }
@@ -1514,7 +1514,7 @@ void MapGenerator::furnishOffice(const Room& room) {
         const bool horiz = rand_.nextBoolean();
         const IRect desk = horiz ? IRect{x, y, 130, 60} : IRect{x, y, 60, 130};
         if (canPlace(desk, 70)) {
-            wall(desk, WallMat::Desk, 0, 0.24f);
+            wall(desk, WallMat::Desk, kTintDeskPositive, 0.24f);
             addDecor(horiz ? IRect{x + 48, y + 65, 34, 34} : IRect{x + 65, y + 48, 34, 34}, DecorKind::Chair,
                      horiz ? 0 : 3, false);
             placed++;

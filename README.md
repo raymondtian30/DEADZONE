@@ -615,7 +615,7 @@ There are nine randomised layouts, each built from buildings with several entran
 
 - **Compound:** a walled base. A parade ground, offices, barracks, a warehouse and motor pools are laid out on a ring road.
 - **Warehouse:** a racked hall with long aisles and cross aisles, a staging area, an office annex, a container yard and a gate checkpoint.
-- **Office:** a corridor grid with furnished offices (desks at the walls with chairs, filing cabinets, plants, whiteboards), cubicle floors and an open-air atrium.
+- **Office:** a corridor grid with furnished offices (desks facing their chairs, with drawers opening into the room, filing cabinets, plants, whiteboards), cubicle floors and an open-air atrium.
 - **Town:** a street grid of brick buildings with alleys, plazas, car parks and zebra crossings.
 - **Harbor / Estate / Refinery / Border:** the four large maps (quay, manor grounds, tank farm, long crossing).
 - **Complex:** one building. Hallways on a 4×3 grid of wings, each a different kind of room (offices, cubicles, stores, a mess, barracks, a server room, a briefing hall, lockers). A kill in one room is walls away from the next, so soldiers do not swarm you across an open yard. The hallways run out to the building's outer wall, and that is where its outside doors are.
@@ -731,7 +731,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.100.43
+version 12.100.44
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
