@@ -340,7 +340,7 @@
     if (passBuf.dzRoomTorch.w > 0) {
         float dist = length(inPs.pos);
         float3 ray = inPs.pos / max(dist, 0.001);
-        float beam = smoothstep(0.90, 0.975, -ray.z) * pow(saturate(1.0 - dist / 1200.0), 1.5);
+        float beam = smoothstep(0.8776, 0.9872, -ray.z) * pow(saturate(1.0 - dist / 1200.0), 1.5);
         dzLocal = float3(1.0, 0.97, 0.9) * (1.5 * passBuf.dzRoomTorch.w * beam * max(dot(float3(pixelData.normal), -ray), 0.25));
     }
     @end
