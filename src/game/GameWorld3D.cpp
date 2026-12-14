@@ -1491,8 +1491,8 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         });
     }
     for (const auto& f : fireballs) {
-        mark(f.x, f.y, 0.22 * kH);
-        fx.blast(f.x, f.y, f.t, f.size, f.seed);
+        mark(f.x, f.y, (0.22 + f.rise) * kH);
+        fx.blast(f.x, f.y, f.t, f.size, f.seed, f.rise * cfg::WALL_WORLD_HEIGHT);
     }
     for (const auto& p : particles) {
         mark(p.x, p.y, p.height01 * kH);
@@ -1598,11 +1598,12 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
     const double px = player.x, py = player.y;
     // One soldier, `drop` storeys below this floor (legacy drawEnemies' drop: + below, - above). own: one of this
     // floor's `enemies` (stands on its hills, listed in gpuSoldierActors); else from another floor or a stair flight.
-    auto put = [&](const Enemy& enemy, double drop, bool own) {
+    auto put = [&](const Enemy& enemy, double drop, bool own, int level = -1) {
         if (std::hypot(enemy.x - px, enemy.y - py) > (own ? reach : std::min(reach, kOtherFloorReach))) return;
         // On another floor he stands on that floor's own ground, a storey (half a unit over, as belowMesh) away;
-        // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
+        // this floor's hills (standZ) are not under him, that floor's are (#36; legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
+        const float otherHill = !own && level >= 0 ? static_cast<float>(slopeHeightOn(level, enemy.x, enemy.y) * WALL_WORLD_HEIGHT) : 0.0f;
         SoldierLook look = lookForEnemy(enemy);
         if (enemy.flash > 0) {
             look.skin = pal::White;
@@ -1618,7 +1619,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 if (alpha <= 0 || (!bodies && alpha < 1)) return;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
-                const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : 0.0f;
+                const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : otherHill;
                 w3d::SkinActor body = soldiergpu::ragdoll(enemy.rag.p, look, static_cast<float>(enemy.x),
                                                           static_cast<float>(enemy.y), floorZ, static_cast<float>(tall));
                 body.z += dz;   // the ragdoll's own points are on its floor
@@ -1652,7 +1653,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
             pose.run = 0;
         }
         const float ex=static_cast<float>(enemy.x),ey=static_cast<float>(enemy.y);
-        const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz, ef=static_cast<float>(enemy.facing);
+        const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz + otherHill, ef=static_cast<float>(enemy.facing);
         const float eh=static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
         if (skins) {
             actors.push_back(soldiergpu::actor(pose,look,ex,ey,ez,ef,eh));
@@ -1673,7 +1674,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         // OGRE draws the glass, so they show through whole panes too.)
         if (groundBelow()) {
             for (const Enemy& enemy : levels[0].enemies)
-                if (outsideBuilding(enemy.x, enemy.y)) put(enemy, 1.0, false);
+                if (outsideBuilding(enemy.x, enemy.y)) put(enemy, 1.0, false, 0);
         }
         // The floor up or down the stairwell beside you, near the well.
         if (otherLevel >= 0 && otherLevel < static_cast<int>(levels.size()) && belowLevel == curLevel) {
@@ -1682,14 +1683,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 bool nearWell = false;
                 for (const Stair& st : stairs)
                     nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
-                if (inThisBuilding && nearWell) put(enemy, -static_cast<double>(otherDz), false);
+                if (inThisBuilding && nearWell) put(enemy, -static_cast<double>(otherDz), false, otherLevel);
             }
         }
         // In the street: the upper floors drawn for real (refreshUpperMeshes), a storey up.
         if (curLevel == 0) {
             for (const UpperMesh& u : uppers_) {
                 if (u.level == otherLevel && otherDz > 0) continue;
-                for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) put(enemy, -1.0, false);
+                for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) put(enemy, -1.0, false, u.level);
             }
         }
         // On their way to this floor: walking the flight at the height of the treads under them.
@@ -1931,6 +1932,22 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     const bool othZones = oth && oth->gridW == gridW && oth->gridH == gridH;
     makeKey({&zoneGrid, &darkGrid, othZones ? &oth->zoneGrid : nullptr, othZones ? &oth->darkGrid : nullptr},
             {gridW, gridH, envLook.lampsOn ? 1 : 0});
+    // Room walls are static within a floor. Include the footprint in the key even if two rooms
+    // have identical lighting grids (for example, when switching storeys).
+    auto masonry = [&](const auto& floor, auto visit) {
+        for (size_t i = 0; i < floor.walls.size(); ++i) {
+            const auto mat = floor.wallMat[i];
+            if (floor.wallHeight[i] >= 0.99f && (mat == WallMat::Brick || mat == WallMat::Concrete || mat == WallMat::Plaster))
+                visit(floor.walls[i]);
+        }
+    };
+    auto keyWall = [&](const IRect& wall) {
+        const auto* data = reinterpret_cast<const uint8_t*>(&wall);
+        gpuKeyScratch.insert(gpuKeyScratch.end(), data, data + sizeof wall);
+    };
+    masonry(*this, keyWall);
+    keyWall(IRect{});
+    if (othZones) masonry(*oth, keyWall);
     if (!gpuZoneKey.empty() && gpuKeyScratch == gpuZoneKey) {
         return;
     }
@@ -1950,9 +1967,27 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
                                  | (open ? 0u : 255u);
         }
     };
+    // Alpha stores ambient visibility at cell centres. Take the darkest contact at a corner,
+    // so splitting a long wall into several spans cannot deepen its shadow.
+    auto contact = [&](const auto& floor, size_t offset) {
+        masonry(floor, [&](const IRect& w) {
+            const int right = w.x + w.width, bottom = w.y + w.height;
+            for (int y = std::max(0, w.y / GRID_CELL - 1); y <= std::min(gridH - 1, bottom / GRID_CELL + 1); ++y) {
+                for (int x = std::max(0, w.x / GRID_CELL - 1); x <= std::min(gridW - 1, right / GRID_CELL + 1); ++x) {
+                    const int cx = x * GRID_CELL + GRID_CELL / 2, cy = y * GRID_CELL + GRID_CELL / 2;
+                    const double dist = std::hypot(cx - std::clamp(cx, w.x, right), cy - std::clamp(cy, w.y, bottom));
+                    uint32_t& texel = gpuZones[offset + size_t(y) * gridW + x];
+                    const auto visibility = static_cast<uint32_t>(180 + 75 * std::min(1.0, dist / GRID_CELL));
+                    texel = (texel & 0xffffffu) | (std::min(texel >> 24, visibility) << 24);
+                }
+            }
+        });
+    };
     zoneFill(zoneGrid, darkGrid, 0);
+    contact(*this, 0);
     if (othZones) {
         zoneFill(oth->zoneGrid, oth->darkGrid, cells);
+        contact(*oth, cells);
     } else {
         for (size_t i = 0; i < cells; i++) {
             gpuZones[cells + i] = gpuZones[i];
@@ -2041,10 +2076,10 @@ void Game::fillWorldView(w3d::View& v) const {
     std::vector<Near> candidates;
     candidates.reserve(lights.size());
 
-    for (size_t i = 0; i < lights.size(); ++i) {
-        const LightFixture& l = lights[i];
+    // `dz`: where the lamp's floor stands from yours (a storey down for the street seen from an upper floor).
+    auto addLamp = [&](const LightFixture& l, int index, float dz) {
         if (l.broken || (l.street && !E.lampsOn)) {
-            continue;
+            return;
         }
         w3d::PointLight p;
         p.x = static_cast<float>(l.x);
@@ -2081,7 +2116,23 @@ void Game::fillWorldView(w3d::View& v) const {
             score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
         }
 
-        candidates.push_back({score, p, static_cast<int>(i), 1.0f});
+        p.z += dz;
+        candidates.push_back({score, p, index, 1.0f});
+    };
+    for (size_t i = 0; i < lights.size(); ++i) {
+        addLamp(lights[i], static_cast<int>(i), 0.0f);
+    }
+    // Up on an upper floor, the street lamps below light the street you see out of the windows (#44). Their
+    // indices follow this floor's own lamps.
+    size_t lampSlots = lights.size();
+    if (groundBelow()) {
+        const std::vector<LightFixture>& below = levels[0].lights;
+        for (size_t j = 0; j < below.size(); ++j) {
+            if (below[j].street) {
+                addLamp(below[j], static_cast<int>(lights.size() + j), -kH);
+            }
+        }
+        lampSlots += below.size();
     }
 
     // Sort by score
@@ -2097,8 +2148,8 @@ void Game::fillWorldView(w3d::View& v) const {
     const double kFadeSpeed = 3.0;          // per second (0.3s fade)
 
     // Ensure lightFade is large enough
-    if (lightFade.size() < lights.size()) {
-        lightFade.resize(lights.size(), 0.0f);
+    if (lightFade.size() < lampSlots) {
+        lightFade.resize(lampSlots, 0.0f);
     }
 
     // Update fade states
@@ -2203,7 +2254,7 @@ void Game::fillWorldView(w3d::View& v) const {
         w3d::PointLight p;
         p.x = static_cast<float>(f.x);
         p.y = static_cast<float>(f.y);
-        p.z = static_cast<float>(bl.z);
+        p.z = static_cast<float>(bl.z + f.rise * cfg::WALL_WORLD_HEIGHT);
         p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);
