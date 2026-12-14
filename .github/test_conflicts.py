@@ -44,12 +44,16 @@ class ConflictTests(unittest.TestCase):
         api.return_value = '{"state":"closed"}'
         self.assertEqual(conflicts.plan(42, None, self.issue), {"state": "closed"})
 
+    @patch("conflicts.subprocess.check_output")
     @patch("conflicts.subprocess.run")
     @patch("conflicts.paths", return_value=["a.cpp"])
     @patch("conflicts.gh")
-    def test_report(self, api, paths, run):
+    def test_report(self, api, paths, run, output):
+        output.side_effect = lambda cmd, **kw: "live" if cmd[1] == "rev-parse" else "live\trefs/heads/feature/base"
         api.return_value = '{"state":"open","head":{"sha":"b"},"base":{"sha":"a","ref":"feature/base"}}'
         data = conflicts.plan(42, self.pr, None)
+        paths.assert_called_once_with("live", "b")
+        self.assertIn("refs/heads/feature/base", run.call_args.args[0])
         self.assertIn("feature/base", data["body"])
         self.assertIn("a.cpp", data["body"])
         self.assertEqual(data["labels"], ["merge conflict"])
