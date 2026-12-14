@@ -16780,6 +16780,8 @@ TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
     CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
     CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
     std::remove(path.c_str());
+}
+
 // The support hand holds a foregrip wherever it is slid on the under rail (#511); with no foregrip it stays put.
 TEST(the_support_hand_follows_a_slid_foregrip) {
     auto frontHandZ = [](int grip, double slide) {
