@@ -304,6 +304,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
     mantleT = -1;
     climbed = climbedYaw = 0;   // a new floor sets your facing: no recoil owed back on top of it
+    lpvoStep = 2;
     impacts.clear();
     pings.clear();
     traj.clear();

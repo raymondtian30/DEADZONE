@@ -21554,3 +21554,35 @@ TEST(low_steps_ease_the_eye_up_and_down_while_feet_snap_to_support) {
     t.run(0.25);
     CHECK(std::fabs(t.eyeFrac() - base) < 0.002);
 }
+
+TEST(lpvo_zoom_resets_on_restart_and_floor_change) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->profile().attOwned |= uint64_t{1} << attach::LPVO;
+    t->profile().fit[loadout::M4] = attach::Fit{};
+    t->profile().fit[loadout::M4][attach::OPTIC] = attach::LPVO;
+    loadout::Loadout k;
+    t->applyKit(k);
+    t->setAds(1);
+    const double low = t->scopeMul();
+    CHECK(low > 1.5);
+    t->game.adjustScopeZoom(1);
+    t->game.adjustScopeZoom(1);
+    CHECK(std::fabs(t->scopeMul() - 1.0) < 1e-9);
+
+    t->game.restartMap();
+    t->setAds(1);
+    CHECK(std::fabs(t->scopeMul() - low) < 1e-9);
+
+    t->game.adjustScopeZoom(1);
+    t->game.adjustScopeZoom(1);
+    CHECK(std::fabs(t->scopeMul() - 1.0) < 1e-9);
+
+    CHECK(t->changeFloorByFirstFlight(false));
+    t->setAds(1);
+    CHECK(std::fabs(t->scopeMul() - low) < 1e-9);
+}

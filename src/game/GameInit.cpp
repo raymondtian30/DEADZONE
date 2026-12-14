@@ -139,6 +139,7 @@ void Game::resetRound() {
     recoilPitch = recoilYawV = climbed = climbedYaw = bloom = 0;   // a burst cut short by death owes nothing to the next round
     sinceShot = 1.0;
     scopeStep = 0;
+    lpvoStep = 2;
     stairRise = 0;
     stairTread = stairDip = 0;
     for (uint8_t& cell : paint) {
