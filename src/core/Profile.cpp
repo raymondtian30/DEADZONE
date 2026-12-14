@@ -162,8 +162,6 @@ MapResult Profile::recordWin(const std::string& map, int level, int seconds, int
 }
 
 namespace {
-constexpr int kProfileVersion = 1;
-
 // A checksum for accidental damage, including missing records in the middle of a save.
 uint32_t profileChecksum(const std::string& text) {
     uint32_t hash = 2166136261u;
@@ -171,20 +169,26 @@ uint32_t profileChecksum(const std::string& text) {
     return hash;
 }
 
-// Validate before applying any fields. Unversioned saves predate the footer and can be sparse.
-bool validProfile(const std::string& text) {
+// Checked before any field is applied (#519). This build writes "profile_version 2" first and a checksum of
+// everything before it last; such a file is whole only if both are there and agree. Older files load as they are:
+// version 1 (no checksum yet) and unversioned ones, which may be sparse. A newer build's file is read too (the game
+// keeps it read-only); its own footer is not this build's to judge.
+bool validProfile(const std::string& text, int current) {
     std::istringstream lines(text);
     std::string line, key;
-    bool versioned = false, record = false;
+    int version = 0;
+    bool record = false;
     size_t offset = 0;
     while (std::getline(lines, line)) {
         std::istringstream fields(line);
         if (fields >> key && key[0] != '#') {
             if (key == "profile_version") {
-                if (offset != 0 || line != "profile_version " + std::to_string(kProfileVersion)) return false;
-                versioned = true;
+                long long v = 0;
+                if (offset != 0 || !(fields >> v) || v < 1) return false;
+                version = static_cast<int>(std::min<long long>(v, 1 << 30));
             } else if (key == "profile_checksum") {
-                return versioned && record && text.substr(offset) ==
+                if (version != current) return version > current && record;
+                return record && text.substr(offset) ==
                     "profile_checksum " + std::to_string(profileChecksum(text.substr(0, offset))) + "\n";
             } else {
                 long long value;
@@ -193,7 +197,7 @@ bool validProfile(const std::string& text) {
         }
         offset += line.size() + 1;
     }
-    return !versioned && record;
+    return record && version != current;   // a current-format file without its checksum was cut short
 }
 } // namespace
 
@@ -206,21 +210,27 @@ bool Profile::load(const std::string& path) {
     std::ostringstream buffer;
     buffer << file.rdbuf();
     const std::string text = buffer.str();
-    if (file.bad() || !validProfile(text)) return false;
+    if (file.bad() || !validProfile(text, kVersion)) return false;
     std::istringstream in(text);
     std::string line;
     bool oldUtilSeen = false;
     bool ranked = false;   // written since ranks exist ("progression 1")
     bool hinted = false;   // written since first-run tips exist ("hints_seen", #94)
-    bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
+    bool oldSupp[loadout::WEAPON_COUNT] = {};
+    bool oldFlashlight[loadout::WEAPON_COUNT] = {};   // the flashlight read from the laser slot (moved to LIGHT, #528)
+    bool lightMount[loadout::WEAPON_COUNT] = {};      // a mount_<gun>_4 or _5 line: the light's own place   // "supp_<gun> 1" from a profile written before the can was a part
     bestSeconds.clear();
     mapRecords.clear();
+    fileVersion = 0;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
         std::string key;
         long long value = 0;
         if (!(ls >> key >> value)) {
             continue;
+        }
+        if (key == "profile_version") {
+            fileVersion = static_cast<int>(std::max(0LL, std::min<long long>(value, std::numeric_limits<int>::max())));
         }
         if (key == "best_seconds") {
             int level;
@@ -332,6 +342,7 @@ bool Profile::load(const std::string& path) {
                     }
                 }
                 attach::Fit& f = fit[w];
+                if (k == 4 || k == 5) lightMount[w] = true;
                 if (k == 6) {
                     f.magnifierSlide = v;
                 } else if (k == 2 || k == 5) {
@@ -362,10 +373,23 @@ bool Profile::load(const std::string& path) {
                 const int id = static_cast<int>(std::max(0LL, std::min<long long>(value, attach::COUNT - 1)));
                 if (id == attach::FLASHLIGHT && s == attach::LASER) {
                     fit[w][attach::LIGHT] = id;   // older profiles kept the flashlight in the laser slot
+                    fit[w][attach::LASER] = attach::NONE;
+                    oldFlashlight[w] = true;
                 } else {
                     fit[w][s] = id;
                 }
             }
+        }
+    }
+    // A flashlight moved out of the laser slot takes the place it had there with it (those files have no light
+    // mount lines), and the laser slot goes back to its default place.
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        if (oldFlashlight[w] && !lightMount[w]) {
+            attach::Fit& f = fit[w];
+            f.lightSlide = f.laserSlide;
+            f.lightSide = f.laserSide;
+            f.laserSlide = attach::Fit{}.laserSlide;
+            f.laserSide = attach::Fit{}.laserSide;
         }
     }
     // The old suppressor switches, applied after the whole file is read (att_owned may come after them).
@@ -435,7 +459,7 @@ bool Profile::save(const std::string& path) const {
     // Written to a temporary file and renamed over the real one (core/SaveFile.h).
     return saveFileAtomically(path, [&](std::ostream& file) {
         std::ostringstream out;
-        out << "profile_version " << kProfileVersion << "\n";
+        out << "profile_version " << kVersion << "\n";
         for (const auto& record : bestSeconds) {
             out << "best_seconds " << record.second << ' ' << record.first.second << ' '
                 << std::quoted(record.first.first) << '\n';
