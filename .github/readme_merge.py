@@ -2,9 +2,10 @@
 
 README.md conflicts are resolved in favour of the PR (keeping the higher version); the result merges on the PR's
 own green CI. Conflicts in other text files are resolved only when every conflicting hunk is lines both sides
-added at the same place (nothing either side changed or removed): both additions are kept, main's first. That
+added at the same place (nothing either side changed or removed): both additions are kept whole, main's first. That
 result is new code, so the workflow tests it before it merges.
 """
+import difflib
 import os
 import re
 import subprocess
@@ -38,24 +39,40 @@ def resolve(main, original, incoming):
     return result
 
 
+def _inserts(base, side):
+    """side's edits to base as (start, end, lines), or None if the line diff is unusable."""
+    ops = difflib.SequenceMatcher(None, base, side, autojunk=False).get_opcodes()
+    return [(i1, i2, side[j1:j2]) for tag, i1, i2, j1, j2 in ops if tag != "equal"]
+
+
 def both_added(main, original, incoming):
-    """Main and the PR both added lines at the same places and changed nothing else there: keep both, or None."""
+    """Both sides' edits applied to the base, or None if two edits touch the same base lines.
+
+    Two edits may meet only as pure insertions at the same point; then main's lines come first, each side's
+    inserted block whole (git merge-file --union shares lines common to both insertions, such as a closing brace,
+    and can leave a block unclosed).
+    """
     if any(b"\0" in text for text in (main, original, incoming)):
         return None
-    with tempfile.TemporaryDirectory() as tmp:
-        files = [Path(tmp) / name for name in ("main", "base", "pr")]
-        for path, data in zip(files, (main, original, incoming)):
-            path.write_bytes(data)
-        marked = subprocess.run(["git", "merge-file", "-p", "--diff3", *files], stdout=subprocess.PIPE).stdout
-        in_base = False
-        for line in marked.splitlines():
-            if line.startswith(b"||||||| "):
-                in_base = True
-            elif line.startswith(b"=======") and in_base:
-                in_base = False
-            elif in_base:
-                return None   # the base had lines here that one side changed or removed: not a pure addition
-        return git("merge-file", "-p", "--union", *files)
+    base, ours, theirs = (t.splitlines(keepends=True) for t in (original, main, incoming))
+    edits = []
+    for side, text in ((0, ours), (1, theirs)):
+        for i1, i2, lines in _inserts(base, text):
+            edits.append((i1, i2, side, lines))
+    edits.sort(key=lambda e: (e[0], e[1], e[2]))
+    for (a1, a2, sa, _), (b1, b2, sb, _) in zip(edits, edits[1:]):
+        if sa == sb:
+            continue
+        same_point = a1 == a2 == b1 == b2
+        if not same_point and b1 < a2 or (a1 == a2 == b1 and b2 > b1) or (b1 == b2 == a1 and a2 > a1):
+            return None   # both sides touched the same base lines (or one edits where the other inserts)
+    out, at = [], 0
+    for i1, i2, _, lines in edits:
+        out.extend(base[at:i1])
+        out.extend(lines)
+        at = max(at, i2)
+    out.extend(base[at:])
+    return b"".join(out)
 
 
 MESSAGE = "Merge main and resolve README.md for auto-merge"
