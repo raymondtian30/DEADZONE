@@ -90,7 +90,7 @@ struct Profile {
     // The format this build writes (#519). fileVersion is what the last load read: 0 for a file from before the
     // version line, above kVersion for one written by a newer build (keys it does not know are skipped, so it must
     // not be written back over: that would drop them).
-    static constexpr int kVersion = 1;
+    static constexpr int kVersion = 2;   // 1: version line only; 2: plus a checksum footer
     int fileVersion = 0;
     bool fromNewerBuild() const { return fileVersion > kVersion; }
 

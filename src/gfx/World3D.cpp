@@ -182,7 +182,7 @@ uniform float uRainSheet; // 0..1: rain falling between you and what you see (0 
 uniform float uWet;
 uniform int uNL;
 uniform vec4 uLP[MAX_LIGHTS];
-uniform vec3 uLC[MAX_LIGHTS];
+uniform vec4 uLC[MAX_LIGHTS];   // RGB and storey base
 uniform float uScale[MATERIAL_COUNT];
 uniform float uDetile[MATERIAL_COUNT];
 uniform float uShadowTexel;
@@ -418,13 +418,16 @@ void main() {
     light += uSunCol * ndl * sh;
     for (int i = 0; i < uNL; i++) {
         // A negative radius marks a room light: it lights only indoor surfaces, street lamps only outdoor ones.
+        // Keep indoor lamps on their own side of the floor slab.
+        float localZ = vPos.z - uLC[i].w;
+        if (uLP[i].w < 0.0 && (localZ < -0.1 || localZ >= uStorey)) continue;
         float reach = abs(uLP[i].w);
         float side = uLP[i].w < 0.0 ? indoor : 1.0 - indoor;
         vec3 d = uLP[i].xyz - vPos;
         float dist = length(d);
         float att = clamp(1.0 - dist / reach, 0.0, 1.0) * side;
         att *= att;
-        light += uLC[i] * att * (0.35 + 0.65 * max(dot(Np, d / max(dist, 0.001)), 0.0));
+        light += uLC[i].rgb * att * (0.35 + 0.65 * max(dot(Np, d / max(dist, 0.001)), 0.0));
     }
     if (uFlash > 0.0) {
         vec3 d = vPos - uEye;
@@ -475,7 +478,7 @@ void main() {
             float reach = uLP[i].w * 3.0;
             if (dist > reach) continue;
             float near = 1.0 - dist / reach;
-            refl += uLC[i] * pow(max(dot(r, d / max(dist, 0.001)), 0.0), sharp) * near * (3.0 + 6.0 * puddle);
+            refl += uLC[i].rgb * pow(max(dot(r, d / max(dist, 0.001)), 0.0), sharp) * near * (3.0 + 6.0 * puddle);
         }
         refl += uSunCol * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0 * uSunShadow;   // no glint off a hidden sun
         col += refl * fres * wetK * 1.5;
@@ -510,7 +513,7 @@ void main() {
             if (t < 0.0 || t > dist) continue;
             float d = length(lp - dirV * t);
             if (d > reach * 0.9) continue;
-            glow += uLC[i] * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) * smoothstep(0.0, reach * 0.2, dist - t);
+            glow += uLC[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) * smoothstep(0.0, reach * 0.2, dist - t);
         }
         col += glow * uFogGlow * 0.35;
     }
@@ -1449,16 +1452,16 @@ void Renderer::submit(const View& v) {
         glUniform1fv(I.loc(p, "uDetile"), kMatCount, kDetile);
         glUniform1f(I.loc(p, "uShadowTexel"), 1.0f / kShadowSize);
         const int nl = std::min(kMaxLights, static_cast<int>(v.lights.size()));
-        float lp[kMaxLights * 4], lc[kMaxLights * 3];
+        float lp[kMaxLights * 4], lc[kMaxLights * 4];
         for (int i = 0; i < nl; i++) {
             const PointLight& pl = v.lights[static_cast<size_t>(i)];
             lp[i * 4 + 0] = pl.x; lp[i * 4 + 1] = pl.y; lp[i * 4 + 2] = pl.z; lp[i * 4 + 3] = pl.radius;
-            lc[i * 3 + 0] = pl.r; lc[i * 3 + 1] = pl.g; lc[i * 3 + 2] = pl.b;
+            lc[i * 4 + 0] = pl.r; lc[i * 4 + 1] = pl.g; lc[i * 4 + 2] = pl.b; lc[i * 4 + 3] = pl.floorZ;
         }
         glUniform1i(I.loc(p, "uNL"), nl);
         if (nl > 0) {
             glUniform4fv(I.loc(p, "uLP"), nl, lp);
-            glUniform3fv(I.loc(p, "uLC"), nl, lc);
+            glUniform4fv(I.loc(p, "uLC"), nl, lc);
         }
         glUniform1i(I.loc(p, "uGlassPass"), 0);
     };

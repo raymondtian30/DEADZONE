@@ -185,7 +185,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         const double away = -(ca * std::cos(player.angle) + sa * std::sin(player.angle));
         const double len = std::min(2.4, 1.0 / std::tan(std::max(0.12, envLook.sunElev))) * pose.height * 0.9;
         pose.shadowDx = lateral * len;
-        pose.shadowDy = -away * len * 0.3;
+        pose.shadowDy = -away * len * (tilted() ? 0.045 / 0.34 : 0.3);
         pose.shadowA = static_cast<int>(95 * envLook.sunStrength * std::min(1.0, shadeAt(enemy.x, enemy.y) / 0.8));
     }
     // The ground under a far soldier is fogged too, so his shadow fades with it (never to 0: that means the blob).
@@ -196,9 +196,10 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     // The flat work on the ground (shadow, blood) is drawn in the slid picture and carried into a tilted one.
     std::unique_ptr<TiltScope> groundTilt = std::make_unique<TiltScope>(g, *this, pose.x, pose.feetY);
+    groundTilt->ground(*this, pose.x, pose.feetY, enemy.dead ? 0.1 : 0.045 / 0.34);
     // Already in the GPU world frame (appendSoldiers): skinned, with its own shadow there.
     const bool onGpu = std::find(gpuSoldierActors.begin(), gpuSoldierActors.end(), &enemy) != gpuSoldierActors.end();
-    if (enemy.dead && !onGpu) {
+    if (enemy.dead && !onGpu && groundTilt->ok) {
         // The shadow stays flat on the ground: drawn here, before the body topples, not inside the rotated figure.
         g.setColor(RGBA(0, 0, 0, static_cast<int>(70 * pose.alpha)));
         g.fillOval(pose.x - pose.height * 0.4, pose.feetY - pose.height * 0.03, pose.height * 0.8, pose.height * 0.08);
@@ -327,6 +328,8 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         h ^= quantize(pose.aimPitch) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
         h ^= static_cast<uint64_t>(pose.weapon) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
         h ^= static_cast<uint64_t>(lod) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
+        h ^= static_cast<uint64_t>(pose.armed) * 2 + static_cast<uint64_t>(pose.handsUp) + 0x9e3779b97f4a7c15ull;
+        h *= 1099511628211ull;   // (a kneeling man with his hands up is not a crouched rifleman)
         cacheKey = h;
     }
 
