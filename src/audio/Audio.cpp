@@ -29,6 +29,7 @@ struct Device {
 
 namespace {
 
+constexpr const char* kSampleExtensions[] = {".wav", ".ogg", ".mp3"};
 constexpr int kSampleRate = 44100;
 constexpr size_t kMaxToneVoices = 32;
 
@@ -129,7 +130,7 @@ struct Audio::Impl {
     }
 
     bool loadSample(const std::string& dir, const char* base, Sound& out) {
-        for (const char* ext : {".wav", ".mp3"}) {
+        for (const char* ext : kSampleExtensions) {
             std::string path = dir + "/" + base + ext;
             if (!FileExists(path.c_str())) {
                 continue;
@@ -141,7 +142,7 @@ struct Audio::Impl {
                 return true;
             }
         }
-        std::fprintf(stderr, "Audio file not found: %s/%s.wav (using synthesized sound)\n", dir.c_str(), base);
+        std::fprintf(stderr, "No playable audio file for %s/%s (using synthesized sound)\n", dir.c_str(), base);
         return false;
     }
 
@@ -401,7 +402,7 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
         impl_->missing++;
         return -1;
     }
-    for (const char* ext : {".wav", ".ogg", ".mp3"}) {
+    for (const char* ext : kSampleExtensions) {
         std::string path = impl_->assetsDir + "/" + relPath + ext;
         if (!FileExists(path.c_str())) {
             continue;
@@ -434,7 +435,7 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
 }
 
 bool Audio::hasFile(const std::string& relPath) const {
-    for (const char* ext : {".wav", ".ogg", ".mp3"}) {
+    for (const char* ext : kSampleExtensions) {
         if (FileExists((impl_->assetsDir + "/" + relPath + ext).c_str())) {
             return true;
         }
