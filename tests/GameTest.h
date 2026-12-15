@@ -884,9 +884,9 @@ struct GameTest {
         game.pixDepth.assign(game.pixDepth.size(), 1e9f);
         game.groundDepth.assign(game.pixDepth.size(), 1e9f);
         game.pixDepth[px] = wall;
-        game.groundDepth[px + 1] = ground;
+        game.groundDepth[px] = ground;
         game.floorDepthFresh = false;
-        return game.depthFor(otherFloor)[otherFloor ? px + 1 : px + 1];
+        return game.depthFor(otherFloor)[px];
     }
     void hurtCar(size_t i, double d) { game.damageCar(i, d, game.cars[i].x, game.cars[i].y); }
     void hurtWall(int i, double d) { game.damageWall(i, d, 0, 0, true); }

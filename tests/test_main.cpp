@@ -11484,8 +11484,9 @@ TEST(cars_have_rounded_bodywork_and_wheel_arches) {
 TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
     GameTest t;
     // Ground pixels read as far away for the sprites standing on them; a soldier a storey down needs the ground.
-    CHECK(t.floorDepthAt(true, 10, 900.0f, 300.0f) == 300.0f);
-    CHECK(t.floorDepthAt(false, 10, 900.0f, 300.0f) == 1e9f);
+    CHECK(t.floorDepthAt(true, 10, 900.0f, 300.0f) == 300.5f);    // half a unit of contact at the floor
+    CHECK(t.floorDepthAt(true, 10, 300.25f, 300.0f) == 300.25f);  // wall depth stays exact
+    CHECK(t.floorDepthAt(false, 10, 900.0f, 300.0f) == 900.0f);
 }
 
 TEST(h_inspects_the_gun_and_firing_aiming_or_a_swap_ends_it) {
