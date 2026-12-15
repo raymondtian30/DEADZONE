@@ -2043,7 +2043,7 @@ bool Game::grenadeBlocked(double x, double y, double h) const {
     const int rx1 = rx0 + 10, ry1 = ry0 + 10;
     for (int cy = cellY(ry0); cy <= cellY(ry1); cy++) {
         for (int cx = cellX(rx0); cx <= cellX(rx1); cx++) {
-            const int k = cy * gridW + cx;
+            const size_t k = raymath::gridIndex(cx, cy, gridW);
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 const int i = gridItems[j];
                 if (!(rx0 < wallX1[i] && rx1 > wallX0[i] && ry0 < wallY1[i] && ry1 > wallY0[i])) {
@@ -2095,7 +2095,7 @@ double Game::grenadeFloor(double x, double y, double h) const {
     }
     double top = 0;
     const int px = static_cast<int>(x), py = static_cast<int>(y);
-    const int k = cellY(py) * gridW + cellX(px);
+    const size_t k = raymath::gridIndex(cellX(px), cellY(py), gridW);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         const int i = gridItems[j];
         if (!(px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i])) {
@@ -3810,7 +3810,7 @@ struct BodyWorld : rag::World {
         }
         for (int cy = cell(y - m, l.gridH); cy <= cell(y + m, l.gridH); cy++) {
             for (int cx = cell(x - m, l.gridW); cx <= cell(x + m, l.gridW); cx++) {
-                const int k = cy * l.gridW + cx;
+                const size_t k = raymath::gridIndex(cx, cy, l.gridW);
                 for (int j = l.gridStart[k]; j < l.gridStart[k + 1]; j++) {
                     const int i = l.gridItems[j];
                     if (x - m < l.wallX1[i] && x + m > l.wallX0[i] && y - m < l.wallY1[i] && y + m > l.wallY0[i]) {

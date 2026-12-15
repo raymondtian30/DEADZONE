@@ -84,6 +84,7 @@ constexpr int kMaxLights = 32;  // nearest room/street lamps in a world view
 struct PointLight {
     float x, y, z, radius;
     float r, g, b;   // colour times strength
+    float floorZ = 0;   // base of the storey containing this light
 };
 
 constexpr int kSoldierBones = 15;
