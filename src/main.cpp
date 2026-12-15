@@ -273,6 +273,7 @@ int main(int argc, char** argv) {
                     : std::min(scripted ? 0.05 : bal::MAX_FRAME_TIME, static_cast<double>(GetFrameTime()));
             menuTime += dt;
             pad::Reader& gamepad = pad::reader();
+            gamepad.configureSticks(game.settings());
             gamepad.next(scripted ? pad::State() : readGamepad(), dt);
             if (!scripted && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
                 gamepad.keyboardMouseUsed();   // (prompts in controller glyphs can follow this, #63)
