@@ -101,8 +101,14 @@ public:
                                                                  : !cur_.button[b] && prev_.button[b];
     }
 
-    Vec2 move() const { return shapeStick(cur_.axis[LEFT_X], cur_.axis[LEFT_Y], bal::PAD_MOVE_DEAD, 1); }
-    Vec2 look() const { return shapeStick(cur_.axis[RIGHT_X], cur_.axis[RIGHT_Y], bal::PAD_LOOK_DEAD, bal::PAD_LOOK_CURVE); }
+    void configureSticks(const settings::Settings& s) {
+        moveDead_ = s.padMoveDeadzone;
+        lookDead_ = s.padDeadzone;
+        curve_ = s.padCurve;
+    }
+
+    Vec2 move() const { return shapeStick(cur_.axis[LEFT_X], cur_.axis[LEFT_Y], moveDead_, 1); }
+    Vec2 look() const { return shapeStick(cur_.axis[RIGHT_X], cur_.axis[RIGHT_Y], lookDead_, curve_); }
 
     // The look of this frame in mouse counts, for Game::addMouseLook. The game scales mouse counts by MOUSE
     // SENSITIVITY; dividing it out leaves CONTROLLER LOOK SPEED in charge (aim slowdown, vertical speed and invert Y
@@ -110,7 +116,8 @@ public:
     Vec2 lookCounts(const settings::Settings& s, double dt) const {
         const Vec2 l = look();
         const double k = bal::PAD_LOOK_SPEED * s.padSens / std::max(1e-6, s.mouseSens) * dt;
-        return {l.x * k, l.y * k};
+        // Game applies mouse inversion after combining both inputs.
+        return {l.x * k, l.y * k * (s.invertY == s.padInvertY ? 1 : -1)};
     }
 
     // The button an action is on, or BTN_NONE.
@@ -204,6 +211,7 @@ private:
         }
     }
 
+    double moveDead_ = bal::PAD_MOVE_DEAD, lookDead_ = bal::PAD_LOOK_DEAD, curve_ = bal::PAD_LOOK_CURVE;
     State cur_, prev_;
     bool trigger_[2] = {}, prevTrigger_[2] = {}, triggerRest_[2] = {};
     bool sprintLatch_ = false;
