@@ -988,8 +988,8 @@ void Game::occluders(double x1, double y1, double x2, double y2, int& wallsCross
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
-            if (wallHeight[i] < 0.7f) {
-                continue;  // low cover barely muffles anything
+            if (wallHeight[i] < 0.7f || isSlope(static_cast<size_t>(i))) {
+                continue;  // Nested hill rings describe terrain, not separate sound barriers.
             }
             if (std::find(seen, seen + std::min(wallsCrossed, 8), i) != seen + std::min(wallsCrossed, 8)) {
                 continue;
