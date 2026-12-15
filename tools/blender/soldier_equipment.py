@@ -5,6 +5,9 @@ import struct
 
 def equipment():
     vertices = []
+    # Both renderers mask off bit 6 for skinned materials. Mark detachable
+    # pack triangles independently of their palette region.
+    pack_bit = 0
 
     def triangle(a, b, c, bone, region):
         u = [j-i for i, j in zip(a, b)]
@@ -17,7 +20,7 @@ def equipment():
         # Match the reflected winding of the MPFB export.
         for p in (a, c, b):
             vertices.append(struct.pack("<6f4Bf4B4f", *p, *normal, 255, 255, 255, 255,
-                                        region*128 + 9, bone, 0, 0, 0, 1, 0, 0, 0))
+                                        region*128 + pack_bit + 9, bone, 0, 0, 0, 1, 0, 0, 0))
 
     def shell(rows, region, bone=1, sides=12, exponent=0.65):
         # Horizontal rounded cross sections (height, centre x/y, half width/depth).
@@ -53,6 +56,7 @@ def equipment():
         trim(x, y+.004, 1.084, .041, .034, .018, 2)
         trim(x, y+.034, 1.062, .010, .005, .020, 1)
 
+    pack_bit = 64
     # Pack, top flap, rear pocket, compression tapes and buckles.
     shell([(.95, 0, -.118, .109, .055), (1.01, 0, -.139, .145, .084),
            (1.24, 0, -.128, .151, .084), (1.32, 0, -.105, .118, .064)], 4)
@@ -66,6 +70,8 @@ def equipment():
                (1.17, x, -.233, .012, .012), (1.24, x, -.215, .012, .011),
                (1.316, x, -.159, .012, .012)], 1, sides=8)
         trim(x, -.243, 1.182, .020, .009, .016, 0)
+    pack_bit = 0
+    for sign in (-1, 1):
         # Front and rear straps meet above each shoulder.
         x = sign*.107
         for front in (False, True):
