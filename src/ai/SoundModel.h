@@ -17,6 +17,7 @@ enum class Category : uint8_t {
     Voice,
     Impact,
     Decoy,
+    DeathCry,
 };
 
 const char* label(Category c);
