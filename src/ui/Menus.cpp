@@ -537,11 +537,7 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile& profile) {
             kit_.melee = hoverMelee_;
         } else if (hoverUtil_ >= 0) {
             // One more of that utility (right-click: one fewer). Past the first three, each takes a backpack slot.
-            loadout::Loadout t = kit_;
-            t.utils[hoverUtil_] = std::min(bal::MAX_UTILS, t.utils[hoverUtil_] + 1);
-            if (pack::fits(t)) {
-                kit_ = t;
-            }
+            if (pack::utilityAdd(kit_, hoverUtil_) == pack::UtilityAdd::Available) ++kit_.utils[hoverUtil_];
         } else if (hoverRandom_) {
             randomizeLoadout(profile);
         }
@@ -2184,8 +2180,12 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         const std::string cnt = "x" + std::to_string(kit_.utils[i]);
         g.drawString(cnt, kColR + 120, y + kUtilH - 6);
         g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, hot ? 200 : 110));
-        g.drawString("CLICK +1   RIGHT-CLICK -1", kColR + 120 + g.stringWidth(cnt) + 14, y + kUtilH - 6);
+        const auto add = pack::utilityAdd(kit_, i);
+        std::string hint = add == pack::UtilityAdd::PackFull ? "PACK FULL"
+                         : add == pack::UtilityAdd::AtLimit ? "AT LIMIT" : "CLICK +1";
+        if (sel) hint += "   RIGHT-CLICK -1";
+        g.setColor(add == pack::UtilityAdd::Available ? RGBA(255, 255, 255, hot ? 200 : 140) : kGold);
+        g.drawString(hint, kColR + 120 + g.stringWidth(cnt) + 10, y + kUtilH - 6);
         if (!profile.unlocked(prog::UTIL, i)) {
             lockOverlay(g, kColR, y, kColRW, kUtilH, 14, prog::requiredRank(prog::UTIL, i));
         }
