@@ -385,6 +385,11 @@ void Game::shootOne() {
     const double hipK = 1.0 + (player.laserOn ? wd.hipSpread - 1.0 : 0.0) * (1.0 - ads01);   // a laser helps most from the hip
     double shotSpread = (wd.spread * (1.0 + (wd.pellets > 1 ? 0.0 : bloom)) + movePenalty + hipPenalty) * adsTighten * hipK
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel);
+    // Rapid aimed follow-ups with a marksman rifle retain more of the accumulated spread.
+    const int gun = player.slotWeapon[player.weapon];
+    if (gun == loadout::M110 || gun == loadout::SVD || gun == loadout::MK14) {
+        shotSpread *= 1.0 + ads01 * bloom;
+    }
     // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
     if (wd.pellets <= 1) {
         bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
@@ -3082,6 +3087,7 @@ void Game::addBulletHole(double x, double y, double height01, int wall, bool blo
     h.z = static_cast<float>(z);
     h.wall = best;
     h.blood = blood;
+    h.born = static_cast<float>(timeNow);
     h.mat = mat;
     storeBulletHole(h);
 }
