@@ -180,6 +180,7 @@ struct Enemy {
     double morale = 1.0;       // 0..1: low and he falls back (Tactic::Retreat), lower and a shout makes him yield
     double moraleQuietT = 99;  // seconds since the last scare or hit (he recovers only once it is quiet)
     bool surrendered = false;  // kneeling with his hands up, out of the fight until the player arrests him (or shoots him)
+    double unwatchedT = 0;     // surrendered and out of the player's sight this long: he gets up (#507)
     bool shotSurrendered = false;   // the player has already fired at him in this state (counted once against the grade)
 
     // ---- perception ----

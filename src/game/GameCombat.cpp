@@ -1588,10 +1588,30 @@ void Game::updateGame(double dt) {
     for (int piece = 0; piece < pieces; piece++) {
         const float over = footClear();
         const double tx = player.x + (velX != 0 ? stepX : 0), ty = player.y + (velY != 0 ? stepY : 0);
+        // Walking nearly straight at a door jamb (or a wall's end) with the way clear a hand's width to one side:
+        // slip sideways round it instead of stopping dead, so a narrow doorway does not snag you (#184).
+        auto slipPastJamb = [&]() {
+            const double ax = std::fabs(stepX), ay = std::fabs(stepY);
+            if (airborne || std::max(ax, ay) < 1e-9 || std::min(ax, ay) > 0.35 * std::max(ax, ay)) return false;
+            const bool alongX = ax > ay;   // the way you are going
+            const double len = std::max(ax, ay);
+            for (int o = 2; o <= bal::DOOR_JAMB_SLIP; o += 2) {
+                for (int side : {-1, 1}) {
+                    const double ox = alongX ? 0 : side * o, oy = alongX ? side * o : 0;
+                    if (!isFree(tx + ox, ty + oy, 22, over)) continue;
+                    const double sx = alongX ? 0 : side * std::min<double>(o, len), sy = alongX ? side * std::min<double>(o, len) : 0;
+                    if (!isFree(player.x + sx, player.y + sy, 22, over)) continue;
+                    player.x += sx;
+                    player.y += sy;
+                    return true;
+                }
+            }
+            return false;
+        };
         if (isFree(tx, ty, 22, over)) {
             player.x = tx;
             player.y = ty;
-        } else {
+        } else if (!slipPastJamb()) {
             // (In the air a bump keeps the take-off speed: rising past a sill or a crate's edge carries on over it.)
             if (isFree(tx, player.y, 22, over)) {
                 player.x = tx;
@@ -2023,7 +2043,7 @@ bool Game::grenadeBlocked(double x, double y, double h) const {
     const int rx1 = rx0 + 10, ry1 = ry0 + 10;
     for (int cy = cellY(ry0); cy <= cellY(ry1); cy++) {
         for (int cx = cellX(rx0); cx <= cellX(rx1); cx++) {
-            const int k = cy * gridW + cx;
+            const size_t k = raymath::gridIndex(cx, cy, gridW);
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 const int i = gridItems[j];
                 if (!(rx0 < wallX1[i] && rx1 > wallX0[i] && ry0 < wallY1[i] && ry1 > wallY0[i])) {
@@ -2075,7 +2095,7 @@ double Game::grenadeFloor(double x, double y, double h) const {
     }
     double top = 0;
     const int px = static_cast<int>(x), py = static_cast<int>(y);
-    const int k = cellY(py) * gridW + cellX(px);
+    const size_t k = raymath::gridIndex(cellX(px), cellY(py), gridW);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         const int i = gridItems[j];
         if (!(px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i])) {
@@ -3790,7 +3810,7 @@ struct BodyWorld : rag::World {
         }
         for (int cy = cell(y - m, l.gridH); cy <= cell(y + m, l.gridH); cy++) {
             for (int cx = cell(x - m, l.gridW); cx <= cell(x + m, l.gridW); cx++) {
-                const int k = cy * l.gridW + cx;
+                const size_t k = raymath::gridIndex(cx, cy, l.gridW);
                 for (int j = l.gridStart[k]; j < l.gridStart[k + 1]; j++) {
                     const int i = l.gridItems[j];
                     if (x - m < l.wallX1[i] && x + m > l.wallX0[i] && y - m < l.wallY1[i] && y + m > l.wallY0[i]) {
