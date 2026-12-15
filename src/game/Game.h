@@ -1599,6 +1599,7 @@ private:
     void drawEnemies(Canvas& g);
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop = 0);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
+    void drawOffscreenDetection(Canvas& g) const;   // #860: edge arrows for soldiers noticing you off screen
     void drawSoldierShadow(Canvas& g, const SoldierPose& pose) const;
     // The 3D soldier standing at world point (wx, wy), feet `feetDrop` units below the eye, facing `facing`; place
     // adds a topple (dead) as rotZ and a squash. Hidden by nearer scenery pixel by pixel.
