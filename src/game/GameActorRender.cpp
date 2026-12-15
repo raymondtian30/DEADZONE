@@ -38,13 +38,19 @@ void Game::drawEnemies(Canvas& g) {
     // Up on an upper floor, the soldiers on the ground outside are seen through a window with no glass left in it.
     std::vector<std::pair<const Enemy*, double>> who;
     who.reserve(enemies.size());
+    // The adjacent mesh is displaced half a unit beyond a storey. Its terrain is
+    // local to that floor, except that ragdoll joints already contain their height.
+    auto addOnFloor = [&](const Enemy& enemy, int level, double drop) {
+        const double hill = enemy.dead && enemy.rag.active ? 0.0 : slopeHeightOn(level, enemy.x, enemy.y);
+        who.push_back({&enemy, drop * (1.0 + 0.5 / WALL_WORLD_HEIGHT) - hill});
+    };
     for (const Enemy& enemy : enemies) {
         who.push_back({&enemy, 0.0});
     }
     if (groundBelow() && !brokenPanes.empty() && gpuWorldFrame) {   // the raycaster has no street below to stand them on
         for (const Enemy& enemy : levels[0].enemies) {
             if (outsideBuilding(enemy.x, enemy.y)) {
-                who.push_back({&enemy, 1.0});
+                addOnFloor(enemy, 0, 1.0);
             }
         }
     }
@@ -59,7 +65,7 @@ void Game::drawEnemies(Canvas& g) {
                 nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
             }
             if (inThisBuilding && nearWell) {
-                who.push_back({&enemy, -static_cast<double>(otherDz)});
+                addOnFloor(enemy, otherLevel, -otherDz);
             }
         }
     }
@@ -71,7 +77,7 @@ void Game::drawEnemies(Canvas& g) {
                 continue;
             }
             for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) {
-                who.push_back({&enemy, -1.0});
+                addOnFloor(enemy, u.level, -1.0);
             }
         }
     }

@@ -194,7 +194,10 @@ const float* Game::depthFor(bool otherFloor) const {
     if (!floorDepthFresh || floorDepth.size() != pixDepth.size()) {
         floorDepth.resize(pixDepth.size());
         for (size_t i = 0; i < pixDepth.size(); i++) {
-            floorDepth[i] = std::min(pixDepth[i], groundDepth[i]);
+            // Allow half a world unit of contact at the floor. The resolved depth
+            // can sample a slightly nearer point than the software foot pixel.
+            // Keep wall, railing and door depths exact.
+            floorDepth[i] = std::min(pixDepth[i], groundDepth[i] + 0.5f);
         }
         floorDepthFresh = true;
     }
