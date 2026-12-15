@@ -50,6 +50,11 @@ void leafCluster(w3d::MeshData& m, float cx, float cy, float cz, float rad, floa
         const float u[3] = {std::cos(ya) * s, std::sin(ya) * s, 0};
         const float v[3] = {-std::sin(ya) * std::sin(tilt) * s, std::cos(ya) * std::sin(tilt) * s, std::cos(tilt) * s};
         const uint32_t shade = ((h >> 20) & 1) ? leaf : (leaf & 0xfefefe) + 0x080a04;
+        // Keep the leaf centre within reach of a visible twig even when
+        // the random card faces edge-on or the crown clamp moves it.
+        const float origin[3] = {cx, cy, cz};
+        if (std::hypot(c[0]-cx, c[1]-cy, c[2]-cz) > s * .38f)
+            m.limb(origin, c, std::max(1.6f, s*.052f), std::max(1.f, s*.026f), 4, 0x746454, w3d::kBark);
         m.card(c, u, v, shade);
     }
 }
@@ -679,6 +684,12 @@ struct Game::WallMeshBuilder {
             return;
         }
         if (scanned("street_lamp_01", x0, y0, 0, x1, y1, top)) {
+            // Both scan levels end the post at 86% of the height and start
+            // the shade at 89%. Give the thin shaft a continuous metal core
+            // and overlap the opaque socket (92–94%) inside the cutout shade.
+            const float core = std::clamp(std::min(x1 - x0, y1 - y0) * 0.15f, 1.65f, 2.5f);
+            m.cylinder(cxw, cyw, 0.04f * top, 0.93f * top, core, 8, 0x46484e, kPlastic);
+            m.frustum(cxw, cyw, 0.85f * top, 0.906f * top, core, 1.5f * core, 8, 0x393c40, kPlastic);
             if (on) m.box(cxw - 8, cyw - 8, top - 4, cxw + 8, cyw + 8, top + 2,
                           0xffe6a8, kPlastic, 0.8f);
             return;
@@ -1013,6 +1024,10 @@ struct Game::WallMeshBuilder {
             leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf, cxw, cyw,
                         cr * 1.1f, 150.0f);
         }
+        // Carry the main stem through the centres of both crown clusters.
+        const float stem[3] = {cxw + lean, cyw + leanY, trunkTop};
+        const float tip[3] = {cxw + lean, cyw + leanY, crownZ + top * .14f};
+        m.limb(stem, tip, r * .46f, r * .12f, 6, bark, kBark);
         // The crown's top and middle.
         leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf,
                     cxw, cyw, cr * 1.1f, 150.0f);

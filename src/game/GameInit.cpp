@@ -5,6 +5,7 @@
 #include "game/Game.h"
 #include "core/MagWords.h"
 #include "core/Pack.h"
+#include "core/Objectives.h"
 #include "world/MapGenerator.h"
 
 using namespace cfg;
@@ -591,16 +592,20 @@ void Game::medkitKey() {
     shootMsg("MEDKIT READY  -  CLICK TO USE");
 }
 
+// Held door interactions take precedence over either press action.
+Game::InteractPress Game::interactPress() const {
+    if (player.health <= 0 || doorInFront() >= 0) return InteractPress::None;
+    const int i = objectiveInReach();
+    if (i >= 0 && objectives_[static_cast<size_t>(i)].kind == static_cast<int>(objective::Kind::Intel))
+        return InteractPress::Intel;
+    return InteractPress::Pickup;
+}
+
 void Game::interactKey() {
-    if (player.health <= 0 || doorInFront() >= 0) {
-        return;   // a door is in front: the held interact key opens it (or picks the lock)
-    }
-    if (objectiveInReach() >= 0 && objectives_[static_cast<size_t>(objectiveInReach())].kind == 1) {
-        takeObjective();   // intel in reach (a cache wants the key held)
-        return;
-    }
-    if (nearestItemDrop() >= 0) {
-        pickUpItem();   // something you dropped is at your feet
+    switch (interactPress()) {
+        case InteractPress::Intel: takeObjective(); break;
+        case InteractPress::Pickup: pickUpItem(); break;
+        case InteractPress::None: break;
     }
 }
 
