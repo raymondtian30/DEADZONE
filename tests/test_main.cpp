@@ -85,6 +85,7 @@
 #include "platform/ogre/LensReference.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
+#include "game/RayMath.h"
 #include "gfx/WorldModel.h"
 #include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
@@ -1852,7 +1853,7 @@ TEST(the_wall_over_a_door_is_plastered_on_the_room_side) {
             for (const w3d::Vert& v : m.v) {
                 // The patch's lower edge at the door head: the neighbouring wall's own skin runs floor to ceiling and
                 // has no corner there.
-                if (static_cast<int>(v.mat + 0.5f) != w3d::kPlaster || std::fabs(v.z - cfg::WALL_WORLD_HEIGHT * 0.68) > 0.5) continue;
+                if (static_cast<int>(v.mat + 0.5f) != w3d::kPlaster || std::fabs(v.z - cfg::WALL_WORLD_HEIGHT * cfg::DOOR_HEIGHT_FRAC) > 0.5) continue;
                 const double along = alongX ? v.x : v.y, across = alongX ? v.y : v.x;
                 const double a0 = alongX ? d.x : d.y, a1 = alongX ? d.x + d.w : d.y + d.h;
                 if (along >= a0 - 0.5 && along <= a1 + 0.5 && std::fabs(across - face0) < 0.35) {
@@ -4925,6 +4926,54 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
 }
 
+TEST(profile_version_and_checksum_reject_damage_before_mutating_progress) {
+    const std::string path = "build/test_profile_schema.txt";
+    auto write = [&](const std::string& s) { std::ofstream(path) << s; };
+    auto read = [&]() {
+        std::ifstream in(path);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    Profile p;
+    write("money 312\nxp 23\n");
+    CHECK(p.load(path) && p.money == 312 && p.xp == 23);
+    CHECK(p.save(path));
+    const std::string good = read();
+    CHECK(good.find("profile_version " + std::to_string(Profile::kVersion) + "\n") == 0);
+    Profile restored;
+    CHECK(restored.load(path) && restored.money == 312);
+    std::string changed = good;
+    changed.at(changed.find("312")) = '9';
+    for (const auto& bad : std::vector<std::string>{"", "invalid", "profile_version nope\nmoney 1\n",
+             good.substr(0, good.size() / 2), changed}) {
+        write(bad);
+        CHECK(!restored.load(path));
+        CHECK(restored.money == 312 && restored.xp == 23);
+    }
+    // A version 1 file (version line, no checksum yet) still loads.
+    write("profile_version 1\nmoney 44\n");
+    CHECK(restored.load(path) && restored.money == 44 && !restored.fromNewerBuild());
+    // A newer build's file loads, and the game plays from it without writing over it.
+    write("profile_version 9\nmoney 1\n");
+    CHECK(restored.load(path) && restored.fromNewerBuild());
+    // A damaged file the game cannot read is not written over either.
+    write(changed);
+    Audio audio;
+    GameOptions opts;
+    opts.profilePath = path;
+    opts.layout = 0;
+    opts.seed = 1;
+    {
+        Game game(audio, "assets", opts);
+        game.saveProfile();
+    }
+    CHECK(read() == changed);
+    std::remove(path.c_str());
+    Game fresh(audio, "assets", opts);
+    fresh.saveProfile();
+    CHECK(restored.load(path));
+    std::remove(path.c_str());
+}
+
 TEST(profile_saves_and_loads_what_you_own) {
     const std::string path = "build/test_profile.txt";
     Profile a;
@@ -5760,6 +5809,52 @@ TEST(a_deployed_gun_uses_its_attachments) {
     t.run(0.8, aim);
     plain.run(0.8, aim);
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
+}
+
+TEST(the_tritium_dot_sits_on_the_front_post_of_every_long_gun) {
+    // #410: a model-file gun's tritium dot was put 5% of the gun's length back from the muzzle when its align file
+    // gives sight_y, wherever the front post really is: it floated in the air (5 cm ahead of the HK416's post).
+    // Every long gun on open sights: the dot (its own colour) touches some other part of the gun, within 0.5 mm.
+    const RGBA dot(200, 255, 200);
+    int checked = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        const loadout::GunStyle st = loadout::def(w).style;
+        if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
+            continue;   // (handguns: their own night-sight dots)
+        }
+        gunmodel::Params p;
+        p.weapon = w;
+        const gunmodel::Result r = gunmodel::build(p);
+        double d0[3] = {1e9, 1e9, 1e9}, d1[3] = {-1e9, -1e9, -1e9};
+        bool hasDot = false;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0 || !(q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
+            hasDot = true;
+            for (int i = 0; i < q.n; i++) {
+                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                for (int a = 0; a < 3; a++) { d0[a] = std::min(d0[a], v[a]); d1[a] = std::max(d1[a], v[a]); }
+            }
+        }
+        if (!hasDot) continue;
+        double nearest = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0 || (q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
+            double q0[3] = {1e9, 1e9, 1e9}, q1[3] = {-1e9, -1e9, -1e9};
+            for (int i = 0; i < q.n; i++) {
+                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                for (int a = 0; a < 3; a++) { q0[a] = std::min(q0[a], v[a]); q1[a] = std::max(q1[a], v[a]); }
+            }
+            double g2 = 0;
+            for (int a = 0; a < 3; a++) {
+                const double g = std::max({0.0, q0[a] - d1[a], d0[a] - q1[a]});
+                g2 += g * g;
+            }
+            nearest = std::min(nearest, std::sqrt(g2));
+        }
+        CHECK_MSG(nearest <= 0.0005, "%s: the tritium dot is %.1f mm from the gun", loadout::def(w).name, nearest * 1000);
+        checked++;
+    }
+    CHECK(checked >= 10);
 }
 
 // Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
@@ -6843,6 +6938,45 @@ TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
     t.jumpKey();
     t.run(1.0);
     CHECK(t.player().health == 100);
+}
+
+// A section cleared while you are upstairs opens its ground-floor gate: back down, it is unsealed and unlocked, and
+// the door cache matches the door (#513).
+TEST(a_gate_unsealed_from_an_upper_floor_is_open_on_the_way_back_down) {
+    std::unique_ptr<GameTest> t;
+    Stair up{};
+    for (int layout = 4; layout < 9 && !t; ++layout) {
+        for (uint64_t seed = 1; seed <= 6 && !t; ++seed) {
+            auto g = std::make_unique<GameTest>(layout, seed, false);
+            if (g->stageCount() < 2 || g->gateRect(0).width <= 0) continue;
+            for (const Stair& s : g->stairs()) {
+                if (s.up && g->stageOf(s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0) == 0) {
+                    up = s;
+                    t = std::move(g);
+                    break;
+                }
+            }
+        }
+    }
+    CHECK(t != nullptr);
+    if (!t) return;
+    t->enemies().clear();
+    CHECK(t->gateSealed(0));
+    t->climb(up);
+    CHECK(t->floorNow() != 0);
+    t->completeStageNow(0);
+    Stair down{};
+    bool found = false;
+    for (const Stair& s : t->stairs()) {
+        if (!s.up) { down = s; found = true; break; }
+    }
+    CHECK(found);
+    if (!found) return;
+    t->enemies().clear();
+    t->climb(down);
+    CHECK(t->floorNow() == 0);
+    CHECK(!t->gateSealed(0) && !t->gateLocked(0));
+    CHECK(t->gateBoxSolid(0) == t->gateClosed(0));
 }
 
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
@@ -8606,6 +8740,33 @@ TEST(the_objective_line_tells_intel_jobs_apart_by_section) {
               && line.find(std::to_string(intel.size()) + " INTEL TAKEN, EXTRACT WITH THEM") != std::string::npos, "\"%s\"", line.c_str());
 }
 
+// A solid wall between you and the intel blocks the prompt and the pick-up; a nearer blocked one does not hide a
+// reachable one (#536).
+TEST(intel_cannot_be_taken_through_a_wall) {
+    GameTest t;
+    t.setMap({{1040, 800, 20, 400}});
+    t.placePlayer(1000, 1000, 0);
+    Objective intel;
+    intel.kind = static_cast<int>(objective::Kind::Intel);
+    intel.x = 1088;
+    intel.y = 1000;
+    t.objectivesMut() = {intel};
+    CHECK(t.objectiveNear() < 0);
+    t.interact();
+    CHECK(!t.objectivesList()[0].carried);
+    Objective open = intel;
+    open.x = 1000;
+    open.y = 1085;   // farther, on this side of the wall
+    t.objectivesMut().push_back(open);
+    CHECK(t.objectiveNear() == 1);
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.objectivesMut() = {intel};
+    CHECK(t.objectiveNear() == 0);
+    t.interact();
+    CHECK(t.objectivesList()[0].carried);
+}
+
 // ---- #70: a standard map is a one-section operation: clear it, then extract where you came in
 TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     struct Operation {
@@ -9093,6 +9254,32 @@ TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
     t.unsealGate(0);
     t.run(6.0, pick);
     CHECK(!t.gateLocked(0));
+}
+
+TEST(clearing_a_stage_upstairs_unlocks_the_ground_gate_and_preserves_collision_until_opened) {
+    GameTest t(5, 1, true);
+    const IRect r = t.gateRect(0);
+    CHECK(t.gateSealed(0) && t.gateLocked(0));
+    const bool upstairs = t.climbToUpperFloor();
+    CHECK(upstairs);
+    if (!upstairs) return;
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.level() != 0 && t.stageDone(0));
+    CHECK(t.changeFloorByFirstFlight(false));
+    CHECK(t.level() == 0);
+    if (t.level() != 0) return;
+    CHECK(!t.gateSealed(0) && !t.gateLocked(0) && t.gateClosed(0));
+    const double x = r.x + r.width / 2.0, y = r.y + r.height / 2.0;
+    const bool horizontal = r.width > r.height;
+    const double dx = horizontal ? 0 : 90, dy = horizontal ? 90 : 0;
+    t.placePlayer(x + dx, y + dy, horizontal ? -cfg::kPi / 2 : cfg::kPi);
+    CHECK(!t.los(x + dx, y + dy, x - dx, y - dy));
+    InputState use;
+    use.interact = true;
+    t.run(1.5, use);
+    CHECK(!t.gateClosed(0));
+    CHECK(t.los(x + dx, y + dy, x - dx, y - dy));
 }
 
 TEST(a_cleared_stage_gate_stays_shut_until_the_player_opens_it) {
@@ -13055,8 +13242,9 @@ TEST(appearance_options_are_saved_clamped_and_change_the_soldier_and_gloves) {
     Profile q;
     CHECK(q.load(path));
     CHECK(q.skin == 4 && q.face == 2 && q.vestStyle == 3 && q.gloves == 1 && q.pack == 1);
-    // A hand-edited file cannot push an option out of range.
-    FILE* f = std::fopen(path.c_str(), "a");
+    // A hand-written file cannot push an option out of range. (Edits to a saved file break its checksum and the file
+    // is refused, #519; a hand-written one has no version line and is read as an old file.)
+    FILE* f = std::fopen(path.c_str(), "w");
     if (f != nullptr) {
         std::fputs("skin 99\nface -4\npack 77\n", f);
         std::fclose(f);
@@ -14626,6 +14814,92 @@ TEST(every_door_on_the_large_maps_opens_onto_floor_on_both_sides) {
     }
 }
 
+TEST(generated_doors_are_person_sized_and_always_hold_a_whole_nav_cell) {
+    // #184: a single door is kDoorW (64) wide, an exterior double door kDoubleDoorW (100);
+    // only the large maps' stage gates (120) are wider doors. Every doorway of 100 or less keeps a whole 40-unit
+    // NavGrid cell inside it, so a soldier's route always has a walkable cell column through it.
+    int singles = 0, doubles = 0;
+    std::function<void(const MapLayout&, int, int)> walk = [&](const MapLayout& m, int layout, int seed) {
+        auto holdsCell = [&](int start, int width, const char* what) {
+            const int first = (start + NavGrid::CELL - 1) / NavGrid::CELL * NavGrid::CELL;
+            CHECK_MSG(first + NavGrid::CELL <= start + width, "layout %d seed %d: %s at %d, %d wide holds no nav cell",
+                      layout, seed, what, start, width);
+        };
+        for (const Door& d : m.doors) {
+            const bool alongX = d.w > d.h;
+            const int width = static_cast<int>(alongX ? d.w : d.h), start = static_cast<int>(alongX ? d.x : d.y);
+            CHECK_MSG(width <= MapGenerator::kDoubleDoorW || width == 120, "layout %d seed %d: a door %d wide", layout,
+                      seed, width);
+            singles += width == MapGenerator::kDoorW;
+            doubles += width == MapGenerator::kDoubleDoorW;
+            if (width <= MapGenerator::kDoubleDoorW) holdsCell(start, width, "door");
+            // It slides its own width, so it never pokes out past a short wall end.
+            CHECK(std::abs(alongX ? d.slideX : d.slideY) <= width);
+        }
+        for (const IRect& a : m.arches) {
+            const int width = std::max(a.width, a.height);
+            if (width <= MapGenerator::kDoubleDoorW) holdsCell(a.width > a.height ? a.x : a.y, width, "opening");
+        }
+        for (const auto& f : m.floors) {
+            if (f) walk(*f, layout, seed);
+        }
+    };
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (int seed = 1; seed <= 4; seed++) {
+            Rng rng(static_cast<uint64_t>(seed) * 17 + layout);
+            walk(MapGenerator::generate(rng, layout), layout, seed);
+        }
+    }
+    CHECK_MSG(singles > 50, "%d single doors", singles);
+    CHECK_MSG(doubles > 0, "%d double doors", doubles);
+}
+
+TEST(a_soldier_and_the_player_get_through_a_single_door) {
+    // #184: a 64-wide door in a 22-thick wall at x = 2000, its gap on the nav grid as the generator lays it.
+    const int w = MapGenerator::kDoorW;
+    const int gs = 45 * NavGrid::CELL - 12;
+    CHECK(MapGenerator::snapGapPos(gs + w / 2 + 7, w) == gs + w / 2);
+    CHECK(MapGenerator::snapGapPos(gs + w / 2 - 19, w) == gs + w / 2);
+    const std::vector<IRect> wall{{2000, 1000, 22, gs - 1000}, {2000, gs + w, 22, 1200}};
+    const Door shut(2000, gs, 22, w, 0, w);
+    {
+        // A soldier sent through it opens it and walks on.
+        GameTest t;
+        t.setMap(wall, {shut});
+        t.addEnemy(1800, gs + w / 2, 0, bal::Personality::Cautious, false);
+        t.placePlayer(3800, 3200, 0);
+        t.setGrace(0);
+        const Vec2 goal{2300, gs + w / 2.0};
+        t.run(15.0, {}, [&]() {
+            Enemy& s = t.enemy(0);
+            if (s.x < 2150) {
+                s.aw.state = AwareState::Unaware;
+                t.goTo(s, goal, 1);
+            }
+        });
+        CHECK_MSG(t.enemy(0).x > 2100, "soldier stuck at %.0f,%.0f", t.enemy(0).x, t.enemy(0).y);
+    }
+    Door open = shut;
+    open.open01 = 1;
+    for (double off : {0.0, 9.0, -9.0, 14.0, -14.0}) {
+        // The player walking straight at it, centred or a little off (then he slips round the jamb).
+        GameTest t;
+        t.setMap(wall, {open});
+        t.placePlayer(1880, gs + w / 2 + off, 0);
+        t.run(3.0, held(true));
+        CHECK_MSG(t.player().x > 2100, "offset %.0f: player stuck at %.0f,%.0f", off, t.player().x, t.player().y);
+    }
+    {
+        // Into plain wall he does not slide along it.
+        GameTest t;
+        t.setMap(wall, {open});
+        t.placePlayer(1900, 1400, 0);
+        t.run(2.0, held(true));
+        CHECK(std::abs(t.player().y - 1400) < 0.5);
+        CHECK(t.player().x < 2000 - 21);
+    }
+}
+
 TEST(the_last_soldiers_are_marked_on_other_floors_too) {
     // A soldier of the current section upstairs (or in a basement) gets a marker, with which way he is.
     GameTest t(5, 1, true);
@@ -15373,6 +15647,14 @@ TEST(the_held_gun_is_rebuilt_for_a_new_kit) {
     CHECK(t.heldGunPolys() == m4 && t.heldMuzzle().z == m4Muzzle.z);
 }
 
+// Grid cells are indexed in size_t: a row past INT_MAX / gridW still lands on the right cell (#523).
+TEST(grid_cell_index_does_not_overflow_int) {
+    CHECK(raymath::gridIndex(3, 2, 10) == 23);
+    const size_t big = raymath::gridIndex(7, 50000, 50000);
+    CHECK(big == size_t{50000} * 50000 + 7);
+    CHECK(big > static_cast<size_t>(std::numeric_limits<int>::max()));
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
@@ -15689,7 +15971,7 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
 TEST(doorways_are_framed_in_their_own_wall) {
     using namespace w3d;
     GameTest t(0, 1);
-    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT), doorH = H * 0.68f;
+    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT), doorH = H * static_cast<float>(cfg::DOOR_HEIGHT_FRAC);
     for (const WallMat wm : {WallMat::Brick, WallMat::Plaster}) {
         t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
         t.addZone({0, 0, cfg::MAP_W, 900}, ZoneType::Street);
@@ -16797,6 +17079,30 @@ TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
     CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
     CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
     std::remove(path.c_str());
+}
+
+// The support hand holds a foregrip wherever it is slid on the under rail (#511); with no foregrip it stays put.
+TEST(the_support_hand_follows_a_slid_foregrip) {
+    auto frontHandZ = [](int grip, double slide) {
+        gunmodel::Params p;
+        p.weapon = loadout::M4;
+        p.fit[attach::GRIP] = grip;
+        p.fit.gripSlide = slide;
+        p.fit.clampMounts(p.weapon);
+        const gunmodel::Result g = gunmodel::build(p);
+        double front = -1e9;   // the hands' foremost point (the support hand is the one ahead)
+        for (const m3::Poly3& q : g.model.polys)
+            if (q.layer >= 1 && q.color.r == p.glove.r && q.color.g == p.glove.g && q.color.b == p.glove.b)
+                for (int i = 0; i < q.n; ++i) front = std::max(front, q.p[i].z);
+        return std::make_pair(front * 100.0, p.fit.gripSlide);   // (the model is in metres, slides in cm)
+    };
+    for (int grip : {attach::VERTICAL_GRIP, attach::ANGLED_GRIP}) {
+        const auto home = frontHandZ(grip, 0), back = frontHandZ(grip, -30);
+        CHECK(back.second < home.second);   // the rail let it go back
+        CHECK_MSG(std::fabs((home.first - back.first) - (home.second - back.second)) < 0.75, "grip %d: hand %.2f, grip %.2f",
+                  grip, home.first - back.first, home.second - back.second);
+    }
+    CHECK(frontHandZ(attach::NONE, 0).first == frontHandZ(attach::NONE, -30).first);
 }
 
 TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
@@ -20960,6 +21266,51 @@ TEST(a_surrendered_soldier_is_out_of_the_fight_no_listener_no_alarm_no_radio) {
     // Not a hunter in the squad logic, and the others' death does not alarm him.
     t.kill(t.enemy(1));
     CHECK(t.enemy(0).aw.state == AwareState::Unaware && t.enemy(0).surrendered);
+}
+
+// Left alone out of your sight, a surrendered man gets up, alert, and falls back; while you watch him he stays down
+// (#507). His rifle lies in front of him while he kneels: the pose builds it on the ground in both renderers.
+TEST(a_surrendered_soldier_left_unwatched_gets_up_and_falls_back) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Enemy& e = t.addEnemy(1400, 1800, cfg::kPi, Personality::Flanker);
+    e.aw.state = AwareState::Combat;
+    t.surrender(e);
+    const double facing = t.enemy(0).facing;
+    t.run(bal::SURRENDER_STAND_DOWN + 5);
+    CHECK(t.enemy(0).surrendered);                 // watched from 400 units: he stays on his knees
+    CHECK(t.enemy(0).facing == facing);            // and still, over his rifle
+    t.placePlayer(1000 - bal::SURRENDER_WATCH_DIST - 400, 1800, 0);
+    t.run(bal::SURRENDER_STAND_DOWN - 1);
+    CHECK(t.enemy(0).surrendered);
+    t.run(1.5);
+    CHECK(!t.enemy(0).surrendered);
+    CHECK(t.enemy(0).aw.atLeast(AwareState::Alert));
+    CHECK_MSG(t.enemy(0).tactic == Tactic::Retreat, "tactic %d morale %.3f aw %d", static_cast<int>(t.enemy(0).tactic), t.enemy(0).morale, static_cast<int>(t.enemy(0).aw.state));
+    SoldierPose kneel;
+    kneel.armed = false;
+    kneel.handsUp = true;
+    CHECK(!buildSoldierWeapon(kneel, 1).polys.empty());   // the rifle, on the ground
+    SoldierPose bare;
+    bare.armed = false;
+    CHECK(buildSoldierWeapon(bare, 1).polys.empty());
+}
+
+// Gunners and snipers lose heart too (#507): a broken one leaves his post and falls back like a rifleman.
+TEST(a_posted_soldier_who_loses_heart_falls_back) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Enemy& e = t.addEnemy(1600, 1800, cfg::kPi, Personality::Flanker);
+    e.type = EnemyType::MachineGunner;
+    e.aw.state = AwareState::Combat;
+    e.morale = 0.05;
+    CHECK(e.posted());
+    t.run(0.2);
+    CHECK(t.enemy(0).tactic == Tactic::Retreat || t.enemy(0).surrendered);
 }
 
 TEST(holding_the_interact_key_restrains_a_kneeling_soldier_and_pays_more_than_a_kill) {
