@@ -66,6 +66,29 @@ TEST(alt_enter_restores_borderless_without_deploying) {
     CHECK(!ui.playing());
 }
 
+TEST(menu_frames_flush_pending_profile_changes_without_a_gameplay_tick) {
+    std::remove(kProfile);
+    Audio audio;
+    Game game(audio, "assets", options(kProfile));
+    platform::GameLaunch launch;
+    platform::GameUi ui(audio, game, launch);
+    game.profile().money = 110;
+    game.requestProfileSave();
+    game.profile().money = 240;
+    game.requestProfileSave();
+    Profile disk;
+    CHECK(!disk.load(kProfile));
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    CHECK(ui.update(frame, kSize));
+    CHECK(!game.profileDirty());
+    CHECK(disk.load(kProfile) && disk.money == 240);
+    game.profile().money = 320;
+    CHECK(ui.update(frame, kSize));
+    CHECK(disk.load(kProfile) && disk.money == 240);
+}
+
 TEST(map_difficulty_click_applies_when_deploying) {
     Audio audio;
     Game game(audio, "assets", options(""));
@@ -153,6 +176,30 @@ TEST(the_metal_ui_requests_menu_and_mission_music) {
     CHECK(bui.update(bag, kSize));
     CHECK(!bui.playing());
     CHECK(bagAudio.musicTarget(music::EXPLORE) == paused);
+}
+
+// A backpack bound to a wheel step opens and closes from the wheel, like a key (#559).
+TEST(a_wheel_bound_backpack_opens_and_closes_from_the_wheel) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    settings::Settings s = game.settings();
+    s.rebind(settings::ACT_INVENTORY, settings::kWheelUp);
+    game.setSettings(s);
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    CHECK(ui.playing());
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    frame.wheel = 1;
+    CHECK(ui.update(frame, kSize));
+    CHECK(!ui.playing());   // opened
+    platform::InputFrame idle;
+    idle.focused = true;
+    idle.dt = 0.5f;   // (past the wheel's repeat guard)
+    CHECK(ui.update(idle, kSize));
+    CHECK(ui.update(frame, kSize));
+    CHECK(ui.playing());    // and closed again
 }
 
 int main(int argc, char** argv) {

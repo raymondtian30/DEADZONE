@@ -49,6 +49,17 @@ class ReadmeTests(unittest.TestCase):
         base = b"a\nb\n"
         self.assertEqual(both_added(b"a\nmain\nb\n", base, b"a\npr\nb\n"), b"a\nmain\npr\nb\n")
         self.assertIsNone(both_added(b"a\nmain\n", base, b"a\npr\n"))   # both changed b: not an addition
+        # Two tests added before the same one: each keeps its own closing brace (merge-file --union shared it).
+        base = b"TEST(a) {\n}\n\nTEST(z) {\n}\n"
+        main = b"TEST(a) {\n}\n\nTEST(m) {\n    m();\n}\n\nTEST(z) {\n}\n"
+        pr = b"TEST(a) {\n}\n\nTEST(p) {\n    p();\n}\n\nTEST(z) {\n}\n"
+        merged = both_added(main, base, pr)
+        self.assertEqual(merged.count(b"{"), merged.count(b"}"))
+        self.assertEqual(merged.count(b"TEST("), 4)
+        self.assertLess(merged.index(b"TEST(m)"), merged.index(b"TEST(p)"))
+        self.assertTrue(merged.endswith(b"TEST(z) {\n}\n"))
+        # An edit elsewhere on either side still applies.
+        self.assertEqual(both_added(b"x\na\nb\n", b"a\nb\n", b"a\nb\ny\n"), b"x\na\nb\ny\n")
 
     def test_added_lines_merge_for_retest(self):
         old = os.getcwd()

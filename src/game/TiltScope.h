@@ -17,6 +17,23 @@ struct TiltScope {
         g.scale(s, s);
         g.translate(-ax, -ay);
     }
+    // Ground artwork is authored as a flattened ellipse. Map its depth axis
+    // along the floor toward the camera, separately from its lateral axis.
+    // The two columns are the derivatives of the perspective divide at the
+    // anchor. flatness is the original height / width of a circular footprint.
+    void ground(const Game& game, double ax, double ay, double flatness) {
+        if (!ok || !game.tilted()) return;
+        double ox, oy, scale;
+        if (!game.tiltPoint(ax, ay, ox, oy, &scale)) return;
+        const double f = game.focal();
+        const double right = (ax - cfg::WIDTH * 0.5) / f;
+        const double down = (ay - game.cameraHorizon()) / f;
+        const double k = scale * scale / flatness;
+        const double shear = right * std::cos(game.player.pitch) * k;
+        const double vertical = down * k;
+        g.setTransform(saved * Affine{scale, 0, shear, vertical,
+                                      ox - ax * scale - ay * shear, oy - ay * vertical});
+    }
     ~TiltScope() { g.setTransform(saved); }
     TiltScope(const TiltScope&) = delete;
     TiltScope& operator=(const TiltScope&) = delete;
