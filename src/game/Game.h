@@ -1309,6 +1309,8 @@ private:
     bool grenadeBlocked(double x, double y, double h) const;    // a throw at this spot and height hits something
     double grenadeFloor(double x, double y, double h) const;    // what it lands on: the ground or a large prop's top
     bool grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const;   // a throw at a window pane: through it
+    enum class InteractPress { None, Intel, Pickup };
+    InteractPress interactPress() const;
     int nearestItemDrop() const;       // the dropped item within reach of the player, or -1
     void pickUpItem();                 // F: take it back into the backpack
     static std::string itemDropName(const ItemDrop& it);
