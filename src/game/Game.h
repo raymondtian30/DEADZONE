@@ -513,7 +513,7 @@ public:
     }
     PreviewHandles gunPreview(Canvas* g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
                               double time, bool still, double viewYaw, double viewPitch, double zoom) const;
-    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
+    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double yaw) const;
     void toggleNvg();
     // T: the ammo check (realistic UI system 4). The gun comes round, the support hand slides the magazine part way
     // out so its witness holes and top round show, then a glance down at the pouches on the rig. No numbers.
@@ -1309,6 +1309,8 @@ private:
     bool grenadeBlocked(double x, double y, double h) const;    // a throw at this spot and height hits something
     double grenadeFloor(double x, double y, double h) const;    // what it lands on: the ground or a large prop's top
     bool grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const;   // a throw at a window pane: through it
+    enum class InteractPress { None, Intel, Pickup };
+    InteractPress interactPress() const;
     int nearestItemDrop() const;       // the dropped item within reach of the player, or -1
     void pickUpItem();                 // F: take it back into the backpack
     static std::string itemDropName(const ItemDrop& it);
