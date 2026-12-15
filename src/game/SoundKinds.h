@@ -65,6 +65,7 @@ inline GunClass gunClassForEnemy(EnemyType type) {
         case EnemyType::MachineGunner: return GunClass::Lmg;
         case EnemyType::Sniper: return GunClass::Sniper;
         case EnemyType::Rifleman: return GunClass::Rifle;
+        case EnemyType::Heavy: return GunClass::Rifle;
     }
     return GunClass::Rifle;
 }
