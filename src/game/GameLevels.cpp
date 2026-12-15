@@ -985,7 +985,13 @@ void Game::updateWellFire(double dt) {
                 continue;
             }
             if (e.wellSeen == 0) {
-                e.reaction = (alert ? bal::REACTION_ALERT : bal::REACTION_UNAWARE) * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3);
+                // #763: the same difficulty and noticing terms as on your own floor (perceive). (No shadow term:
+                // through the well he sees you against the opening.)
+                const double fovRad = toRadians(fovDeg);
+                e.reaction = (alert ? bal::REACTION_ALERT : bal::REACTION_UNAWARE) * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3)
+                        * diff().reaction
+                        * reactionNotice(d / range, d < bal::NEAR_SENSE ? 0.0 : rel / (fovRad / 2), 0.0, envLook.detect);
+                e.reaction = std::max(e.reaction, bal::REACTION_FLOOR * diff().reaction);
             }
             e.wellSeen += dt;
             e.reaction -= dt;
@@ -1026,11 +1032,13 @@ void Game::updateWellFire(double dt) {
             pings.emplace_back(e.x, e.y);
             // A real round down (or up) the well, along the line he sees you by (seesThroughWell: his eye to yours
             // through the opening). It flies in this floor's frame, so it can miss, hit cover or hit you.
-            const double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * bal::AIM_SPREAD * e.prof().aim * e.stats().aim * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED);
+            const double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * bal::AIM_SPREAD * e.prof().aim * e.stats().aim * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
+                    * diff().aimSpread;   // (#763: difficulty, as fireEnemyShot)
             const double ang = std::atan2(player.y - e.y, player.x - e.x) + err;
             Bullet b = Bullet::enemyShot(e.x, e.y, ang);
             b.tracer = e.nextRoundIsTracer();
-            b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
+            b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage
+                    * diff().enemyDamage;   // (#763: difficulty, as fireEnemyShot)
             b.height01 = dz + 0.8;
             b.vVel = (eyeFrac() - b.height01) / std::max(1.0, d) * b.speed;
             b.groundH = std::min(0.0, static_cast<double>(dz)) - 0.05;
