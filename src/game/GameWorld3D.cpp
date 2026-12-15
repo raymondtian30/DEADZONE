@@ -127,7 +127,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
         }
         if (x <= c0) {   // boot deck, rounded over the tail
             const float k = -L + kRound;
-            if (x >= k) return belt - 2 - (c0 - x) / std::max(1.0f, c0 - k);
+            if (x >= k) return belt - 1 - 2 * (c0 - x) / std::max(1.0f, c0 - k);
             const float d = std::min(kRound, k - x);
             return belt - 3 - kRound + std::sqrt(kRound * kRound - d * d);
         }
@@ -251,7 +251,12 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
     const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
-    const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
+    // The shell ends at belt - 1. A recessed rubber gasket bridges it to
+    // the panes so the glass bottom never shares the paint's depth plane.
+    const float glassBase = belt + 0.5f;
+    const float trim = W - inset + 0.9f;
+    m.box(c0 - 0.6f, -trim, belt - 2, c1 + 0.6f, trim, glassBase + 0.45f, 0x191d20, kRubber, 0, false);
+    const float glass[8][3] = {{c0, -W + inset, glassBase}, {c1, -W + inset, glassBase}, {c1, W - inset, glassBase}, {c0, W - inset, glassBase},
                                {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
                                {c1 - rake, W - inset - 4, roof}, {c0 + rake * 0.7f, W - inset - 4, roof}};
     if (glassOut) {
