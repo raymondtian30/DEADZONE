@@ -6892,6 +6892,45 @@ TEST(restarting_mid_window_fall_leaves_the_next_jump_harmless) {
     CHECK(t.player().health == 100);
 }
 
+// A section cleared while you are upstairs opens its ground-floor gate: back down, it is unsealed and unlocked, and
+// the door cache matches the door (#513).
+TEST(a_gate_unsealed_from_an_upper_floor_is_open_on_the_way_back_down) {
+    std::unique_ptr<GameTest> t;
+    Stair up{};
+    for (int layout = 4; layout < 9 && !t; ++layout) {
+        for (uint64_t seed = 1; seed <= 6 && !t; ++seed) {
+            auto g = std::make_unique<GameTest>(layout, seed, false);
+            if (g->stageCount() < 2 || g->gateRect(0).width <= 0) continue;
+            for (const Stair& s : g->stairs()) {
+                if (s.up && g->stageOf(s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0) == 0) {
+                    up = s;
+                    t = std::move(g);
+                    break;
+                }
+            }
+        }
+    }
+    CHECK(t != nullptr);
+    if (!t) return;
+    t->enemies().clear();
+    CHECK(t->gateSealed(0));
+    t->climb(up);
+    CHECK(t->floorNow() != 0);
+    t->completeStageNow(0);
+    Stair down{};
+    bool found = false;
+    for (const Stair& s : t->stairs()) {
+        if (!s.up) { down = s; found = true; break; }
+    }
+    CHECK(found);
+    if (!found) return;
+    t->enemies().clear();
+    t->climb(down);
+    CHECK(t->floorNow() == 0);
+    CHECK(!t->gateSealed(0) && !t->gateLocked(0));
+    CHECK(t->gateBoxSolid(0) == t->gateClosed(0));
+}
+
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
     GameTest* tp = nullptr;
     Stair up{};
