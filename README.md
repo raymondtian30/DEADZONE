@@ -455,7 +455,7 @@ Mouse look responds immediately by default. Enable **Mouse Smoothing** under Con
 
 Menu and HUD panels use a thin top highlight so the backdrop stays even behind previews and text.
 
-Open **Settings** from the start menu or the pause menu. The settings come on two pages, GAME (controls and comfort) and AUDIO: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
+Open **Settings** from the start menu or the pause menu. The settings come on three pages, GAME (controls and comfort), AUDIO and CONTROLLER: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
 
 | Setting | What it does |
 |---|---|
