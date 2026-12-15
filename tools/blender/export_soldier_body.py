@@ -135,54 +135,10 @@ for ring in range(5):
         for t,a in ((t0,a0),(t0,a1),(t1,a1),(t0,a0),(t1,a1),(t1,a0)):
             add(shell(t,a),normal(t,a),(255,255,255,255),384.0,[2,0,0,0],[1,0,0,0])
 
-# Boots: closed boot shape weighted to foot and toe bones.
-# Left foot (bone 11), right foot (bone 14)
-def boot(lo, hi, color, bone, region=1):
-    x0,y0,z0 = lo; x1,y1,z1 = hi
-    faces = [((x0,y0,z0),(x0,y1,z0),(x0,y1,z1),(x0,y0,z1),(-1,0,0)),
-             ((x1,y0,z0),(x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(1,0,0)),
-             ((x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(0,0,-1)),
-             ((x0,y0,z1),(x0,y1,z1),(x1,y1,z1),(x1,y0,z1),(0,0,1)),
-             ((x0,y0,z0),(x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(0,-1,0)),
-             ((x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1),(0,1,0))]
-    for a,b,c,d,n in faces:
-        for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),128*region,[bone,0,0,0],[1,0,0,0])
-
-# Left boot (weighted to left foot bone 11)
-boot((-.11,-.18,-.02),(.11,.05,.10),(50,40,30,255),11)
-# Right boot (weighted to right foot bone 14)
-boot((-.11,-.18,-.02),(.11,.05,.10),(50,40,30,255),14)
-
-# Cuffs at wrists (weighted to wrist bones 5 and 8)
-def cuff(lo, hi, color, bone, region=1):
-    x0,y0,z0 = lo; x1,y1,z1 = hi
-    faces = [((x0,y0,z0),(x0,y1,z0),(x0,y1,z1),(x0,y0,z1),(-1,0,0)),
-             ((x1,y0,z0),(x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(1,0,0)),
-             ((x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(0,0,-1)),
-             ((x0,y0,z1),(x0,y1,z1),(x1,y1,z1),(x1,y0,z1),(0,0,1)),
-             ((x0,y0,z0),(x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(0,-1,0)),
-             ((x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1),(0,1,0))]
-    for a,b,c,d,n in faces:
-        for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),128*region,[bone,0,0,0],[1,0,0,0])
-
-# Left cuff (bone 5 - left wrist)
-cuff((-.08,-.06,1.02),(.08,.06,1.08),(50,40,30,255),5)
-# Right cuff (bone 8 - right wrist)
-cuff((-.08,-.06,1.02),(.08,.06,1.08),(50,40,30,255),8)
-
-# Collar at neck (weighted to head bone 2)
-def collar(lo, hi, color, bone, region=0):
-    x0,y0,z0 = lo; x1,y1,z1 = hi
-    faces = [((x0,y0,z0),(x0,y1,z0),(x0,y1,z1),(x0,y0,z1),(-1,0,0)),
-             ((x1,y0,z0),(x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(1,0,0)),
-             ((x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(0,0,-1)),
-             ((x0,y0,z1),(x0,y1,z1),(x1,y1,z1),(x1,y0,z1),(0,0,1)),
-             ((x0,y0,z0),(x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(0,-1,0)),
-             ((x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1),(0,1,0))]
-    for a,b,c,d,n in faces:
-        for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),128*region,[bone,0,0,0],[1,0,0,0])
-
-collar((-.15,-.10,1.39),(.15,.10,1.45),(50,40,30,255),2)
+# Fit the extremities in game axes, after the Blender-to-MHSK reflection.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from soldier_finishing import finish
+finish(verts)
 
 os.makedirs(os.path.dirname(output), exist_ok=True)
 with open(output,"wb") as f:
