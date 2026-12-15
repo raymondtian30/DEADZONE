@@ -571,6 +571,29 @@ double lookX(int row, int i) { return kCharX + i * (lookW(row) + 8); }
 } // namespace
 
 MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) {
+    const bool overFigure = inside(mx, my, 58, 190, 364, 454);
+    if (!overFigure || !IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) charTurning_ = false;
+    if (!overFigure || !IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) charPanning_ = false;
+    if (overFigure) {
+        const Vector2 d = GetMouseDelta();
+        if (charTurning_) charYaw_ += d.x * 0.014;
+        if (charPanning_) {
+            charPanX_ += d.x;
+            charPanY_ += d.y;
+        }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) charTurning_ = true;
+        if (IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) charPanning_ = true;
+        // Scale about the cursor so the selected detail stays in view.
+        const double zoom = std::clamp(charZoom_ * std::pow(1.15, GetMouseWheelMove()), 1.0, 5.0);
+        const double scale = zoom / charZoom_;
+        charPanX_ = std::clamp((240 + charPanX_ - mx) * scale + mx - 240, -160 * (zoom - 1), 160 * (zoom - 1));
+        charPanY_ = std::clamp((636 + charPanY_ - my) * scale + my - 636, 0.0, 450 * (zoom - 1));
+        charZoom_ = zoom;
+    }
+    if (inside(mx, my, 314, 164, 104, 22) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        charYaw_ = charPanX_ = charPanY_ = 0;
+        charZoom_ = 1;
+    }
     hoverCharTab_ = -1;
     for (int i = 0; i < 2; i++) {
         if (inside(mx, my, 60 + i * 78, 164, 72, 22)) {
@@ -2263,13 +2286,21 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     }
 }
 
-void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
+void MainMenu::drawCharacterTab(Canvas& g, double /*time*/, const Profile& profile, const Game& game) const {
     // Soldier preview.
     panel(g, 50, 160, 380, 530, 16, 170);
     g.fillVerticalGradient(58, 168, 364, 514, RGBA(255, 255, 255, 10), RGBA(0, 0, 0, 70));
     g.setColor(RGBA(0, 0, 0, 90));
-    g.fillOval(120, 622, 240, 30);
-    game.drawCharacterPreview(g, 240, 640, 430, profile, time);
+    g.setClip(58, 190, 364, 454);
+    g.fillOval(120 + charPanX_, 618 + charPanY_, 240, 30);
+    game.drawCharacterPreview(g, 240 + charPanX_, 636 + charPanY_, 416 * charZoom_, profile, charYaw_);
+    g.clearClip();
+    g.setColor(RGBA(255, 255, 255, 36));
+    g.fillRoundRect(314, 164, 104, 22, 9, 9);
+    g.setFont(11, true);
+    g.setColor(pal::White);
+    centered(g, "RESET VIEW", 366, 179);
+    centered(g, "RMB  rotate     MMB  pan     Wheel  zoom", 240, 656);
     // Two pages: the gear you buy and the look you pick.
     for (int i = 0; i < 2; i++) {
         const bool sel = charPage_ == i;
