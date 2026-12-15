@@ -173,16 +173,16 @@ TEST(successive_damage_does_not_restart_the_player_grunt) {
     CHECK(t.painCooldown() == 1.5);
 }
 
-TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+TEST(lethal_contacts_add_two_notes_to_the_contact_tick) {
     GameTest t(0, 1, false, true);
     const int before = t.audio.toneRequests();
     t.hitSoundFor(false);
     t.hitSoundFor(true);
     CHECK(t.audio.toneRequests() == before);
     t.hitSoundFor(false, true);
-    CHECK(t.audio.toneRequests() == before + 1);
-    t.hitSoundFor(true, true);
     CHECK(t.audio.toneRequests() == before + 2);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 4);
     CHECK(t.hitMarkerHead());
 }
 
@@ -11759,7 +11759,7 @@ TEST(points_scored_count_as_experience) {
     CHECK(k.player().score > before && k.profile().xp == k.player().score - before);
 }
 
-TEST(a_soldier_dying_next_to_another_alerts_him) {
+TEST(only_nearby_witnesses_are_alerted_immediately_by_a_death) {
     GameTest t;
     t.setMap({{1560, 1500, 12, 600}});                              // a wall between victim and the far-side soldier
     t.placePlayer(500, 1800, 0);
@@ -11769,11 +11769,14 @@ TEST(a_soldier_dying_next_to_another_alerts_him) {
     const size_t close = t.enemyCount() - 1;
     t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);          // 900 units away
     const size_t far = t.enemyCount() - 1;
+    t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);          // 100 units away, in clear view
+    const size_t witness = t.enemyCount() - 1;
     CHECK(t.enemy(close).aw.state == AwareState::Unaware);
     t.damage(victim, 1000);
     CHECK(t.enemy(victim).dead);
-    CHECK(t.enemy(close).aw.atLeast(AwareState::Alert));
-    CHECK(t.enemy(close).hasHeard);
+    CHECK(!t.enemy(close).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(witness).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(witness).hasHeard);
     CHECK(!t.enemy(far).aw.atLeast(AwareState::Alert));
 }
 
@@ -12275,7 +12278,7 @@ TEST(soldier_look_key_changes_with_every_part_of_the_look) {
     CHECK(differs([](SoldierLook& l) { l.hostile = true; }));
 }
 
-// C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
+// C09c/C09b: a hit brightens clothing and turns skin white for a moment. A body fades out over its
 // last seconds (bal::bodyFade) instead of popping out.
 TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     GameTest t;
@@ -12294,8 +12297,12 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
     CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
-    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
-    for (int i = 0; i < 15; ++i) {
+    // Uniform, pants and vest brighten by 75 levels. Helmet and gear stay unchanged.
+    for (int i = 0; i < 9; ++i) {
+        const float expected = std::min(1.0f, plain[i] + 75.0f / 255.0f);
+        CHECK(std::abs(actors[0].colors[i] - expected) < 1e-6f);
+    }
+    for (int i = 9; i < 15; ++i) {
         CHECK(actors[0].colors[i] == plain[i]);
     }
     t.enemy(0).flash = 0;
@@ -19891,7 +19898,7 @@ TEST(soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants) {
     for (size_t i = 0; i < t.enemies().size(); ++i) {
         SoldierLook look = t.lookFor(t.enemy(i));
         CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
-        look.skin = pal::White;
+        flashSoldier(look);
         CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
     }
     CHECK(looks.size() == 6);   // three distinct looks, each plain and flashing; no reinforcements
@@ -19914,7 +19921,7 @@ TEST(soldier_prewarm_covers_every_reinforcement_type_and_variant) {
             probe.variant = variant;
             SoldierLook look = t.lookFor(probe);
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
-            look.skin = pal::White;
+            flashSoldier(look);
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
         }
 }
