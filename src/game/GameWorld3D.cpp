@@ -1881,7 +1881,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     };
 
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
-    const bool upperPaint = sink.wantsWorldSprites() && curLevel == 0 && !uppers_.empty();
+    const bool upperPaint = sink.wantsUpperPaint() && curLevel == 0 && !uppers_.empty();
     const int layers = upperPaint ? 3 : 2;
     // Visible upper buildings have disjoint footprints and share the third plane. Only copy their covered cells.
     auto upperRows = [&](auto row) {
