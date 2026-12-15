@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "ai/Awareness.h"
@@ -326,6 +327,13 @@ struct Car {
 };
 
 struct Bullet {
+    // Pellets may land in different frames or on different floors. Single rounds need no allocation.
+    struct Feedback {
+        bool hit = false;
+        bool kill = false;
+        bool head = false;
+    };
+    std::shared_ptr<Feedback> feedback;
     double x, y, px, py;
     double angle;
     double verticalSpread = 0;
