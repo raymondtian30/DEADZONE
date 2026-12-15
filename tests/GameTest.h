@@ -691,6 +691,7 @@ struct GameTest {
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
     std::vector<Objective>& objectivesMut() { return game.objectives_; }
+    int objectiveNear() const { return game.objectiveInReach(); }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
     bool objectiveReachable(size_t i) const { return game.nav.componentAt(game.objectives_[i].x, game.objectives_[i].y) == game.nav.largestComponent(); }
     int objectiveMoney() const { return game.mission_.money[prog::MONEY_OBJECTIVE]; }
