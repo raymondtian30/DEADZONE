@@ -3082,6 +3082,7 @@ void Game::addBulletHole(double x, double y, double height01, int wall, bool blo
     h.z = static_cast<float>(z);
     h.wall = best;
     h.blood = blood;
+    h.born = static_cast<float>(timeNow);
     h.mat = mat;
     storeBulletHole(h);
 }

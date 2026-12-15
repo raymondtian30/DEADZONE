@@ -1809,6 +1809,7 @@ private:
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
         bool blood = false;      // a blood splatter (gore setting), not a bullet hole
+        float born = 0;          // #895: timeNow when it was made (blood darkens as it dries)
         WallMat mat = WallMat::Concrete;   // what it is in: the decal's colours (#126)
     };
     void storeBulletHole(const BulletHole& h);
