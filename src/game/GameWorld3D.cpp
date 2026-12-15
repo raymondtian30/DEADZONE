@@ -1647,6 +1647,15 @@ void Game::applyHitFlinch(const Enemy& e, SoldierPose& pose) const {
     pose.crouch = std::clamp(pose.crouch + e.hitDip * bal::HIT_FLINCH_DIP * env, 0.0, 1.0);
 }
 
+void flashSoldier(SoldierLook& look) {
+    // Brighten the larger clothing regions so the impact reads even under a helmet.
+    auto lift = [](RGBA c) { return RGBA(c.r + 75, c.g + 75, c.b + 75, c.a); };
+    look.uniform = lift(look.uniform);
+    look.vest = lift(look.vest);
+    look.pants = lift(look.pants);
+    look.skin = pal::White;
+}
+
 void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach,
                           bool bodies) const {
     // The bind mesh lives on the GPU. Only each soldier's small bone palette changes each frame.
@@ -1660,8 +1669,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         const float dz = static_cast<float>(-drop * (kH + 0.5));
         const float otherHill = !own && level >= 0 ? static_cast<float>(slopeHeightOn(level, enemy.x, enemy.y) * WALL_WORLD_HEIGHT) : 0.0f;
         SoldierLook look = lookForEnemy(enemy);
-        if (enemy.flash > 0) {
-            look.skin = pal::White;
+        // Dead soldiers stop ticking flash, so limit the effect by the age of the body.
+        if (enemy.flash > 0 && (!enemy.dead || enemy.deathT < enemy.flash)) {
+            flashSoldier(look);
         }
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies, as the same skinned body he wore alive. #211: the
@@ -1831,13 +1841,13 @@ void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& o
     }
 }
 
-// C10b: see Game.h. A look is the colours appendSoldiers sends (lookForEnemy, skin white while enemy.flash > 0).
+// C10b: see Game.h. A look is the colours appendSoldiers sends (normal and impact flash).
 std::vector<std::array<float, 18>> Game::soldierLooks() const {
     std::vector<std::array<float, 18>> out;
     auto add = [&out](const Enemy& enemy) {
         SoldierLook look = lookForEnemy(enemy);
         for (int flash = 0; flash < 2; ++flash) {
-            if (flash) look.skin = pal::White;
+            if (flash) flashSoldier(look);
             const auto c = soldiergpu::colors(look);
             if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
         }
