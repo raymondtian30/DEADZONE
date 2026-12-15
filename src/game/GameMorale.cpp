@@ -88,7 +88,7 @@ void Game::updateMorale(Enemy& e, double dt) {
             clearGoal(e);
             e.thinkT = 0;
         }
-    } else if (!e.posted() && e.aw.atLeast(AwareState::Alert) && morale::shouldRetreat(e.morale, p)
+    } else if (e.aw.atLeast(AwareState::Alert) && morale::shouldRetreat(e.morale, p)   // gunners and snipers too (#507)
                && (e.tactic != Tactic::Flee || e.tacticT >= 2.6)) {
         setTactic(e, Tactic::Retreat);
         clearGoal(e);
@@ -174,6 +174,29 @@ void Game::surrender(Enemy& e) {
         killFeed.erase(killFeed.begin());
     }
     scareWitnesses(e, bal::MORALE_MATE_SURRENDERED, 0);
+}
+
+// A surrendered man left alone gets up with his rifle (#507): still shaken (just under his line, so he falls back
+// toward his mates rather than charging), alert, and expecting you where he last saw you.
+void Game::standDown(Enemy& e) {
+    if (e.dead || !e.surrendered) {
+        return;
+    }
+    e.surrendered = false;
+    e.unwatchedT = 0;
+    e.morale = bal::moraleProfile(e.personality).retreatBelow - 0.02;
+    e.moraleQuietT = 0;
+    const AwareState before = e.aw.state;
+    e.aw.alarm();
+    if (e.aw.state > before) {
+        onEnemyStateRaised(e, before);
+    }
+    e.hasLkp = true;
+    e.lkp = {player.x, player.y};
+    e.lkpAge = 0;
+    setTactic(e, Tactic::Retreat);
+    clearGoal(e);
+    e.thinkT = 0;
 }
 
 // Z: a shout. Soldiers in front of you, in sight and in range, may drop their guns and kneel (the chance is

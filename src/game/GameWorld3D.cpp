@@ -2117,22 +2117,21 @@ void Game::fillWorldView(w3d::View& v) const {
         }
 
         p.z += dz;
+        p.floorZ = dz;
         candidates.push_back({score, p, index, 1.0f});
     };
     for (size_t i = 0; i < lights.size(); ++i) {
         addLamp(lights[i], static_cast<int>(i), 0.0f);
     }
-    // Up on an upper floor, the street lamps below light the street you see out of the windows (#44). Their
-    // indices follow this floor's own lamps.
+    // Include indoor fixtures seen through stairwells as well as the street
+    // below the windows. The neighbouring mesh is excluded from uppers_.
     size_t lampSlots = lights.size();
-    if (groundBelow()) {
-        const std::vector<LightFixture>& below = levels[0].lights;
-        for (size_t j = 0; j < below.size(); ++j) {
-            if (below[j].street) {
-                addLamp(below[j], static_cast<int>(lights.size() + j), -kH);
-            }
+    if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
+        const auto& nearby = levels[static_cast<size_t>(otherLevel)].lights;
+        for (size_t j = 0; j < nearby.size(); ++j) {
+            addLamp(nearby[j], static_cast<int>(lampSlots + j), otherDz * (kH + 0.5f));
         }
-        lampSlots += below.size();
+        lampSlots += nearby.size();
     }
     // In the street, the rooms of the upper floors drawn for real are lit by their own lamps (#44), a storey up.
     if (curLevel == 0) {
@@ -2266,7 +2265,8 @@ void Game::fillWorldView(w3d::View& v) const {
         w3d::PointLight p;
         p.x = static_cast<float>(f.x);
         p.y = static_cast<float>(f.y);
-        p.z = static_cast<float>(bl.z + f.rise * cfg::WALL_WORLD_HEIGHT);
+        p.floorZ = static_cast<float>(f.rise * (kH + 0.5f));
+        p.z = static_cast<float>(bl.z) + p.floorZ;
         p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);
