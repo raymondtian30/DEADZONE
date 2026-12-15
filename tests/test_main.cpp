@@ -11759,7 +11759,7 @@ TEST(points_scored_count_as_experience) {
     CHECK(k.player().score > before && k.profile().xp == k.player().score - before);
 }
 
-TEST(a_soldier_dying_next_to_another_alerts_him) {
+TEST(only_nearby_witnesses_are_alerted_immediately_by_a_death) {
     GameTest t;
     t.setMap({{1560, 1500, 12, 600}});                              // a wall between victim and the far-side soldier
     t.placePlayer(500, 1800, 0);
@@ -11769,11 +11769,14 @@ TEST(a_soldier_dying_next_to_another_alerts_him) {
     const size_t close = t.enemyCount() - 1;
     t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);          // 900 units away
     const size_t far = t.enemyCount() - 1;
+    t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);          // 100 units away, in clear view
+    const size_t witness = t.enemyCount() - 1;
     CHECK(t.enemy(close).aw.state == AwareState::Unaware);
     t.damage(victim, 1000);
     CHECK(t.enemy(victim).dead);
-    CHECK(t.enemy(close).aw.atLeast(AwareState::Alert));
-    CHECK(t.enemy(close).hasHeard);
+    CHECK(!t.enemy(close).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(witness).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(witness).hasHeard);
     CHECK(!t.enemy(far).aw.atLeast(AwareState::Alert));
 }
 
