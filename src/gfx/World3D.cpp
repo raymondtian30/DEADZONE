@@ -872,6 +872,7 @@ public:
 
     void submit(const View& view) override;
     bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) override;
+    unsigned colorTexture() const override;
 
 private:
     struct Impl;
@@ -886,7 +887,12 @@ struct Renderer::Impl {
     GLuint albTex = 0, nrmTex = 0, modelAlbTex = 0;
     size_t modelTexCount = 0;
     GLuint shadowFbo = 0, shadowTex = 0;
-    GLuint hiFbo = 0, hiColor = 0, hiDepth = 0, loFbo = 0, loColor = 0, loDepth = 0;
+    GLuint hiFbo = 0, hiColor = 0, hiDepth = 0;
+    // Two resolve targets used in turn (#205): the canvas still samples last frame's colour texture while this
+    // frame resolves into the other, so the GPU never waits for one to finish with it.
+    GLuint loFbos[2] = {0, 0}, loColors[2] = {0, 0}, loDepths[2] = {0, 0};
+    int lo = 0;   // the target the last submit resolved into
+    GLuint loFbo = 0, loColor = 0;
     int fboW = 0, fboH = 0, fboSS = 0;
     int ss = kSSMax;   // samples per pixel each way (setSupersample)
     GLuint paintTex = 0, zoneTex = 0;
@@ -1100,9 +1106,10 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     }
     if (hiFbo != 0) {
         glDeleteFramebuffers(1, &hiFbo);
-        glDeleteFramebuffers(1, &loFbo);
-        GLuint rbs[4] = {hiColor, hiDepth, loColor, loDepth};
+        glDeleteFramebuffers(2, loFbos);
+        GLuint rbs[4] = {hiColor, hiDepth, loDepths[0], loDepths[1]};
         glDeleteRenderbuffers(4, rbs);
+        glDeleteTextures(2, loColors);
     }
     fboW = w;
     fboH = h;
@@ -1117,16 +1124,29 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     };
     hiColor = makeRb(GL_RGBA8, w * kSS, h * kSS);
     hiDepth = makeRb(GL_DEPTH_COMPONENT24, w * kSS, h * kSS);
-    loColor = makeRb(GL_RGBA8, w, h);
-    loDepth = makeRb(GL_DEPTH_COMPONENT24, w, h);
     glGenFramebuffers(1, &hiFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, hiFbo);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, hiColor);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, hiDepth);
-    glGenFramebuffers(1, &loFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, loFbo);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, loColor);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, loDepth);
+    // The resolved colour is a texture, so the canvas can draw it with no readback and upload (#205).
+    for (int i = 0; i < 2; i++) {
+        glGenTextures(1, &loColors[i]);
+        glBindTexture(GL_TEXTURE_2D, loColors[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        loDepths[i] = makeRb(GL_DEPTH_COMPONENT24, w, h);
+        glGenFramebuffers(1, &loFbos[i]);
+        glBindFramebuffer(GL_FRAMEBUFFER, loFbos[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, loColors[i], 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, loDepths[i]);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    lo = 0;
+    loFbo = loFbos[0];
+    loColor = loColors[0];
 }
 
 Renderer::Renderer() : impl_(new Impl) {}
@@ -1515,6 +1535,9 @@ void Renderer::submit(const View& v) {
 
     // ---- average the big frame down (2x2 per pixel), copy depth, read both back
     glBindFramebuffer(GL_READ_FRAMEBUFFER, I.hiFbo);
+    I.lo ^= 1;   // the other resolve target: the canvas may still be drawing from the last one
+    I.loFbo = I.loFbos[I.lo];
+    I.loColor = I.loColors[I.lo];
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, I.loFbo);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
@@ -1534,6 +1557,10 @@ void Renderer::submit(const View& v) {
     I.pendH = v.h;
     I.pendA = A;
     I.pendBz = Bz;
+}
+
+unsigned Renderer::colorTexture() const {
+    return impl_ ? impl_->loColor : 0u;
 }
 
 bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {

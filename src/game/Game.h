@@ -890,7 +890,7 @@ public:
     double aimFocusStrength() const { return ads01 < 0.04 || thirdPerson ? 0.0 : ads01 * 0.6; }
 private:
     // ---- GameFx.cpp: visuals ----
-    void applyAimFocus();   // blurs the world outside the sight picture while aiming
+    bool applyAimFocus();   // true when it blurred worldRgba this frame   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
     int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow = nullptr) const;

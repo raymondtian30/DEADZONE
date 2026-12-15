@@ -157,13 +157,19 @@ void Game::renderScene(Canvas& g) {
         PERF_SCOPE("renderWorldPixels");
         renderWorldPixels(horizon);
     }
+    bool cpuEdited = gpuWorldFrame && nvgOn && profile_.nvg > 0 && !nvgShader_;   // (CPU night vision recolours it)
     {
         PERF_SCOPE("applyAimFocus");
-        applyAimFocus();
+        cpuEdited = applyAimFocus() || cpuEdited;
     }
     {
+        // The GPU's own frame is drawn as it is, with no upload, unless the CPU changed the picture (#205).
         PERF_SCOPE("drawPixels upload");
-        g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        const bool direct = gpuWorldFrame && !cpuEdited && gpu
+                            && g.drawGlTexture(gpu->colorTexture(), WIDTH, HEIGHT, leanRoll() != 0);
+        if (!direct) {
+            g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        }
     }
 
     drawThirdPersonPlayer(g);
@@ -200,9 +206,9 @@ void Game::renderScene(Canvas& g) {
 // Down the sights the eye holds the middle of the picture sharp and the rest of the view goes soft: the world
 // outside the sight picture is blurred in worldRgba, more the further out and the more the sights are up.
 // Not used behind a scope lens (the lens has its own ring) or in third person.
-void Game::applyAimFocus() {
+bool Game::applyAimFocus() {
     if (ads01 < 0.04 || thirdPerson) {
-        return;
+        return false;
     }
     constexpr int S = 4;
     constexpr int sw = WIDTH / S, sh = HEIGHT / S;
@@ -316,6 +322,7 @@ void Game::applyAimFocus() {
             }
         }
     });
+    return true;
 }
 
 void Game::renderWorldPixels(int horizon) {
