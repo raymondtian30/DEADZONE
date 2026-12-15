@@ -2151,10 +2151,12 @@ void Game::fillWorldView(w3d::View& v) const {
             toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
 
-        // Base score: distance minus radius (same as before)
+        // Rank each fixture at its actual height. Penalise distance before
+        // subtracting the radius so a negative score cannot reward a lamp behind us.
+        p.z += dz;
         const double dx = l.x - v.ex;
         const double dy = l.y - v.ey;
-        double score = std::hypot(dx, dy) - l.radius;
+        double score = std::hypot(dx, dy, p.z - v.ez);
 
         // Weight down lights behind the camera (> 90 degrees off view direction)
         const double toLight = std::atan2(dy, dx);
@@ -2168,9 +2170,8 @@ void Game::fillWorldView(w3d::View& v) const {
             score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
         }
 
-        p.z += dz;
         p.floorZ = dz;
-        candidates.push_back({score, p, index, 1.0f});
+        candidates.push_back({score - l.radius, p, index, 1.0f});
     };
     for (size_t i = 0; i < lights.size(); ++i) {
         addLamp(lights[i], static_cast<int>(i), 0.0f);
@@ -2255,20 +2256,6 @@ void Game::fillWorldView(w3d::View& v) const {
     // Update fade states
     for (int idx : newSelected) {
         lightFade[idx] = std::min(1.0f, lightFade[idx] + static_cast<float>(kFadeSpeed * dt));
-    }
-
-    // Fade out lights that were selected but aren't anymore
-    for (int idx : prevSelected) {
-        bool stillSelected = false;
-        for (int newIdx : newSelected) {
-            if (newIdx == idx) {
-                stillSelected = true;
-                break;
-            }
-        }
-        if (!stillSelected) {
-            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
-        }
     }
 
     // Fade out lights that were selected but aren't anymore
