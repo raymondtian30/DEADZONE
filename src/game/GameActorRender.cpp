@@ -160,7 +160,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     }
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
-    pose.weapon = static_cast<int>(enemy.type);
+    pose.weapon = enemyGunModel(enemy.type);
     if (enemy.surrendered) {   // kneeling, hands up, no rifle
         pose.armed = false;
         pose.handsUp = true;
@@ -656,4 +656,87 @@ void Game::drawAlertMarker(Canvas& g, int screenX, int topY, int bodyH, const En
     g.drawString(mark, screenX - w / 2 + 1, topY + 1);
     g.setColor(col);
     g.drawString(mark, screenX - w / 2, topY);
+}
+
+// #860: a soldier noticing you from off screen (behind or to the side) gets a chevron on a ring round the crosshair
+// pointing his way, and that edge of the screen takes a faint tint in his alert colour. Same colours and threshold
+// as the "?" / "!" over a visible soldier (drawAlertMarker), so a guard filling his sight meter behind you is not
+// silent.
+void Game::drawOffscreenDetection(Canvas& g) const {
+    if (player.health <= 0 || missionDone) {
+        return;
+    }
+    const Vec2 e = eye();
+    const double half = viewFov() / 2;
+    const double cx = WIDTH / 2.0, cy = HEIGHT / 2.0;
+    const double ring = std::min(WIDTH, HEIGHT) * 0.17;
+    double tintL = 0, tintR = 0;
+    RGBA colL(255, 255, 255, 0), colR(255, 255, 255, 0);
+    for (const Enemy& en : enemies) {
+        if (en.dead || en.surrendered) {
+            continue;
+        }
+        const AwareState st = en.aw.state;
+        double k;
+        RGBA col;
+        switch (st) {
+            case AwareState::Unaware: {
+                const double hint = std::max(en.aw.suspicion / bal::SUSPICIOUS_AT, en.aw.sight / bal::GLIMPSE_AT);
+                if (hint < 0.3 && en.aw.sight <= 0.3) {
+                    continue;
+                }
+                k = std::min(1.0, std::max(hint, en.aw.sight));
+                col = RGBA(255, 255, 255);
+                break;
+            }
+            case AwareState::Suspicious: k = 1.0; col = RGBA(255, 214, 60); break;
+            case AwareState::Alert: k = 1.0; col = RGBA(255, 140, 40); break;
+            case AwareState::Combat: k = 1.0; col = RGBA(255, 62, 50); break;
+            default: continue;
+        }
+        const double rel = normAng(std::atan2(en.y - e.y, en.x - e.x) - player.angle);
+        if (std::fabs(rel) < half) {
+            continue;   // in the view: drawAlertMarker marks him over his head
+        }
+        // The chevron: rel 0 is straight up from the crosshair, positive to the right, behind is straight down.
+        const double pulse = st == AwareState::Unaware ? 0.75 + 0.25 * std::sin(timeNow * 7.0) : 1.0;
+        const int a = static_cast<int>(std::min(1.0, k) * 210 * pulse);
+        const double dx = std::sin(rel), dy = -std::cos(rel);
+        const double px = cx + dx * ring, py = cy + dy * ring;
+        const double nx = -dy, ny = dx;   // across the arrow
+        const double tip = 14, back = 6, wide = 11;
+        const double xs[4] = {px + dx * tip, px - dx * back + nx * wide, px, px - dx * back - nx * wide};
+        const double ys[4] = {py + dy * tip, py - dy * back + ny * wide, py, py - dy * back - ny * wide};
+        g.setColor(RGBA(0, 0, 0, a / 2));
+        const double xsS[4] = {xs[0] + 1, xs[1] + 1, xs[2] + 1, xs[3] + 1};
+        const double ysS[4] = {ys[0] + 1, ys[1] + 1, ys[2] + 1, ys[3] + 1};
+        g.fillPolygon(xsS, ysS, 4);
+        g.setColor(col.withAlpha(a));
+        g.fillPolygon(xs, ys, 4);
+        // The edge tint: the strongest threat on each side sets its colour.
+        double& t = rel > 0 ? tintR : tintL;
+        RGBA& c = rel > 0 ? colR : colL;
+        const double w = k * (st == AwareState::Unaware ? 0.6 : 1.0) * pulse;
+        if (w > t) {
+            t = w;
+            c = col;
+        }
+    }
+    // A soft band down each threatened edge, fading inward.
+    constexpr int kStrips = 8;
+    const double bandW = WIDTH * 0.06;
+    for (int side = 0; side < 2; side++) {
+        const double t = side == 0 ? tintL : tintR;
+        if (t <= 0) {
+            continue;
+        }
+        const RGBA c = side == 0 ? colL : colR;
+        for (int i = 0; i < kStrips; i++) {
+            const double f = 1.0 - static_cast<double>(i) / kStrips;
+            g.setColor(c.withAlpha(static_cast<int>(70 * t * f * f)));
+            const double sw = bandW / kStrips;
+            const double x = side == 0 ? i * sw : WIDTH - (i + 1) * sw;
+            g.fillRect(x, 0, sw + 0.5, HEIGHT);
+        }
+    }
 }

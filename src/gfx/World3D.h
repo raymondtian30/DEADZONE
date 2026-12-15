@@ -149,6 +149,7 @@ public:
     // W10: a sink that instances scanned models gets them as placements (setModels, sent with each static mesh,
     // which then leaves them out); otherwise their triangles are baked into the static mesh.
     virtual bool wantsWorldSprites() const { return false; }
+    virtual bool wantsUpperPaint() const { return wantsWorldSprites(); }
     virtual bool wantsModelInstances() const { return false; }
     virtual void setModels(const std::vector<ModelPlacement>&) {}
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
