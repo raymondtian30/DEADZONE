@@ -84,7 +84,11 @@ Sound LoadSoundAlias(const Sound& source) {
 }
 bool IsSoundPlaying(const Sound& s) { return s && ma_sound_is_playing(&s->sound); }
 void StopSound(const Sound& s) { if (s) ma_sound_stop(&s->sound); }
+bool FadeOut(const Sound& s, unsigned ms) {
+    return s && ma_sound_stop_with_fade_in_milliseconds(&s->sound, ms) == MA_SUCCESS;
+}
 void PlaySound(const Sound& s) {
+    if (s) ma_sound_reset_stop_time_and_fade(&s->sound);
     if (s && ma_sound_seek_to_pcm_frame(&s->sound, 0) == MA_SUCCESS) ma_sound_start(&s->sound);
 }
 void SetSoundPitch(const Sound& s, float pitch) { if (s) ma_sound_set_pitch(&s->sound, pitch); }
