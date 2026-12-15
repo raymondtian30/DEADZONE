@@ -2716,11 +2716,11 @@ struct SettingsRow {
     int section;
 };
 
-const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
+const char* const kSectionNames[4] = {"CONTROLS", "AUDIO", "COMFORT", "CONTROLLER"};
 // The settings come on pages (#98): the tabs under the title pick one. A section sits on one page.
-constexpr int kSettingsPages = 2;
-const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO"};
-constexpr int kSectionPage[3] = {0, 1, 0};
+constexpr int kSettingsPages = 3;
+const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO", "CONTROLLER"};
+constexpr int kSectionPage[4] = {0, 1, 0, 2};
 
 enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
@@ -2728,11 +2728,11 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
     {"VERTICAL SENSITIVITY", RowKind::Slider, 0, 0},
-    {"CONTROLLER LOOK SPEED", RowKind::Slider, 0, 0},
-    {"LOOK DEAD ZONE", RowKind::Slider, 0, 0},
-    {"MOVE DEAD ZONE", RowKind::Slider, 0, 0},
-    {"LOOK CURVE", RowKind::Slider, 0, 0},
-    {"CONTROLLER INVERT Y", RowKind::Choice, 2, 0},
+    {"CONTROLLER LOOK SPEED", RowKind::Slider, 0, 3},
+    {"LOOK DEAD ZONE", RowKind::Slider, 0, 3},
+    {"MOVE DEAD ZONE", RowKind::Slider, 0, 3},
+    {"LOOK CURVE", RowKind::Slider, 0, 3},
+    {"CONTROLLER INVERT Y", RowKind::Choice, 2, 3},
     {"MOUSE INVERT Y", RowKind::Choice, 2, 0},
     {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
     {"CROUCH", RowKind::Choice, settings::MODE_COUNT, 0},
@@ -3181,7 +3181,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         centered(g, kPageNames[p], tabX(p) + kPageTabW / 2.0, kPageTabY + kPageTabH - 8);
     }
 
-    for (int sec = 0; sec < 3; sec++) {
+    for (int sec = 0; sec < 4; sec++) {
         if (kSectionPage[sec] != page_) {
             continue;
         }
@@ -3259,7 +3259,8 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         const double y = rowY(lastRowOn(page_)) + kSetRowH + 22;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString(page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
+        g.drawString(page_ == 2 ? "Raise dead zones to prevent drift. A higher curve slows small movements for fine aim."
+                                : page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
                                   "flashes, OFF removes them."
                                 : "EFFECTS: guns, footsteps, doors. VOICES: callouts, radio, cries. A moved slider plays a "
                                   "sample.", kPanelX + 36, y);
