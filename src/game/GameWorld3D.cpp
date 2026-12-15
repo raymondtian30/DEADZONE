@@ -1349,8 +1349,50 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
             square(r * 0.92f, off + 0.02f, rgb, turn + static_cast<float>(kPi / 4), mat);
         };
         if (h.blood) {
-            ring(7.0f + (hs & 3) * 0.8f, 0.35f, 0x5a0d0d, w3d::kConcrete);
-            ring(4.0f + ((hs >> 3) & 3) * 0.6f, 0.6f, 0x7a1010, w3d::kConcrete);
+            // #895: a splatter, not a flat red sticker. A dark blot with a wetter core, satellite drops flung round it
+            // and a run or two down the wall; each its own shade of deep red, and the whole of it drying to a
+            // brown-black over a minute and a half.
+            const double age = std::max(0.0, timeNow - static_cast<double>(h.born));
+            const float dry = static_cast<float>(std::min(1.0, age / 90.0));
+            auto shade = [&](int wetR, int wetG, int wetB, uint32_t var) {
+                const int v = static_cast<int>(var % 17) - 8;   // per-blob variation
+                const float r = wetR + v + (46 - wetR) * dry * 0.75f, gg = wetG + v / 4 + (20 - wetG) * dry * 0.75f,
+                            b = wetB + v / 4 + (16 - wetB) * dry * 0.75f;
+                auto c8 = [](float x) { return static_cast<uint32_t>(std::clamp(static_cast<int>(x), 0, 255)); };
+                return c8(r) << 16 | c8(gg) << 8 | c8(b);
+            };
+            auto blob = [&](float du, float dz, float r, float off, uint32_t rgb) {
+                const float cx = h.x + tx * du + h.nx * off, cy = h.y + ty * du + h.ny * off, cz = h.z + dz;
+                const float p0[3] = {cx - tx * r, cy - ty * r, cz - r}, p1[3] = {cx + tx * r, cy + ty * r, cz - r};
+                const float p2[3] = {cx + tx * r, cy + ty * r, cz + r}, p3[3] = {cx - tx * r, cy - ty * r, cz + r};
+                m.quad(p0, p1, p2, p3, n, rgb, w3d::kConcrete);
+                const float d = r * 1.3f;   // the same blot at 45 degrees: round, not square
+                const float q0[3] = {cx - tx * d, cy - ty * d, cz}, q1[3] = {cx, cy, cz - d};
+                const float q2[3] = {cx + tx * d, cy + ty * d, cz}, q3[3] = {cx, cy, cz + d};
+                m.quad(q0, q1, q2, q3, n, rgb, w3d::kConcrete);
+            };
+            ring(6.0f + (hs & 3) * 0.8f, 0.35f, shade(70, 10, 12, hs), w3d::kConcrete);
+            ring(3.4f + ((hs >> 3) & 3) * 0.5f, 0.6f, shade(96, 12, 14, hs >> 5), w3d::kConcrete);
+            const int drops = 4 + static_cast<int>((hs >> 9) & 3);
+            for (int k = 0; k < drops; k++) {
+                const uint32_t hk = hash2(static_cast<int>(hs & 0xffff), k * 31 + 7);
+                const double a = (hk & 1023) / 1023.0 * kPi * 2;
+                const float dist = 7.5f + ((hk >> 10) & 15) * 0.6f;
+                const float r = 0.6f + ((hk >> 14) & 7) * 0.22f;
+                blob(static_cast<float>(std::cos(a)) * dist, static_cast<float>(std::sin(a)) * dist, r, 0.45f + k * 0.01f,
+                     shade(84, 11, 13, hk >> 17));
+            }
+            // A run or two down the wall (a narrow strip from the blot's lower edge).
+            const int runs = 1 + static_cast<int>((hs >> 12) & 1);
+            for (int k = 0; k < runs; k++) {
+                const uint32_t hk = hash2(static_cast<int>(hs >> 4), k * 17 + 3);
+                const float du = (static_cast<int>(hk & 15) - 7) * 0.6f, len = 6.0f + ((hk >> 4) & 15) * 0.9f;
+                const float w = 0.45f + ((hk >> 8) & 3) * 0.15f, off = 0.5f;
+                const float cx = h.x + tx * du + h.nx * off, cy = h.y + ty * du + h.ny * off, top = h.z - 3.0f;
+                const float p0[3] = {cx - tx * w, cy - ty * w, top - len}, p1[3] = {cx + tx * w, cy + ty * w, top - len};
+                const float p2[3] = {cx + tx * w, cy + ty * w, top}, p3[3] = {cx - tx * w, cy - ty * w, top};
+                m.quad(p0, p1, p2, p3, n, shade(64, 9, 11, hk >> 12), w3d::kConcrete);
+            }
             continue;
         }
         const HoleLook look = holeLook(h.mat);
@@ -1440,7 +1482,7 @@ void Game::appendRain(w3d::MeshData& mesh, const w3d::View& view) const {
     const m3::V3 right{-sa, ca, 0};
     const Vec2 e = eye();
     auto depth = [&](double x, double y) { return (x - e.x) * ca + (y - e.y) * sa; };
-    std::vector<RainDrop> drops;
+    std::vector<RainDrop>& drops = rainDropBuf_;
     rainDrops(drops);
     for (const RainDrop& d : drops) {
         const double dist = depth(d.x, d.y);
@@ -1456,7 +1498,7 @@ void Game::appendRain(w3d::MeshData& mesh, const w3d::View& view) const {
         const m3::V3 foot = m3::V3{d.x, d.y, d.h * kH} + right * slant;
         fx.line(top, foot, 0.5 * (0.7 + 1.1 * near) * dist / focal, c, 1);
     }
-    std::vector<RainRing> rings;
+    std::vector<RainRing>& rings = rainRingBuf_;
     rainRings(rings);
     constexpr double kGround = 0.3;   // just over the ground (effects test depth without writing it)
     for (const RainRing& r : rings) {
@@ -1644,7 +1686,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 // His rifle where it fell (soldiergpu::append at facing 0 undoes ragdollToModel).
                 m3::V3 joints[rag::POINT_COUNT];
                 ragdollToModel(enemy.rag, enemy.x, enemy.y, tall, joints);
-                soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, static_cast<int>(enemy.type)),
+                soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, enemyGunModel(enemy.type)),
                                    static_cast<float>(enemy.x), static_cast<float>(enemy.y), dz, 0, static_cast<float>(tall));
                 if (own) gpuSoldierActors.push_back(&enemy);
             }
@@ -1658,7 +1700,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         pose.idle = timeNow + enemy.id * 7.31;
         pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
         pose.muzzle = enemy.muzzleT > 0;
-        pose.weapon = static_cast<int>(enemy.type);
+        pose.weapon = enemyGunModel(enemy.type);
         applyHitFlinch(enemy, pose);   // (a hit jerks him instead of flashing him white, #137)
         if (enemy.surrendered) {   // kneeling, hands up, no rifle
             pose.armed = false;
@@ -1809,7 +1851,7 @@ std::vector<std::array<float, 18>> Game::soldierLooks() const {
     if (options.reinforcements) {
         Rng spare(1);
         Enemy probe(0, 0, spare);
-        for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+        for (int type = 0; type <= static_cast<int>(EnemyType::Heavy); ++type)
             for (int variant = 0; variant < 3; ++variant) {
                 probe.type = static_cast<EnemyType>(type);
                 probe.variant = variant;
@@ -1897,7 +1939,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     };
 
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
-    const bool upperPaint = sink.wantsWorldSprites() && curLevel == 0 && !uppers_.empty();
+    const bool upperPaint = sink.wantsUpperPaint() && curLevel == 0 && !uppers_.empty();
     const int layers = upperPaint ? 3 : 2;
     // Visible upper buildings have disjoint footprints and share the third plane. Only copy their covered cells.
     auto upperRows = [&](auto row) {
@@ -2133,22 +2175,21 @@ void Game::fillWorldView(w3d::View& v) const {
         }
 
         p.z += dz;
+        p.floorZ = dz;
         candidates.push_back({score, p, index, 1.0f});
     };
     for (size_t i = 0; i < lights.size(); ++i) {
         addLamp(lights[i], static_cast<int>(i), 0.0f);
     }
-    // Up on an upper floor, the street lamps below light the street you see out of the windows (#44). Their
-    // indices follow this floor's own lamps.
+    // Include indoor fixtures seen through stairwells as well as the street
+    // below the windows. The neighbouring mesh is excluded from uppers_.
     size_t lampSlots = lights.size();
-    if (groundBelow()) {
-        const std::vector<LightFixture>& below = levels[0].lights;
-        for (size_t j = 0; j < below.size(); ++j) {
-            if (below[j].street) {
-                addLamp(below[j], static_cast<int>(lights.size() + j), -kH);
-            }
+    if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
+        const auto& nearby = levels[static_cast<size_t>(otherLevel)].lights;
+        for (size_t j = 0; j < nearby.size(); ++j) {
+            addLamp(nearby[j], static_cast<int>(lampSlots + j), otherDz * (kH + 0.5f));
         }
-        lampSlots += below.size();
+        lampSlots += nearby.size();
     }
     // In the street, the rooms of the upper floors drawn for real are lit by their own lamps (#44), a storey up.
     if (curLevel == 0) {
@@ -2282,7 +2323,8 @@ void Game::fillWorldView(w3d::View& v) const {
         w3d::PointLight p;
         p.x = static_cast<float>(f.x);
         p.y = static_cast<float>(f.y);
-        p.z = static_cast<float>(bl.z + f.rise * cfg::WALL_WORLD_HEIGHT);
+        p.floorZ = static_cast<float>(f.rise * (kH + 0.5f));
+        p.z = static_cast<float>(bl.z) + p.floorZ;
         p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);
