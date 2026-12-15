@@ -8221,7 +8221,7 @@ TEST(an_upper_floor_window_once_broken_looks_out_but_does_not_let_you_out) {
     CHECK(strayFloor == 0);
 }
 
-TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_heard_below) {
+TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window) {
     double wx = 0, wy = 0, nx = 0, ny = 0;
     std::unique_ptr<GameTest> t = upstairsAtBrokenWindow(wx, wy, nx, ny, 800);
     CHECK(t != nullptr);
@@ -8274,26 +8274,34 @@ TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_h
         CHECK(e.id != id || (e.health >= 100 && !e.dead));
     }
     CHECK(t->levelKind() == 1);
-    // A shot out of the window is heard down there: soldiers outside within earshot head for the stairs.
-    if (ground.size() >= 2) {
-        Enemy& other = t->groundEnemies()[1];
-        other.x = wx + nx * 300;
-        other.y = wy + ny * 300;
-        other.dead = false;
-        const int otherId = other.id;
-        t->playerFires();
-        bool still = false;
-        for (const Enemy& e : t->groundEnemies()) {
-            still = still || e.id == otherId;
-        }
-        CHECK(still);                                 // they look up first: still out there for a moment
-        t->run(4.0);
-        bool left = true;
-        for (const Enemy& e : t->groundEnemies()) {
-            left = left && (e.id != otherId || e.stairTo >= 0);
-        }
-        CHECK(left);                                  // then off to the stairs (walking there, on them, or up here)
+}
+
+// A shot out of the window is heard down there: soldiers outside within earshot head for the stairs. A fresh game,
+// so earlier shots have not already sent this listener upstairs or used up his route.
+TEST(a_fresh_shot_through_a_broken_window_sends_a_listener_to_the_stairs) {
+    double wx = 0, wy = 0, nx = 0, ny = 0;
+    auto t = upstairsAtBrokenWindow(wx, wy, nx, ny, 800);
+    CHECK(t && t->groundEnemies().size() >= 2);
+    if (!t || t->groundEnemies().size() < 2) return;
+    Enemy& other = t->groundEnemies()[1];
+    other.x = wx + nx * 300;
+    other.y = wy + ny * 300;
+    other.dead = false;
+    const int otherId = other.id;
+    CHECK(other.stairTo < 0);
+    t->playerFires();
+    CHECK(other.hasHeard && other.stairTo < 0);
+    bool still = false;
+    for (const Enemy& e : t->groundEnemies()) {
+        still = still || e.id == otherId;
     }
+    CHECK(still);                                 // they look up first: still out there for a moment
+    t->run(4.0);
+    bool left = true;
+    for (const Enemy& e : t->groundEnemies()) {
+        left = left && (e.id != otherId || e.stairTo >= 0);
+    }
+    CHECK(left);                                  // then off to the stairs (walking there, on them, or up here)
 }
 
 TEST(floors_you_are_not_on_keep_running) {
