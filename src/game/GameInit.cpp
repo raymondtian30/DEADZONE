@@ -119,6 +119,7 @@ void Game::resetRound() {
     resetHeli();
     extract_ = Extract::Idle;
     extractT_ = extractNoiseT_ = 0;
+    lzWaveT_ = -1;
     boardT_ = 0;
     resetAlert();
     music_.calm();   // a new round starts with the quiet layer
