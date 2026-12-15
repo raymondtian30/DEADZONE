@@ -659,6 +659,7 @@ void Game::selectWeapon(int weapon) {
 
 // Fresh ammo, fire modes and utilities for the chosen loadout.
 void Game::applyLoadout() {
+    heldGunValid_ = false;   // a new kit: the gun in hand is built afresh, not matched by key (#521)
     player.slotWeapon[0] = kit.primary;
     player.slotWeapon[1] = kit.secondary;
     player.melee = kit.melee;

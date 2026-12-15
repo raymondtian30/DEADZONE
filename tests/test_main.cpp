@@ -15703,6 +15703,23 @@ TEST(a_grenade_on_the_ground_is_lit_like_the_gun_in_hand_from_where_it_lies) {
     CHECK(std::fabs(w.light.key[1] - Game::heldLightM3(dark).key[1]) < 1e-6);   // no flashlight on: just the scene
 }
 
+// The gun in hand follows a new kit at once: never the previous gun's model for a frame (#521).
+TEST(the_held_gun_is_rebuilt_for_a_new_kit) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::M4;
+    t.applyKit(k);
+    const size_t m4 = t.heldGunPolys();
+    const m3::V3 m4Muzzle = t.heldMuzzle();
+    k.primary = loadout::AK;
+    t.applyKit(k);
+    CHECK(t.heldGunPolys() != m4 || t.heldMuzzle().z != m4Muzzle.z);
+    k.primary = loadout::M4;
+    t.applyKit(k);
+    CHECK(t.heldGunPolys() == m4 && t.heldMuzzle().z == m4Muzzle.z);
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
