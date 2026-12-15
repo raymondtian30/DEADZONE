@@ -61,8 +61,8 @@ public:
     void simulateLoadedForTest();
     // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. muffled
     // plays the low-passed copy (heard through a wall). When all voices are
-    // busy the oldest one is restarted.
-    VoiceHandle play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false);
+    // busy, fade the oldest unprotected sound. Active player reports are protected.
+    VoiceHandle play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false, bool playerReport = false);
     // Stops that playback if it is still the one on its voice. No-op for a default handle.
     void stop(const VoiceHandle& voice);
     // Tests: how many valid handles were stopped so far (counted even with no device).
