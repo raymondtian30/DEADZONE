@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <limits>
 
@@ -10,6 +11,11 @@
 // Ray and segment tests against axis-aligned boxes, and the wall-grid walk, shared by the world queries
 // (GameWorld.cpp), the cross-floor lines (GameFloors.cpp) and the glass checks (GameView.cpp, GameActorRender.cpp).
 namespace raymath {
+
+// A cell of a row-major grid gridW wide, computed in size_t so a very large grid cannot overflow int (#523).
+inline size_t gridIndex(int cx, int cy, int gridW) {
+    return static_cast<size_t>(cy) * static_cast<size_t>(gridW) + static_cast<size_t>(cx);
+}
 
 // Narrows [tmin, tmax] along the ray from (x, y) in direction (ca, sa) to the part inside the half-open box r (the
 // slab test). False when the ray runs parallel to a side and outside it.
