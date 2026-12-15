@@ -6074,11 +6074,11 @@ static bool findUpperWithWindows(GameTest*& out, Stair& upOut,
 }
 
 // A window over open street, `out` units clear in front of it (see GameTest::outerWindow).
-static std::function<bool(GameTest&)> windowOverStreet(double out) {
-    return [out](GameTest& t) {
+static std::function<bool(GameTest&)> windowOverStreet(double out, bool needStandingRoom = false) {
+    return [out, needStandingRoom](GameTest& t) {
         Vec2 glass, outside;
         int key = -1;
-        return t.outerWindow(glass, outside, key, out, true);
+        return t.outerWindow(glass, outside, key, out, true, needStandingRoom);
     };
 }
 
@@ -6167,24 +6167,26 @@ TEST(the_ground_floor_keeps_running_while_you_are_upstairs) {
 TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     GameTest* tp = nullptr;
     Stair up{};
-    CHECK(findUpperWithWindows(tp, up, windowOverStreet(700)));
+    CHECK(findUpperWithWindows(tp, up, windowOverStreet(700, true)));
     if (tp == nullptr) {
         return;
     }
     std::unique_ptr<GameTest> t(tp);
+    // Isolate the street encounter before the climb. Clearing only two lists
+    // afterwards leaves followers in transit and actors on other floors.
+    t->clearAllSoldiers();
     t->climb(up);
     CHECK(t->levelKind() == 1);
     Vec2 glass, outside;
     int key = -1;
-    CHECK(t->outerWindow(glass, outside, key, 700, true));   // (one facing the street, not a neighbour's wall)
+    CHECK(t->outerWindow(glass, outside, key, 700, true, true));   // (one facing the street, not a neighbour's wall)
     if (key < 0) {
         return;
     }
     // You stand just inside the window; a soldier in the street 7 m out looks up at it.
     const double ix = glass.x - (outside.x - glass.x) / 700 * 40, iy = glass.y - (outside.y - glass.y) / 700 * 40;
     t->placePlayer(ix, iy, std::atan2(outside.y - iy, outside.x - ix));
-    t->enemies().clear();   // (nobody up here: only the street can shoot)
-    t->groundEnemies().clear();
+    t->groundCars().clear();   // traffic must not displace the only actor in the street
     Rng rng(9);
     Enemy e(outside.x, outside.y, rng);
     e.facing = std::atan2(iy - outside.y, ix - outside.x);
@@ -6192,10 +6194,12 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     e.stage = -1;
     t->groundEnemies().push_back(e);
     t->setGrace(0);
+    const int upper = t->level();
     double low = 100;
     t->run(6.0, {}, [&]() { low = std::min(low, t->player().health); t->player().health = std::max(t->player().health, 30.0); });
     CHECK_MSG(low < 100, "never hit (health %.0f)", low);
-    CHECK(t->paneIsBroken(t->level(), key));   // his rounds came in through the glass
+    CHECK(t->level() == upper);
+    CHECK(t->paneIsBroken(upper, key));   // his rounds came in through the glass
 }
 
 TEST(upstairs_a_round_from_the_street_stops_on_another_building_on_its_way) {
@@ -6357,6 +6361,61 @@ TEST(a_round_aimed_up_lands_on_the_crosshair_line) {
     CHECK_MSG(worst < 0.03, "a round is %.3f of a storey off the crosshair line", worst);
 }
 
+// Issue 21: crouched, a round closes on the crouched eye's crosshair line (0.02 over it, as standing), not on the
+// standing eye's 0.52 line: a crouched shot at a head no longer goes over it.
+TEST(a_crouched_round_lands_on_the_crouched_crosshair_line) {
+    GameTest t;
+    t.setMap({{1500, 300, 30, 1200}});
+    t.placePlayer(1100, 900, 0);
+    InputState in;
+    in.crouch = true;
+    t.run(0.6, in, [&]() { t.player().health = 100; });
+    CHECK(t.eyeFrac() < 0.4);
+    const double pitch = std::atan2(0.2 * cfg::WALL_WORLD_HEIGHT, 400.0);
+    t.setGrace(0);
+    double worst = 0;
+    int samples = 0;
+    for (int i = 0; i < 6; i++) {
+        t.playerBullets().clear();
+        t.setPitch(pitch);
+        t.shoot();
+        for (int f = 0; f < 6 && !t.playerBullets().empty(); f++) {
+            const Bullet& b = t.playerBullets()[0];
+            const double along = b.x - t.player().x;
+            if (along > 300 && b.x < 1500) {
+                const double line = t.eyeFrac() + 0.02 + std::tan(pitch) / cfg::WALL_WORLD_HEIGHT * along;
+                const double spread = b.verticalSpread / cfg::WALL_WORLD_HEIGHT * std::hypot(b.x - b.ox, b.y - b.oy);
+                worst = std::max(worst, std::fabs(b.height01 - spread - line));
+                samples++;
+            }
+            t.run(1.0 / 60, in, [&]() { t.player().health = 100; });
+        }
+        t.run(0.3, in, [&]() { t.player().health = 100; });
+    }
+    CHECK(samples > 0);
+    CHECK_MSG(worst < 0.03, "a crouched round is %.3f of a storey off the crosshair line", worst);
+}
+
+// Issue 21: of two soldiers in the path of one frame's flight, the nearer one is hit (it used to be the one first in
+// the list).
+TEST(a_round_hits_the_nearer_of_two_soldiers_in_one_frame) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1000, 0);
+    t.addEnemy(500 + 150, 1000, cfg::kPi, bal::Personality::Cautious);   // the far one, first in the list
+    t.addEnemy(500 + 95, 1000, cfg::kPi, bal::Personality::Cautious);
+    for (int k = 0; k < 2; k++) {
+        t.enemy(k).health = 1000;
+        t.enemy(k).stun = 1000;
+    }
+    t.setGrace(0);
+    t.run(0.3);
+    t.shoot();
+    t.run(0.5);
+    CHECK_MSG(t.enemy(1).health < 1000, "the near soldier was not hit (%.0f)", t.enemy(1).health);
+    CHECK_MSG(t.enemy(0).health == 1000, "the far soldier was hit through the near one (%.0f)", t.enemy(0).health);
+}
+
 // Looking steeply up (a round starts mostly on the crosshair line instead of climbing to it), a shot at a wall close
 // by still lands on the line: the round's path, from where it leaves the muzzle, meets the line at the wall.
 TEST(a_round_aimed_steeply_up_lands_on_the_crosshair_line) {
@@ -6456,7 +6515,79 @@ TEST(building_uses_fit_their_map_and_are_furnished) {
     }
     std::printf("    %d of %d refitted ground floors furnished\n", furnished, refitted);
     CHECK(refitted > 50);
-    CHECK_MSG(furnished >= refitted * 95 / 100, "only %d of %d refitted floors have furniture", furnished, refitted);
+    CHECK_MSG(furnished >= refitted * 97 / 100, "only %d of %d refitted floors have furniture", furnished, refitted);
+}
+
+// Issue 21: the furniture of a refitted floor is what its use says (beds in a clinic, a counter in a shop or a bar,
+// tables in a house or a bar, a workbench in a workshop), not an office desk; a refitted floor with no staircase is
+// reached from the street; no street car, container or dumpster stands in a warehouse hall.
+TEST(refitted_furniture_has_its_own_kind_and_floors_are_reached) {
+    int kinds[5] = {0, 0, 0, 0, 0}, noStair = 0, sealed = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            const MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t i = 0; i < m.buildings.size(); i++) {
+                const auto k = static_cast<BuildingKind>(m.buildingKind[i]);
+                const IRect& r = m.buildings[i];
+                const IRect in{r.x + 30, r.y + 30, r.width - 60, r.height - 60};
+                for (size_t w = 0; w < m.walls.size(); w++) {
+                    const IRect& q = m.walls[w];
+                    if (m.wallMat[w] != WallMat::Desk || !in.contains(q.x + q.width / 2.0, q.y + q.height / 2.0)) continue;
+                    const Furniture f = furnitureOf(m.wallTint[w]);
+                    kinds[static_cast<int>(f)]++;
+                    const bool fits = k == BuildingKind::Office ? f == Furniture::Desk
+                            : k == BuildingKind::Clinic ? f == Furniture::Bed
+                            : k == BuildingKind::Shop ? f == Furniture::Counter
+                            : k == BuildingKind::Bar ? (f == Furniture::Counter || f == Furniture::Table)
+                            : k == BuildingKind::House ? f == Furniture::Table
+                            : k == BuildingKind::Workshop ? f == Furniture::Bench : false;
+                    CHECK_MSG(fits, "layout %d seed %d: a %s holds furniture kind %d", layout, static_cast<int>(seed),
+                              buildingKindName(k), static_cast<int>(f));
+                }
+                if (k == BuildingKind::Office) continue;
+                bool stair = false;
+                for (const Stair& st : m.stairs) {
+                    stair = stair || r.contains(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0);
+                }
+                if (stair) continue;
+                noStair++;
+                // (Measured against the bare shell: one with no way in at all is not the refit's doing.)
+                MapLayout bare = m;
+                bare.walls.clear();
+                bare.wallTint.clear();
+                for (size_t w = 0; w < m.walls.size(); w++) {
+                    const IRect& q = m.walls[w];
+                    if (q.x >= in.x && q.y >= in.y && q.x + q.width <= in.x + in.width && q.y + q.height <= in.y + in.height) continue;
+                    bare.walls.push_back(q);
+                    bare.wallTint.push_back(m.wallTint[w]);
+                }
+                const double shell = MapGenerator::reachFromOutside(bare, r);
+                const double share = MapGenerator::reachFromOutside(m, r);
+                sealed += shell < 0.9;
+                CHECK_MSG(share >= std::min(0.9, shell), "layout %d seed %d: a refitted %s at %d,%d is %.0f%% reached from outside", layout,
+                          static_cast<int>(seed), buildingKindName(k), r.x, r.y, share * 100);
+            }
+            for (const Zone& z : m.zones) {
+                if (z.type != ZoneType::Warehouse) continue;
+                for (size_t w = 0; w < m.walls.size(); w++) {
+                    const WallMat wm = m.wallMat[w];
+                    const IRect& q = m.walls[w];
+                    if ((wm != WallMat::Car && wm != WallMat::Container && wm != WallMat::Dumpster && wm != WallMat::Lamp)
+                        || !z.r.contains(q.x + q.width / 2.0, q.y + q.height / 2.0)) continue;
+                    // (Allowed: the estate garage's parked cars, and the refinery's open plant, which is not a hall.)
+                    const bool garage = layout == 5 && wm == WallMat::Car;
+                    const bool plant = layout == 6 && z.r.width >= 2000;
+                    CHECK_MSG(garage || plant, "layout %d seed %d: a street prop (mat %d) at %d,%d in a warehouse hall",
+                              layout, static_cast<int>(seed), static_cast<int>(wm), q.x, q.y);
+                }
+            }
+        }
+    }
+    std::printf("    furniture: %d desks, %d beds, %d counters, %d tables, %d benches; %d stairless refitted floors (%d shells "
+                "with no way in)\n", kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], noStair, sealed);
+    CHECK(kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0 && kinds[4] > 0);
+    CHECK(noStair > 20);
 }
 
 // Issue 195: office desks stand against a wall or in a back-to-back pair, each with its chair; offices get filing
@@ -6691,7 +6822,8 @@ TEST(building_uses_change_nothing_but_their_own_ground_floor) {
                     CHECK_MSG((b.wallTint[w] & (kTintWindows | kTintLook)) == 0 || b.wallMat[w] == WallMat::Barrel
                                       || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster
                                       || (b.wallMat[w] == WallMat::Desk && b.wallHeight[w] < 0.99f &&
-                                          b.wallTint[w] == kTintDeskPositive),
+                                          (b.wallTint[w] == kTintDeskPositive ||
+                                           b.wallTint[w] <= static_cast<uint8_t>(Furniture::Bench))),
                               "layout %d seed %d: an inner wall at %d, %d has tint %d", layout, static_cast<int>(seed),
                               b.walls[w].x, b.walls[w].y, b.wallTint[w]);
                 }
@@ -13539,6 +13671,37 @@ TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
     std::remove(path.c_str());
     t.game.setSettings(a);
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
+}
+
+TEST(display_settings_clamp_and_roundtrip) {
+    using namespace settings;
+    Settings display;
+    CHECK(display.displayMode == DISPLAY_WINDOWED);
+    const auto defaultSize = kWindowResolutions[display.windowResolution];
+    CHECK(defaultSize.width == cfg::WIDTH && defaultSize.height == cfg::HEIGHT);
+    display.displayMode = DISPLAY_BORDERLESS;
+    display.windowResolution = kWindowResolutionCount - 1;
+    const std::string path = "build/test_display_settings.txt";
+    CHECK(display.save(path));
+    Settings loaded;
+    CHECK(loaded.load(path));
+    CHECK(loaded.displayMode == display.displayMode && loaded.windowResolution == display.windowResolution);
+    {
+        std::ofstream out(path);
+        out << "settings_version " << kSettingsVersion << "\n"
+            << "display_mode 999999999999\nwindow_resolution -12\n";
+    }
+    CHECK(loaded.load(path));
+    CHECK(loaded.displayMode == DISPLAY_FULLSCREEN && loaded.windowResolution == 0);
+    {
+        std::ofstream out(path);
+        out << "settings_version " << kSettingsVersion << "\nmouse_sens 1.5\n";
+    }
+    Settings old;
+    CHECK(old.load(path));
+    CHECK(old.displayMode == DISPLAY_WINDOWED && old.windowResolution == kDefaultWindowResolution);
+    CHECK(old.mouseSens == 1.5);
+    std::remove(path.c_str());
 }
 
 TEST(settings_clamp_roundtrip_and_defaults) {

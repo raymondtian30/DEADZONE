@@ -159,6 +159,8 @@ bool validBinding(int code) {
 void Settings::clamp() {
     mouseSens = std::isnan(mouseSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::isnan(aimSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, aimSens));
+    displayMode = std::clamp(displayMode, 0, DISPLAY_MODE_COUNT - 1);
+    windowResolution = std::clamp(windowResolution, 0, kWindowResolutionCount - 1);
     padSens = std::isnan(padSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, padSens));
     verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
@@ -259,6 +261,8 @@ bool Settings::load(const std::string& path) {
         else if (key == "hit_flinch") hitFlinch = v;
         else if (key == "camera_shake") cameraShake = v;
         else if (key == "view_bob") viewBob = v;
+        else if (key == "display_mode") displayMode = toIntClamped(v, 0, DISPLAY_MODE_COUNT - 1);
+        else if (key == "window_resolution") windowResolution = toIntClamped(v, 0, kWindowResolutionCount - 1);
         else if (key == "fov") fov = v;
         else if (key == "lightning") lightning = toIntClamped(v, 0, LIGHTNING_COUNT - 1);
         else if (key == "smoothing") smoothing = toIntClamped(v, 0, SMOOTH_COUNT - 1);
@@ -337,6 +341,8 @@ bool Settings::save(const std::string& path) const {
             << "hit_flinch " << hitFlinch << "\n"
             << "camera_shake " << cameraShake << "\n"
             << "view_bob " << viewBob << "\n"
+            << "display_mode " << displayMode << "\n"
+            << "window_resolution " << windowResolution << "\n"
             << "fov " << fov << "\n"
             << "lightning " << lightning << "\n"
             << "smoothing " << smoothing << "\n"

@@ -6,6 +6,23 @@
 #include <cmath>
 
 namespace platform {
+bool SdlInput::applyDisplay(const settings::Settings& prefs) {
+    if (prefs.displayMode != settings::DISPLAY_WINDOWED) {
+        const Uint32 flags = prefs.displayMode == settings::DISPLAY_BORDERLESS
+                                 ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_FULLSCREEN;
+        return SDL_SetWindowFullscreen(window_, flags) == 0;
+    }
+    const int screen = SDL_GetWindowDisplayIndex(window_);
+    SDL_Rect bounds{};
+    if (screen < 0 || SDL_GetDisplayUsableBounds(screen, &bounds) != 0 ||
+        SDL_SetWindowFullscreen(window_, 0) != 0) return false;
+    const auto res = settings::kWindowResolutions[prefs.windowResolution];
+    const double scale = std::min({1.0, double(bounds.w) / res.width, double(std::max(1, bounds.h - 40)) / res.height});
+    SDL_SetWindowSize(window_, int(res.width * scale), int(res.height * scale));
+    SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED_DISPLAY(screen), SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+    return true;
+}
+
 namespace {
 int keyCode(SDL_Keycode key) {
     if (key >= SDLK_a && key <= SDLK_z) return 'A' + int(key - SDLK_a);

@@ -64,6 +64,19 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
         return true;
     }
     if (size.logicalWidth <= 0 || size.logicalHeight <= 0) return true;
+    if ((frame.down.count(menuInput::KEY_LEFT_ALT) || frame.down.count(menuInput::KEY_RIGHT_ALT)) &&
+        std::find(frame.pressedCodes.begin(), frame.pressedCodes.end(), menuInput::KEY_ENTER) != frame.pressedCodes.end()) {
+        auto prefs = game_.settings();
+        if (prefs.displayMode == settings::DISPLAY_FULLSCREEN) {
+            prefs.displayMode = windowMode_;
+        } else {
+            windowMode_ = prefs.displayMode;
+            prefs.displayMode = settings::DISPLAY_FULLSCREEN;
+        }
+        game_.setSettings(prefs);
+        game_.saveSettings();
+        return true;  // consume Enter before deployment or a menu selection
+    }
     const float sx = float(cfg::WIDTH) / size.logicalWidth;
     const float sy = float(cfg::HEIGHT) / size.logicalHeight;
     frame.pointerX *= sx;
@@ -163,8 +176,10 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
         auto edited = game_.settings();
         action = settings_.update(edited);
         if (action == MenuAction::SettingsChanged) {
+            const bool display = game_.settings().displayMode != edited.displayMode ||
+                                 game_.settings().windowResolution != edited.windowResolution;
             game_.setSettings(edited);
-            if (!menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
+            if (display || !menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
         } else if (action == MenuAction::Back) {
             game_.saveSettings();
             screen_ = settingsFrom_;

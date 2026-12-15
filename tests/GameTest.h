@@ -589,7 +589,7 @@ struct GameTest {
     // A window of the floor being played on its building's outside wall: the middle of its glass, a point outside
     // it (`out` units out) and the pane key of its first pane.
     // clearStreet: only a window with open ground (no wall of the floor below) from just outside it out to `outward`.
-    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out, bool clearStreet = false) {
+    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out, bool clearStreet = false, bool needStandingRoom = false) {
         const IRect f = game.levelFootprint;
         for (size_t i = 0; i < game.walls.size(); i++) {
             if (!game.isWindowWall(static_cast<int>(i))) {
@@ -612,6 +612,12 @@ struct GameTest {
                 const double sx = alongX ? 0 : (cx < f.x + f.width / 2.0 ? -1 : 1), sy = alongX ? (cy < f.y + f.height / 2.0 ? -1 : 1) : 0;
                 if (clearStreet && game.groundWallHit(cx + sx * 40, cy + sy * 40, cx + sx * (out + 30), cy + sy * (out + 30), 0.0) >= 0) {
                     continue;
+                }
+                if (needStandingRoom) {
+                    const double ix = cx - sx * 40, iy = cy - sy * 40;
+                    if (!game.isFree(ix, iy, 22) || !game.floorFree(0, cx + sx * out, cy + sy * out, 22)) continue;
+                    if (std::any_of(game.stairs.begin(), game.stairs.end(),
+                                    [&](const Stair& st) { return st.rect.contains(ix, iy); })) continue;
                 }
                 glass = {cx, cy};
                 outward = {cx + sx * out, cy + sy * out};

@@ -2,5 +2,6 @@
 
 Tracked as GitHub issues: https://github.com/raymondtian30/DEADZONE/issues
 
+- Display settings (#86) still need on-display verification of mode changes, HiDPI layout and menu hit targets.
 - [#23](https://github.com/raymondtian30/DEADZONE/issues/23) needs in-game review of the ammo-check poses and handgun witness holes, the flat rig, wrist compass and GPS. The M24 bolt-open inspection pose remains open. NVG brightness still reacts per frame, and GPU appearance and persistence need display verification and owner sign-off (#240).
 - Surrendered soldiers: no rally-point or stage-section fallback (retreat goes to a mate or directly away). The kneel is shallow on both renderers (crouch 0.75): the hands-up arms show, the knees barely bend.
