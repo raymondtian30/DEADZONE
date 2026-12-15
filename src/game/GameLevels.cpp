@@ -265,7 +265,12 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
         for (size_t i = 0; i < enemies.size();) {
             Enemy& e = enemies[i];
             const double d = std::hypot(e.x - here.x, e.y - here.y);
-            if (!e.dead && e.aw.atLeast(AwareState::Alert) && d < 1300 && sightLos(e.x, e.y, player.x, player.y, 0.0)) {
+            // #783: not a posted gunner or sniper (they hold their post), a surrendered man, a stunned one, or one
+            // running away: their thinking does not run the walk to the flight, so they were left in limbo.
+            const bool canFollow = !e.posted() && !e.surrendered && e.stun <= 0 && e.tactic != Tactic::Flee
+                                   && e.tactic != Tactic::Retreat;
+            if (!e.dead && canFollow && e.aw.atLeast(AwareState::Alert) && d < 1300
+                && sightLos(e.x, e.y, player.x, player.y, 0.0)) {
                 // They run to the flight after you (this floor keeps running) and step off it on the other floor.
                 const double flight = std::max(used->rect.width, used->rect.height);
                 headForStairs(e, to, stairExitHere(*used), used->arrive, flight, used->arrive, true);
