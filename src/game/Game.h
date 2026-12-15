@@ -917,6 +917,8 @@ private:
     double boardT_ = 0;   // seconds held at the extraction (EXTRACT_HOLD completes the mission; #89)
     double extractT_ = 0;
     double extractNoiseT_ = 0;
+    double lzWaveT_ = -1;   // #865: seconds to the last ground wave at the LZ (-1: none due this call)
+    void sendLzWave();      // #865: the wave itself (GameHeli.cpp)
     void updateExtraction(double dt);        // the call's delay, the bird's arrival, its rotor noise (GameHeli.cpp)
     bool extractionReached() const;          // the old walk-in point, or (called extraction) the bird down and you at the LZ
     std::vector<Vec2> heliPads_;    // open ground it can set down on, picked once the map is built
