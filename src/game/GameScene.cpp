@@ -190,8 +190,19 @@ void Game::renderScene(Canvas& g) {
     // Thickest at the horizon and fading out both ways: it used to run from nothing above to its full strength at
     // its lower edge and stop there, a hard band across the view (darker below it), plainest at dusk, night and in fog.
     // (Unclamped: off the top or bottom of the screen the canvas clips it, and the fade keeps its slope.)
-    g.fillVerticalGradient(0, horizon - 46, WIDTH, 46, RGBA(80, 112, 132, 0), RGBA(80, 112, 132, 34));
-    g.fillVerticalGradient(0, horizon, WIDTH, 78, RGBA(80, 112, 132, 34), RGBA(80, 112, 132, 0));
+    // #798: not over the GPU world (its shader already fogs by distance and height, and the band stacked a second
+    // haze on it), and in the time and weather's own fog colour, as strong as its fog is thick (it was a fixed blue:
+    // blue at night, in an orange dusk and in grey fog).
+    if (!gpuWorldFrame) {
+        constexpr double kRefDist = 1500;                       // the band stands for haze about this far off...
+        const double clearDay = kRefDist * 0.038 / 255.0;       // ...which is this thick at the default fog scale
+        const int a = static_cast<int>(std::lround(std::clamp(34.0 * envLook.fogAmount(kRefDist) / clearDay, 0.0, 60.0)));
+        if (a > 0) {
+            const RGBA c = envLook.fog;
+            g.fillVerticalGradient(0, horizon - 46, WIDTH, 46, c.withAlpha(0), c.withAlpha(a));
+            g.fillVerticalGradient(0, horizon, WIDTH, 78, c.withAlpha(a), c.withAlpha(0));
+        }
+    }
     drawTracers(g);
 
     g.setTransform(sceneTransform);
