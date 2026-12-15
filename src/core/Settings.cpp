@@ -299,6 +299,14 @@ bool Settings::load(const std::string& path) {
         verticalSens = kVertLegacy;
     }
     clamp();
+    // Validation can restore a default already in use. Keep the first action
+    // for each binding after migration and explicit overrides have settled.
+    for (int a = 0; a < ACTION_COUNT; ++a) {
+        if (keys[a] != kKeyNone && std::find(keys, keys + a, keys[a]) != keys + a) {
+            keys[a] = kKeyNone;
+            keysChanged = true;
+        }
+    }
     return true;
 }
 
