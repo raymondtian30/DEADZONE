@@ -512,7 +512,7 @@ public:
     }
     PreviewHandles gunPreview(Canvas* g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
                               double time, bool still, double viewYaw, double viewPitch, double zoom) const;
-    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
+    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double yaw) const;
     void toggleNvg();
     // T: the ammo check (realistic UI system 4). The gun comes round, the support hand slides the magazine part way
     // out so its witness holes and top round show, then a glance down at the pouches on the rig. No numbers.

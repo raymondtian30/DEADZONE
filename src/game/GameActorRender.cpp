@@ -523,13 +523,11 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     }
 }
 
-// A soldier wearing what the profile says, for the character screen: turning slowly on the spot.
-void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const {
+// A soldier wearing what the profile says, for the character screen: a fixed pose for comparing outfits.
+void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double yaw) const {
     SoldierPose pose;
-    pose.raise = 0.55;
-    pose.idle = time;
-    SoldierLook look = lookFromProfile(p);
-    look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
+    pose.armed = false;
+    const SoldierLook look = lookFromProfile(p);
 
     // Cache key: everything the figure is built from (the pose here is fixed; only the turn changes over time).
     const uint64_t lookKey = soldierLookKey(look);
@@ -575,7 +573,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
 
     const double depth = 3.2;
     m3::Xform xf;
-    xf.r = m3::Mat3::rotY(kPi + 0.5 + 0.4 * std::sin(time * 0.45));
+    xf.r = m3::Mat3::rotY(kPi + 0.5 + yaw);
     xf.t = {0, 0, depth};
     m3::Camera cam;
     cam.f = height * depth;
