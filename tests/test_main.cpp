@@ -85,6 +85,7 @@
 #include "platform/ogre/LensReference.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
+#include "game/RayMath.h"
 #include "gfx/WorldModel.h"
 #include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
@@ -5760,6 +5761,52 @@ TEST(a_deployed_gun_uses_its_attachments) {
     t.run(0.8, aim);
     plain.run(0.8, aim);
     CHECK(t.zoomK() > plain.zoomK() * 1.5);
+}
+
+TEST(the_tritium_dot_sits_on_the_front_post_of_every_long_gun) {
+    // #410: a model-file gun's tritium dot was put 5% of the gun's length back from the muzzle when its align file
+    // gives sight_y, wherever the front post really is: it floated in the air (5 cm ahead of the HK416's post).
+    // Every long gun on open sights: the dot (its own colour) touches some other part of the gun, within 0.5 mm.
+    const RGBA dot(200, 255, 200);
+    int checked = 0;
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        const loadout::GunStyle st = loadout::def(w).style;
+        if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
+            continue;   // (handguns: their own night-sight dots)
+        }
+        gunmodel::Params p;
+        p.weapon = w;
+        const gunmodel::Result r = gunmodel::build(p);
+        double d0[3] = {1e9, 1e9, 1e9}, d1[3] = {-1e9, -1e9, -1e9};
+        bool hasDot = false;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0 || !(q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
+            hasDot = true;
+            for (int i = 0; i < q.n; i++) {
+                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                for (int a = 0; a < 3; a++) { d0[a] = std::min(d0[a], v[a]); d1[a] = std::max(d1[a], v[a]); }
+            }
+        }
+        if (!hasDot) continue;
+        double nearest = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0 || (q.color.r == dot.r && q.color.g == dot.g && q.color.b == dot.b)) continue;
+            double q0[3] = {1e9, 1e9, 1e9}, q1[3] = {-1e9, -1e9, -1e9};
+            for (int i = 0; i < q.n; i++) {
+                const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+                for (int a = 0; a < 3; a++) { q0[a] = std::min(q0[a], v[a]); q1[a] = std::max(q1[a], v[a]); }
+            }
+            double g2 = 0;
+            for (int a = 0; a < 3; a++) {
+                const double g = std::max({0.0, q0[a] - d1[a], d0[a] - q1[a]});
+                g2 += g * g;
+            }
+            nearest = std::min(nearest, std::sqrt(g2));
+        }
+        CHECK_MSG(nearest <= 0.0005, "%s: the tritium dot is %.1f mm from the gun", loadout::def(w).name, nearest * 1000);
+        checked++;
+    }
+    CHECK(checked >= 10);
 }
 
 // Pieces of a gun model (layer 0, the hands left out) that touch, by bounding boxes within 2 mm: how far (metres) the
@@ -15442,6 +15489,14 @@ TEST(held_gun_light_compare_ignores_float_noise_but_not_visible_change) {
     CHECK(!m3::lightsMatch(a, b));
 }
 
+// Grid cells are indexed in size_t: a row past INT_MAX / gridW still lands on the right cell (#523).
+TEST(grid_cell_index_does_not_overflow_int) {
+    CHECK(raymath::gridIndex(3, 2, 10) == 23);
+    const size_t big = raymath::gridIndex(7, 50000, 50000);
+    CHECK(big == size_t{50000} * 50000 + 7);
+    CHECK(big > static_cast<size_t>(std::numeric_limits<int>::max()));
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
@@ -16866,6 +16921,30 @@ TEST(an_old_flashlight_in_the_laser_slot_moves_whole_to_the_light_slot) {
     CHECK(p.fit[M4].lightSide == attach::SIDE_LEFT && p.fit[M4].lightSlide != attach::Fit{}.lightSlide);
     CHECK(p.fit[M4].laserSlide == attach::Fit{}.laserSlide && p.fit[M4].laserSide == attach::Fit{}.laserSide);
     std::remove(path.c_str());
+}
+
+// The support hand holds a foregrip wherever it is slid on the under rail (#511); with no foregrip it stays put.
+TEST(the_support_hand_follows_a_slid_foregrip) {
+    auto frontHandZ = [](int grip, double slide) {
+        gunmodel::Params p;
+        p.weapon = loadout::M4;
+        p.fit[attach::GRIP] = grip;
+        p.fit.gripSlide = slide;
+        p.fit.clampMounts(p.weapon);
+        const gunmodel::Result g = gunmodel::build(p);
+        double front = -1e9;   // the hands' foremost point (the support hand is the one ahead)
+        for (const m3::Poly3& q : g.model.polys)
+            if (q.layer >= 1 && q.color.r == p.glove.r && q.color.g == p.glove.g && q.color.b == p.glove.b)
+                for (int i = 0; i < q.n; ++i) front = std::max(front, q.p[i].z);
+        return std::make_pair(front * 100.0, p.fit.gripSlide);   // (the model is in metres, slides in cm)
+    };
+    for (int grip : {attach::VERTICAL_GRIP, attach::ANGLED_GRIP}) {
+        const auto home = frontHandZ(grip, 0), back = frontHandZ(grip, -30);
+        CHECK(back.second < home.second);   // the rail let it go back
+        CHECK_MSG(std::fabs((home.first - back.first) - (home.second - back.second)) < 0.75, "grip %d: hand %.2f, grip %.2f",
+                  grip, home.first - back.first, home.second - back.second);
+    }
+    CHECK(frontHandZ(attach::NONE, 0).first == frontHandZ(attach::NONE, -30).first);
 }
 
 TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
