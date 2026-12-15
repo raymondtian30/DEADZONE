@@ -449,13 +449,33 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     if (dist < 1 || w <= 0 || h <= 0) {
         return;
     }
-    // Only glass near the line to him can be in front of him.
-    std::vector<int> near;
-    const double ux = (wx - e.x) / dist, uy = (wy - e.y) / dist;
-    for (size_t i = 0; i < walls.size(); i++) {
-        if (!(wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) && !isWindowWall(static_cast<int>(i))) {
-            continue;
+    // #803: the glass walls (windows, car glass) are picked out of every wall once per frame, not once per soldier,
+    // and the scratch lists are reused instead of allocated on every call. (Thread-local: no shared state between
+    // threads; keyed on the game, its clock and the wall count, so a new frame or a changed map rebuilds it.)
+    struct GlassCache {
+        const Game* game = nullptr;
+        double at = -1;
+        size_t wallCount = 0;
+        std::vector<int> glass;
+    };
+    static thread_local GlassCache cache;
+    if (cache.game != this || cache.at != timeNow || cache.wallCount != walls.size()) {
+        cache.game = this;
+        cache.at = timeNow;
+        cache.wallCount = walls.size();
+        cache.glass.clear();
+        for (size_t i = 0; i < walls.size(); i++) {
+            if ((wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) || isWindowWall(static_cast<int>(i))) {
+                cache.glass.push_back(static_cast<int>(i));
+            }
         }
+    }
+    // Only glass near the line to him can be in front of him.
+    static thread_local std::vector<int> near;
+    near.clear();
+    const double ux = (wx - e.x) / dist, uy = (wy - e.y) / dist;
+    for (const int gi : cache.glass) {
+        const size_t i = static_cast<size_t>(gi);
         const IRect& r = walls[i];
         const IRect grown{r.x - 40, r.y - 40, r.width + 80, r.height + 80};
         double t0, t1;
@@ -492,7 +512,8 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     // pane's edge crosses (the corners disagree) are traced pixel by pixel, so the edge stays sharp.
     constexpr int B = 4;
     const int gw = (w + B - 1) / B + 1, gh = (h + B - 1) / B + 1;
-    std::vector<uint32_t> grid(static_cast<size_t>(gw) * gh);
+    static thread_local std::vector<uint32_t> grid;   // (#803: reused, not allocated per soldier)
+    grid.assign(static_cast<size_t>(gw) * gh, 0);
     for (int gy = 0; gy < gh; gy++) {
         for (int gx = 0; gx < gw; gx++) {
             grid[static_cast<size_t>(gy) * gw + gx] = glassAt(std::min(gx * B, w - 1), std::min(gy * B, h - 1));
