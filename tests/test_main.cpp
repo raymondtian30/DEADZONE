@@ -4926,6 +4926,54 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
 }
 
+TEST(profile_version_and_checksum_reject_damage_before_mutating_progress) {
+    const std::string path = "build/test_profile_schema.txt";
+    auto write = [&](const std::string& s) { std::ofstream(path) << s; };
+    auto read = [&]() {
+        std::ifstream in(path);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    Profile p;
+    write("money 312\nxp 23\n");
+    CHECK(p.load(path) && p.money == 312 && p.xp == 23);
+    CHECK(p.save(path));
+    const std::string good = read();
+    CHECK(good.find("profile_version " + std::to_string(Profile::kVersion) + "\n") == 0);
+    Profile restored;
+    CHECK(restored.load(path) && restored.money == 312);
+    std::string changed = good;
+    changed.at(changed.find("312")) = '9';
+    for (const auto& bad : std::vector<std::string>{"", "invalid", "profile_version nope\nmoney 1\n",
+             good.substr(0, good.size() / 2), changed}) {
+        write(bad);
+        CHECK(!restored.load(path));
+        CHECK(restored.money == 312 && restored.xp == 23);
+    }
+    // A version 1 file (version line, no checksum yet) still loads.
+    write("profile_version 1\nmoney 44\n");
+    CHECK(restored.load(path) && restored.money == 44 && !restored.fromNewerBuild());
+    // A newer build's file loads, and the game plays from it without writing over it.
+    write("profile_version 9\nmoney 1\n");
+    CHECK(restored.load(path) && restored.fromNewerBuild());
+    // A damaged file the game cannot read is not written over either.
+    write(changed);
+    Audio audio;
+    GameOptions opts;
+    opts.profilePath = path;
+    opts.layout = 0;
+    opts.seed = 1;
+    {
+        Game game(audio, "assets", opts);
+        game.saveProfile();
+    }
+    CHECK(read() == changed);
+    std::remove(path.c_str());
+    Game fresh(audio, "assets", opts);
+    fresh.saveProfile();
+    CHECK(restored.load(path));
+    std::remove(path.c_str());
+}
+
 TEST(profile_saves_and_loads_what_you_own) {
     const std::string path = "build/test_profile.txt";
     Profile a;
@@ -8692,6 +8740,33 @@ TEST(the_objective_line_tells_intel_jobs_apart_by_section) {
               && line.find(std::to_string(intel.size()) + " INTEL TAKEN, EXTRACT WITH THEM") != std::string::npos, "\"%s\"", line.c_str());
 }
 
+// A solid wall between you and the intel blocks the prompt and the pick-up; a nearer blocked one does not hide a
+// reachable one (#536).
+TEST(intel_cannot_be_taken_through_a_wall) {
+    GameTest t;
+    t.setMap({{1040, 800, 20, 400}});
+    t.placePlayer(1000, 1000, 0);
+    Objective intel;
+    intel.kind = static_cast<int>(objective::Kind::Intel);
+    intel.x = 1088;
+    intel.y = 1000;
+    t.objectivesMut() = {intel};
+    CHECK(t.objectiveNear() < 0);
+    t.interact();
+    CHECK(!t.objectivesList()[0].carried);
+    Objective open = intel;
+    open.x = 1000;
+    open.y = 1085;   // farther, on this side of the wall
+    t.objectivesMut().push_back(open);
+    CHECK(t.objectiveNear() == 1);
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.objectivesMut() = {intel};
+    CHECK(t.objectiveNear() == 0);
+    t.interact();
+    CHECK(t.objectivesList()[0].carried);
+}
+
 // ---- #70: a standard map is a one-section operation: clear it, then extract where you came in
 TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     struct Operation {
@@ -9179,6 +9254,32 @@ TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
     t.unsealGate(0);
     t.run(6.0, pick);
     CHECK(!t.gateLocked(0));
+}
+
+TEST(clearing_a_stage_upstairs_unlocks_the_ground_gate_and_preserves_collision_until_opened) {
+    GameTest t(5, 1, true);
+    const IRect r = t.gateRect(0);
+    CHECK(t.gateSealed(0) && t.gateLocked(0));
+    const bool upstairs = t.climbToUpperFloor();
+    CHECK(upstairs);
+    if (!upstairs) return;
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.level() != 0 && t.stageDone(0));
+    CHECK(t.changeFloorByFirstFlight(false));
+    CHECK(t.level() == 0);
+    if (t.level() != 0) return;
+    CHECK(!t.gateSealed(0) && !t.gateLocked(0) && t.gateClosed(0));
+    const double x = r.x + r.width / 2.0, y = r.y + r.height / 2.0;
+    const bool horizontal = r.width > r.height;
+    const double dx = horizontal ? 0 : 90, dy = horizontal ? 90 : 0;
+    t.placePlayer(x + dx, y + dy, horizontal ? -cfg::kPi / 2 : cfg::kPi);
+    CHECK(!t.los(x + dx, y + dy, x - dx, y - dy));
+    InputState use;
+    use.interact = true;
+    t.run(1.5, use);
+    CHECK(!t.gateClosed(0));
+    CHECK(t.los(x + dx, y + dy, x - dx, y - dy));
 }
 
 TEST(a_cleared_stage_gate_stays_shut_until_the_player_opens_it) {
@@ -13141,8 +13242,9 @@ TEST(appearance_options_are_saved_clamped_and_change_the_soldier_and_gloves) {
     Profile q;
     CHECK(q.load(path));
     CHECK(q.skin == 4 && q.face == 2 && q.vestStyle == 3 && q.gloves == 1 && q.pack == 1);
-    // A hand-edited file cannot push an option out of range.
-    FILE* f = std::fopen(path.c_str(), "a");
+    // A hand-written file cannot push an option out of range. (Edits to a saved file break its checksum and the file
+    // is refused, #519; a hand-written one has no version line and is read as an old file.)
+    FILE* f = std::fopen(path.c_str(), "w");
     if (f != nullptr) {
         std::fputs("skin 99\nface -4\npack 77\n", f);
         std::fclose(f);

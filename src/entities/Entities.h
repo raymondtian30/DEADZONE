@@ -131,7 +131,13 @@ enum class EnemyType : uint8_t {
     Rifleman,       // the standard soldier: accurate at mid range, manoeuvres
     MachineGunner,  // long suppressive bursts, slow to turn, tough; fights from a sandbag nest or a fixed post
     Sniper,         // one slow, heavy shot after a visible aim (scope glint, laser); stays in place
+    Heavy,          // #855: a rifleman in plate armour and a heavy helmet: 120 HP, but his face takes 1.5x head damage;
+                    // more common in later stages
 };
+
+// The gun model and pose a soldier of this type carries (0 rifle, 1 machine gun, 2 sniper rifle): a Heavy carries
+// the rifle.
+inline int enemyGunModel(EnemyType t) { return t == EnemyType::Heavy ? 0 : static_cast<int>(t); }
 
 struct Enemy {
     // ---- identity ----
@@ -290,8 +296,15 @@ struct Enemy {
     const bal::Profile& prof() const { return bal::profile(personality); }
     const bal::TypeStats& stats() const { return bal::typeStats(static_cast<int>(type)); }
     // Machine gunners and snipers hold their post: no flanking, pushing or searching away from it.
-    bool posted() const { return type != EnemyType::Rifleman; }
+    bool posted() const { return type == EnemyType::MachineGunner || type == EnemyType::Sniper; }
 };
+
+// #855: the damage multiplier for a player's bullet hitting this soldier: the head counts HEADSHOT_MULT, and a
+// Heavy's head (his face, under the helmet and over the plate) HEAVY_HEAD_MULT on top of that.
+inline double enemyHitMult(const Enemy& e, bool head) {
+    if (!head) return 1.0;
+    return bal::HEADSHOT_MULT * (e.type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0);
+}
 
 // A car driving a road (world/MapLayout.h Road) up and down: it keeps to the right-hand lane, turns round at
 // the end of the road or in front of a road block, brakes behind another car, and throws anyone it runs into
