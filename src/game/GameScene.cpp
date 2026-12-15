@@ -1408,7 +1408,7 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
         const double windX = 0.12;      // slant (wall heights across per wall height down)
         const double fade = rainFade();
         const float* depthBuf = pixDepth.data();
-        std::vector<RainDrop> drops;
+        std::vector<RainDrop>& drops = rainDropBuf_;
         rainDrops(drops);
         for (const RainDrop& d : drops) {
             const double wx = d.x, wy = d.y, hgt = d.h, len = d.len;
@@ -1440,7 +1440,7 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             g.drawLine(x0, y0, x1, y1);
         }
         g.setStroke(1);
-        std::vector<RainRing> rings;
+        std::vector<RainRing>& rings = rainRingBuf_;
         rainRings(rings);
         for (const RainRing& r : rings) {
             const double wx = r.x, wy = r.y, ph = r.phase;
