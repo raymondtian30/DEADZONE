@@ -1,4 +1,5 @@
 #include "game/Game.h"
+#include "game/WorldSprites.h"
 #include "core/Parallel.h"
 #include "core/PerfStats.h"
 #include "gfx/SoldierGpu.h"
@@ -22,6 +23,14 @@ bool Game::renderWorldGpu() {
     {
         PERF_SCOPE("gpu dynamic mesh");
         buildDynamicMesh(gpuDynamic);
+        // The stairwell neighbour is excluded from uppers_. Use live doors
+        // so opening a door never requires rebuilding the cached floor mesh.
+        if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
+            const size_t start = gpuDynamic.v.size();
+            worldsprites::doors(gpuDynamic, levels[static_cast<size_t>(otherLevel)].doors,
+                                otherDz * (WALL_WORLD_HEIGHT + 0.5f));
+            for (size_t i = start; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat += 64;
+        }
         std::vector<w3d::SkinActor> skinActors;
         appendSoldiers(skinActors, gpuDynamic, gpu->skinReady());
         gpu->setSoldiers(skinActors);

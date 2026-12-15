@@ -713,7 +713,7 @@ void checkSoldierPrewarm(Ogre::Root& root, Ogre::Window&, OgreWorld& world, cons
     Enemy probe(0, 0, spare);
     std::vector<w3d::SkinActor> actors;
     for (int flash = 0; flash < 2; ++flash)
-        for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+        for (int type = 0; type <= static_cast<int>(EnemyType::Heavy); ++type)
             for (int variant = 0; variant < 3; ++variant) {
                 probe.type = static_cast<EnemyType>(type);
                 probe.variant = variant;
