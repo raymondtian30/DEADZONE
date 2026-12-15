@@ -1440,6 +1440,14 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
 
+    const WeaponDef& shown = previewing ? nextGun : nowGun;
+    const double hp = bal::typeStats(static_cast<int>(EnemyType::Rifleman)).health;
+    const int hits = static_cast<int>(std::ceil(hp / shown.damage));
+    g.setFont(12, true);
+    g.setColor(kGold);
+    g.drawString("RIFLEMAN   /   BODY HITS TO KILL   " + std::to_string(hits)
+                 + (shown.pellets > 1 ? " PELLETS" : ""), kSmithStageX + 24, 652);
+
     // What the fitted parts change from the stock gun: two columns, every line shown.
     const double listX = kSmithStageX + 350;
     g.setFont(13, true);
@@ -2496,7 +2504,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     } else {
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 110));
-        centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+        centered(g, menuFooterHint(tab_), WIDTH / 2.0, HEIGHT - 12);
     }
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 80));
@@ -2943,6 +2951,11 @@ bool SettingsMenu::keyLayoutFits() {
         }
     }
     return true;
+}
+
+const char* menuFooterHint(int tab) {
+    return tab <= 1 ? "TAB  next page      ENTER  deploy      ESC  quit"
+                    : "TAB  next page      CLICK DEPLOY  to deploy      ESC  quit";
 }
 
 std::string keyShort(int code) {
