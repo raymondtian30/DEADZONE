@@ -111,7 +111,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
                 game_.requestProfileSave();
-                debrief_.open();
+                debrief_.open(false, game_.canRetryCheckpoint());   // RETRY FROM CHECKPOINT after a death (#556)
                 screen_ = Screen::Debrief;
             }
         }
@@ -123,6 +123,9 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             pendingLoad_ = MenuLoad::Backdrop;   // built behind a LOADING frame
             menu_.openTab(0);
             screen_ = Screen::Menu;
+        } else if (a == MenuAction::RetryCheckpoint && game_.retryFromCheckpoint()) {
+            game_.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+            screen_ = Screen::Playing;
         } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
             game_.requestProfileSave();
             const int n = MapGenerator::kLayoutCount;

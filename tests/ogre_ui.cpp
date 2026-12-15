@@ -7,6 +7,7 @@
 struct GameTest {
     static bool cooking(const Game& g) { return g.gDown; }
     static bool forward(const Game& g) { return g.input.forward; }
+    static void takeCheckpoint(Game& g, int stage) { g.takeCheckpoint(stage); }
 };
 
 namespace {
@@ -180,6 +181,34 @@ TEST(a_wheel_bound_backpack_opens_and_closes_from_the_wheel) {
     CHECK(ui.update(idle, kSize));
     CHECK(ui.update(frame, kSize));
     CHECK(ui.playing());    // and closed again
+}
+
+// Killed after reaching a later section's checkpoint: the Metal debrief offers RETRY FROM CHECKPOINT like the legacy
+// one, and Enter on it puts you back in play (#556).
+TEST(the_metal_debrief_retries_from_the_checkpoint_after_a_death) {
+    Audio audio;
+    GameOptions o = options("");
+    o.layout = 7;   // Border: three sections
+    o.seed = 42;
+    o.enemies = true;
+    Game game(audio, "assets", o);
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    GameTest::takeCheckpoint(game, 1);
+    game.forceMissionEnd(false);
+    CHECK(game.canRetryCheckpoint());
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    for (int i = 0; i < 100 && ui.playing(); ++i) CHECK(ui.update(frame, kSize));
+    CHECK(!ui.playing());   // on the debrief
+    for (int i = 0; i < 120; ++i) ui.update(frame, kSize);   // (let the report finish counting up)
+    platform::InputFrame enter = frame;
+    enter.pointerX = enter.pointerY = -100;
+    enter.pressedCodes = {257};   // Enter
+    CHECK(ui.update(enter, kSize));
+    CHECK(ui.playing());
+    CHECK(!game.playerDead());
 }
 
 int main(int argc, char** argv) {
