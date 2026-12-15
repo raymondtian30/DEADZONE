@@ -581,6 +581,9 @@ public:
     };
     void rainDrops(std::vector<RainDrop>& out) const;
     void rainRings(std::vector<RainRing>& out) const;
+    // Reused every frame by drawWeather and appendRain so the rain allocates nothing per frame (#890).
+    mutable std::vector<RainDrop> rainDropBuf_;
+    mutable std::vector<RainRing> rainRingBuf_;
     double rainFade() const { return std::max(0.0, 1.0 - 2.0 * rainIndoor); }
     // F02c: the same drops and rings as depth-tested effect geometry for a renderer with its own depth (OGRE; legacy
     // hides them with a depth readback). Called from appendWorldEffects.
@@ -915,6 +918,8 @@ private:
     double boardT_ = 0;   // seconds held at the extraction (EXTRACT_HOLD completes the mission; #89)
     double extractT_ = 0;
     double extractNoiseT_ = 0;
+    double lzWaveT_ = -1;   // #865: seconds to the last ground wave at the LZ (-1: none due this call)
+    void sendLzWave();      // #865: the wave itself (GameHeli.cpp)
     void updateExtraction(double dt);        // the call's delay, the bird's arrival, its rotor noise (GameHeli.cpp)
     bool extractionReached() const;          // the old walk-in point, or (called extraction) the bird down and you at the LZ
     std::vector<Vec2> heliPads_;    // open ground it can set down on, picked once the map is built
@@ -1597,6 +1602,7 @@ private:
     void drawEnemies(Canvas& g);
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop = 0);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
+    void drawOffscreenDetection(Canvas& g) const;   // #860: edge arrows for soldiers noticing you off screen
     void drawSoldierShadow(Canvas& g, const SoldierPose& pose) const;
     // The 3D soldier standing at world point (wx, wy), feet `feetDrop` units below the eye, facing `facing`; place
     // adds a topple (dead) as rotZ and a squash. Hidden by nearer scenery pixel by pixel.
@@ -1810,6 +1816,7 @@ private:
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
         bool blood = false;      // a blood splatter (gore setting), not a bullet hole
+        float born = 0;          // #895: timeNow when it was made (blood darkens as it dries)
         WallMat mat = WallMat::Concrete;   // what it is in: the decal's colours (#126)
     };
     void storeBulletHole(const BulletHole& h);

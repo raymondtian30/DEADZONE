@@ -690,6 +690,7 @@ struct GameTest {
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
     std::vector<Objective>& objectivesMut() { return game.objectives_; }
+    int objectiveNear() const { return game.objectiveInReach(); }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
     bool objectiveReachable(size_t i) const { return game.nav.componentAt(game.objectives_[i].x, game.objectives_[i].y) == game.nav.largestComponent(); }
     int objectiveMoney() const { return game.mission_.money[prog::MONEY_OBJECTIVE]; }
@@ -732,6 +733,9 @@ struct GameTest {
     IRect gateRect(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].rect(); }
     bool gateClosed(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].closed(); }
     void kick() { game.kickDoor(); }
+    void completeStageNow(int s) { game.completeStage(s, false); }
+    bool gateBoxSolid(size_t i) { return game.doorBoxes[static_cast<size_t>(game.stages[i].gate)].solid; }
+    int floorNow() const { return game.curLevel; }
     void unsealGate(size_t i) { game.doors[static_cast<size_t>(game.stages[i].gate)].sealed = false; }
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
     // #162: the muzzle flash of the gun in hand this frame (as just after a shot).

@@ -597,8 +597,9 @@ inline const TypeStats& typeStats(int type) {
         {"RIFLEMAN",      60,  1.0, 1.0,  BURST_MIN, BURST_MAX, BURST_PAUSE_MIN, BURST_PAUSE_MAX, 0.9, ENEMY_RANGE, 1.0, ENEMY_MAG, ENEMY_RELOAD_TIME, SUPPRESS_WINDOW},
         {"MACHINE GUNNER", 160, 0.85, 0.6, 7, 13, 0.8, 1.5,   1.25, 1700, 0.35, 100, 5.0,  4.5},
         {"SNIPER",        50,  3.6, 1.0,  1, 1,  0.0, 0.0,  0.18, 3200, 0.7,  5,   3.0,  0.0},
+        {"HEAVY",         120, 1.0, 0.85, BURST_MIN, BURST_MAX, BURST_PAUSE_MIN, BURST_PAUSE_MAX, 1.0, ENEMY_RANGE, 0.8, ENEMY_MAG, ENEMY_RELOAD_TIME * 1.2, SUPPRESS_WINDOW},
     };
-    return kTypes[type < 0 || type > 2 ? 0 : type];
+    return kTypes[type < 0 || type > 3 ? 0 : type];
 }
 inline constexpr double SNIPER_AIM_TIME = 1.6;     // seconds on target (the glint and laser show) before the shot
 inline constexpr double SNIPER_CYCLE = 2.4;        // bolt work between shots
@@ -607,6 +608,10 @@ inline constexpr double SNIPER_GLINT_MIN = 0.35;   // the glint shows once the a
 inline constexpr double MG_CHANCE = 0.07, MG_CHANCE_PER_STAGE = 0.03;
 inline constexpr double SNIPER_CHANCE = 0.07, SNIPER_CHANCE_PER_STAGE = 0.03;
 inline constexpr double POSTED_TYPE_CAP = 0.2;     // at most this share of each kind, however late the stage
+// #855: the armoured Heavy: none in the first stage, then more each stage (capped like the posted kinds), so
+// time-to-kill rises through a staged map. His helmet and plate leave the face: head hits do this much more.
+inline constexpr double HEAVY_CHANCE = 0.0, HEAVY_CHANCE_PER_STAGE = 0.06;
+inline constexpr double HEAVY_HEAD_MULT = 1.5;
 // Machine-gun nests (Game::buildNests): a U of sandbags with the gun on the front wall.
 inline constexpr int NEST_FRONT = 210, NEST_SIDE = 140, NEST_THICK = 44;
 inline constexpr float NEST_HEIGHT = 0.34f;
@@ -684,6 +689,14 @@ inline constexpr double EXTRACT_WAIT = 50;          // seconds it waits on the g
 // a hit holds it for EXTRACT_HURT_PAUSE.
 inline constexpr double EXTRACT_HOLD = 3.0;
 inline constexpr double EXTRACT_HURT_PAUSE = 0.6;
+// #865: holding the LZ is not dead air. A called extraction with the map all but cleared sends a last ground wave
+// at the landing zone: this many soldiers, this long after the call, from this far round the LZ.
+inline constexpr int LZ_WAVE_COUNT = 5;
+inline constexpr int LZ_WAVE_IF_FEWER = 3;          // only when fewer hostiles than this are still standing
+inline constexpr double LZ_WAVE_DELAY = 10;         // seconds after the call
+inline constexpr double LZ_WAVE_MIN_DIST = 900;     // spawn ring round the LZ (world units)
+inline constexpr double LZ_WAVE_MAX_DIST = 1500;
+inline constexpr double LZ_WAVE_MIN_PLAYER = 700;   // and never this close to the player
 inline constexpr double NOISE_EXTRACT_HELI = 122;   // the rotor, heard at the landing zone from the call-in on (dB)
 inline constexpr double EXTRACT_NOISE_EVERY = 1.0;  // seconds between the noise events it makes
 inline constexpr double HELI_WRECK_BURN = 40;      // seconds the wreck burns
