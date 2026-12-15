@@ -465,7 +465,7 @@ inline constexpr double LIGHTNING_SIGHT_BOOST = 1.6; // a flash lights the scene
 // ---- level ----
 inline constexpr int ENEMY_COUNT = 10;
 // ---- traffic ----
-inline constexpr double CAR_SPEED = 420;       // units per second on a clear road (the player walks at 230)
+inline constexpr double CAR_SPEED = 420;       // units per second on a clear road (the player walks at WALK_SPEED 160, sprints at SPRINT_SPEED 280)
 inline constexpr double CAR_TURN_SPEED = 190;  // through a U-turn
 inline constexpr double CAR_LEN = 176, CAR_WID = 82;
 inline constexpr double BULLET_WHIZ_RANGE = 130;   // a soldier's round that misses by less than this whizzes past you
