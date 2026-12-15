@@ -21,8 +21,11 @@ using namespace cfg;
 // faintly through one wall, and not at all three rooms away.
 
 void Game::emitSound(double x, double y, double db, sound::Category cat, int source, double life) {
-    hearAcrossFloors(x, y, db);
-    hearThroughWindows(x, y, db);
+    // Cross-floor shortcuts treat the source as a threat and can alarm guards outright.
+    if (cat != sound::Category::DeathCry) {
+        hearAcrossFloors(x, y, db);
+        hearThroughWindows(x, y, db);
+    }
     if (static_cast<int>(soundEvents.size()) >= bal::MAX_SOUND_EVENTS) {
         auto oldest = std::find_if(soundEvents.begin(), soundEvents.end(),
                                    [](const SoundEvent& e) { return e.processed; });
@@ -201,7 +204,8 @@ void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
         enemy.hasHeard = true;
         enemy.heardAge = 0;
         enemy.prevHeardPos = guess;
-        enemy.aw.hear(marginDb, alarming);
+        // The direct witness check handles visible deaths. A cry alone can prompt investigation.
+        enemy.aw.hear(marginDb, alarming, ev.cat == sound::Category::DeathCry);
     }
 
     if (enemy.aw.state > before) {
