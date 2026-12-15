@@ -388,6 +388,7 @@ void Game::callExtraction() {
     extract_ = Extract::Called;
     extractT_ = bal::EXTRACT_DELAY;
     extractNoiseT_ = 0;
+    lzWaveT_ = bal::LZ_WAVE_DELAY;   // #865: checked when it runs out (only a near-cleared map gets it)
     banner = "EXTRACTION CALLED  -  HOLD OUT AND GET TO THE LANDING ZONE";
     bannerRadio = "RADIO: COPY. EXTRACTION BIRD INBOUND. HOLD THE LZ.";
     bannerT = 5.0;
@@ -398,6 +399,17 @@ void Game::callExtraction() {
 void Game::updateExtraction(double dt) {
     if (extract_ == Extract::Idle) {
         return;
+    }
+    // #865: the last ground wave at the LZ, once per call, on the ground floor (where the LZ is).
+    if (lzWaveT_ > 0) {
+        lzWaveT_ -= dt;
+        if (lzWaveT_ <= 0) {
+            if (curLevel == 0) {
+                sendLzWave();
+            } else {
+                lzWaveT_ = 1.0;   // try again once the player is back on the ground floor
+            }
+        }
     }
     if (extract_ == Extract::Called) {
         extractT_ -= dt;
@@ -447,6 +459,52 @@ void Game::updateExtraction(double dt) {
             extractNoiseT_ = bal::EXTRACT_NOISE_EVERY;
             emitSound(extraction.x, extraction.y, bal::NOISE_EXTRACT_HELI, sound::Category::Impact, -3, 0.8);
         }
+    }
+}
+
+// #865: with the map all but cleared, holding the LZ was a quiet wait. Send a last squad on foot at the landing
+// zone: alarmed, heading for the rotor noise, spread round the LZ out of the player's sight and reach. They belong
+// to no stage, so they never hold up a section.
+void Game::sendLzWave() {
+    lzWaveT_ = -1;
+    if (missionDone || player.health <= 0) {
+        return;
+    }
+    int standing = 0;
+    for (const Enemy& en : enemies) {
+        standing += !en.dead && !en.surrendered;
+    }
+    if (standing >= bal::LZ_WAVE_IF_FEWER) {
+        return;   // there is still a fight on the map: no need for more
+    }
+    int sent = 0;
+    for (int i = 0; i < bal::LZ_WAVE_COUNT; i++) {
+        Vec2 at{};
+        bool ok = false;
+        for (int t = 0; t < 12 && !ok; t++) {
+            if (!randomReachableNear(extraction, bal::LZ_WAVE_MIN_DIST, bal::LZ_WAVE_MAX_DIST, at)) {
+                continue;
+            }
+            ok = std::hypot(at.x - player.x, at.y - player.y) >= bal::LZ_WAVE_MIN_PLAYER
+                 && !los(at.x, at.y, player.x, player.y);
+        }
+        if (!ok) {
+            continue;
+        }
+        Enemy& e = spawnEnemy(EnemyType::Rifleman, at, -1);
+        e.facing = std::atan2(extraction.y - e.y, extraction.x - e.x);
+        if (!e.posted()) {
+            e.postFacing = e.facing;
+        }
+        e.aw.alarm();
+        e.hasHeard = true;
+        e.heardPos = extraction;
+        e.heardAge = 0;
+        sent++;
+    }
+    if (sent > 0) {
+        shootMsg("RADIO: HOSTILES MOVING ON THE LZ. HOLD IT.");
+        hudMsgT = 3.0;
     }
 }
 
