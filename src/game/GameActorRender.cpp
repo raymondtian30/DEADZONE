@@ -160,7 +160,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     }
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
-    pose.weapon = static_cast<int>(enemy.type);
+    pose.weapon = enemyGunModel(enemy.type);
     if (enemy.surrendered) {   // kneeling, hands up, no rifle
         pose.armed = false;
         pose.handsUp = true;

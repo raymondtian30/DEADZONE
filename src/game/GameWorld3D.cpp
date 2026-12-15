@@ -1628,7 +1628,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                 // His rifle where it fell (soldiergpu::append at facing 0 undoes ragdollToModel).
                 m3::V3 joints[rag::POINT_COUNT];
                 ragdollToModel(enemy.rag, enemy.x, enemy.y, tall, joints);
-                soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, static_cast<int>(enemy.type)),
+                soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, enemyGunModel(enemy.type)),
                                    static_cast<float>(enemy.x), static_cast<float>(enemy.y), dz, 0, static_cast<float>(tall));
                 if (own) gpuSoldierActors.push_back(&enemy);
             }
@@ -1642,7 +1642,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         pose.idle = timeNow + enemy.id * 7.31;
         pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
         pose.muzzle = enemy.muzzleT > 0;
-        pose.weapon = static_cast<int>(enemy.type);
+        pose.weapon = enemyGunModel(enemy.type);
         applyHitFlinch(enemy, pose);   // (a hit jerks him instead of flashing him white, #137)
         if (enemy.surrendered) {   // kneeling, hands up, no rifle
             pose.armed = false;
@@ -1793,7 +1793,7 @@ std::vector<std::array<float, 18>> Game::soldierLooks() const {
     if (options.reinforcements) {
         Rng spare(1);
         Enemy probe(0, 0, spare);
-        for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+        for (int type = 0; type <= static_cast<int>(EnemyType::Heavy); ++type)
             for (int variant = 0; variant < 3; ++variant) {
                 probe.type = static_cast<EnemyType>(type);
                 probe.variant = variant;

@@ -585,11 +585,12 @@ There are four personalities, each with its own hearing, sight, aim, speed, rang
 
 **They do not shoot through each other.** A soldier with a squad mate standing in his line of fire holds his fire, and if the mate stays there more than about half a second he steps about 1.6 m to the side to get a clear line. Keeping one soldier between yourself and another works. A stray round that hits a squad mate anyway stops in him and does half its damage, but never kills him.
 
-**Three kinds of soldier** (`EnemyType` in [src/entities/Entities.h](src/entities/Entities.h), numbers in `bal::typeStats` in [src/core/Balance.h](src/core/Balance.h)):
+**Four kinds of soldier** (`EnemyType` in [src/entities/Entities.h](src/entities/Entities.h), numbers in `bal::typeStats` in [src/core/Balance.h](src/core/Balance.h)):
 
 - **Rifleman**: the standard soldier, accurate at mid range, and the one who flanks, pushes and searches.
 - **Machine gunner**: dark fatigues, a visored heavy helmet and a belt-fed gun with an ammo box. 160 HP, long fast bursts (7 to 13 rounds), keeps suppressing the corner you vanished behind for several seconds, but turns slowly. He holds a **post** and never leaves it to hunt: usually a sandbag nest.
 - **Sniper**: ghillie greens, a boonie hat and face paint, a long scoped rifle. He stays where he is (a spot with a long open view) and takes one heavy shot (about 38 to 70 damage) after holding you in his scope for 1.6 s. While he aims, his **scope glints** and a thin **red laser** reaches toward you, brighter as the shot nears: break line of sight and the aim fades; hitting him throws it off. He hears and sees like anyone else.
+- **Heavy**: near-black fatigues, a plate carrier and a visored heavy helmet, carrying a rifle. 120 HP (twice a rifleman), a little slower to turn, and he pushes into the fight. His face is the weak spot: a head hit does 1.5 times the usual headshot damage (3x a body hit). None in the first stage; about a 6% chance per soldier for each later stage (capped at 20% of a group), so later stages take longer to clear.
 
 Most of a garrison are riflemen; each soldier has about a 7% chance of being a machine gunner and 7% of being a sniper, rising by 3% per stage on the staged maps (capped at 20% of a group each).
 
@@ -735,7 +736,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.104.7
+version 12.105.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

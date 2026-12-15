@@ -1266,7 +1266,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             hitMarkerT = 0.22;
             hitMarkerKill = false;
             Transit& tr = transits[ti];
-            tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
+            tr.enemy.health -= bullet.damage * enemyHitMult(tr.enemy, head);
             flinchEnemy(tr.enemy, bullet.damage, bullet.px - walker.x, bullet.py - walker.y);
             tr.enemy.flash = 0.12;
             if (tr.enemy.health <= 0) {
@@ -3261,7 +3261,7 @@ void Game::updateProjectiles(double dt) {
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
-                    hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+                    hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT * (heli_.ropers[static_cast<size_t>(roper)].type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0) : 1.0), head);
                     hitSound(head, hitMarkerKill);
                     hitMarkerT = 0.22;
                     shotsHit++;
@@ -3412,7 +3412,7 @@ void Game::updateProjectiles(double dt) {
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
                     const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
                     createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
-                    damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
+                    damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
                     hitMarkerKill = enemy.dead;
