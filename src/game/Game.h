@@ -580,6 +580,9 @@ public:
     };
     void rainDrops(std::vector<RainDrop>& out) const;
     void rainRings(std::vector<RainRing>& out) const;
+    // Reused every frame by drawWeather and appendRain so the rain allocates nothing per frame (#890).
+    mutable std::vector<RainDrop> rainDropBuf_;
+    mutable std::vector<RainRing> rainRingBuf_;
     double rainFade() const { return std::max(0.0, 1.0 - 2.0 * rainIndoor); }
     // F02c: the same drops and rings as depth-tested effect geometry for a renderer with its own depth (OGRE; legacy
     // hides them with a depth readback). Called from appendWorldEffects.

@@ -1616,12 +1616,18 @@ void Game::rainDrops(std::vector<RainDrop>& out) const {
     const double fallWalls = 2.3;   // wall heights a second (about 9 m/s)
     const double top = 2.8;
     auto wrap = [box](double v) { return v - box * std::floor(v / box + 0.5); };
+    // The view cone as a dot-product test (#890): no atan2 per drop. A drop is in the cone when the cosine of its
+    // angle off the view direction is at least cosHalf, that is dot >= cosHalf * |offset|.
+    const double ca = std::cos(player.angle), sa = std::sin(player.angle);
+    const double cosHalf = std::cos(std::min(kPi, viewFov() * 0.62 + 0.1));
+    out.reserve(static_cast<size_t>(count));
     for (int i = 0; i < count; i++) {
         const uint32_t h1 = materialNoise(i, 17), h2 = materialNoise(i, 91), h3 = materialNoise(i, 313);
         const double wx = e.x + wrap((h1 & 0xFFFF) / 65535.0 * box - e.x);
         const double wy = e.y + wrap((h2 & 0xFFFF) / 65535.0 * box - e.y);
         // (Off to the side or behind: skipped before any projection.)
-        if (std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > viewFov() * 0.62 + 0.1) {
+        const double dx = wx - e.x, dy = wy - e.y;
+        if (dx * ca + dy * sa < cosHalf * std::sqrt(dx * dx + dy * dy)) {
             continue;
         }
         if (!outdoor(zoneAt(wx, wy))) {
@@ -1644,6 +1650,7 @@ void Game::rainRings(std::vector<RainRing>& out) const {
     const Vec2 e = eye();
     constexpr double kCell = 40, kNear = 60, kFar = 480, kCycle = 0.55;
     const double halfCone = viewFov() * 0.55;
+    const double ca = std::cos(player.angle), sa = std::sin(player.angle), cosHalf = std::cos(std::min(kPi, halfCone));
     // About as many splashes in view as before: 24 to 94 over the cone between kNear and kFar.
     const double cells = halfCone * (kFar * kFar - kNear * kNear) / (kCell * kCell);
     const double chance = std::min(1.0, (24 + 70 * envLook.rainDensity) / std::max(1.0, cells));
@@ -1661,9 +1668,9 @@ void Game::rainRings(std::vector<RainRing>& out) const {
             }
             const uint32_t hp = materialNoise(key ^ gen, 701);
             const double wx = (cx + (hp & 0xFFFF) / 65535.0) * kCell, wy = (cy + (hp >> 16) / 65535.0) * kCell;
-            const double r = std::hypot(wx - e.x, wy - e.y);
-            if (r < kNear || r > kFar || std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > halfCone
-                || !outdoor(zoneAt(wx, wy))) {
+            const double dx = wx - e.x, dy = wy - e.y;
+            const double r = std::sqrt(dx * dx + dy * dy);
+            if (r < kNear || r > kFar || dx * ca + dy * sa < cosHalf * r || !outdoor(zoneAt(wx, wy))) {
                 continue;
             }
             const double ph = beat - gen;
