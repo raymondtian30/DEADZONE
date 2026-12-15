@@ -515,7 +515,7 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
             depth[row + x] = depthF;
         }
     };
-        int doorH = static_cast<int>(wallHeight * 0.68);
+        int doorH = static_cast<int>(wallHeight * DOOR_HEIGHT_FRAC);
         int floorY = horizon + static_cast<int>(wallHeight * classicEyeHeight_);
         int dsy = floorY - doorH;
         int shadeV = static_cast<int>(std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40))
@@ -1143,6 +1143,7 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     if (!gpuPlayer) {
         TiltScope tilt(g, *this, pose.x, pose.feetY);
         if (tilt.ok) {
+            tilt.ground(*this, pose.x, pose.feetY, 0.045 / 0.34);
             drawSoldierShadow(g, pose);
         }
     }
@@ -1322,7 +1323,10 @@ void Game::drawItemDrops(Canvas& g) const {
             continue;
         }
         g.setColor(RGBA(0, 0, 0, 80));
+        const Affine upright = g.getTransform();
+        tilt.ground(*this, sx, floorY, 0.45 / 2.2);
         g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
+        g.setTransform(upright);
         const double bx = sx - r * 0.6, by = floorY - r * 0.7;
         switch (static_cast<inv::Kind>(it.kind)) {
             case inv::Kind::Mag:
@@ -1381,7 +1385,10 @@ void Game::drawGrenades(Canvas& g) const {
         }
         double air = std::max(0.0, gr.h - 0.06);
         g.setColor(RGBA(0, 0, 0, static_cast<int>(90 - std::min(60.0, air * 100))));
+        const Affine upright = g.getTransform();
+        tilt.ground(*this, sx, floorY, 0.5 / 2.2);
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
+        g.setTransform(upright);
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
         const double lit = thrownGrenadeLit(gr.x, gr.y);
         const double blink = worldsprites::fuseLight(gr, timeNow);
@@ -1410,7 +1417,7 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
         const double windX = 0.12;      // slant (wall heights across per wall height down)
         const double fade = rainFade();
         const float* depthBuf = pixDepth.data();
-        std::vector<RainDrop> drops;
+        std::vector<RainDrop>& drops = rainDropBuf_;
         rainDrops(drops);
         for (const RainDrop& d : drops) {
             const double wx = d.x, wy = d.y, hgt = d.h, len = d.len;
@@ -1442,7 +1449,7 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             g.drawLine(x0, y0, x1, y1);
         }
         g.setStroke(1);
-        std::vector<RainRing> rings;
+        std::vector<RainRing>& rings = rainRingBuf_;
         rainRings(rings);
         for (const RainRing& r : rings) {
             const double wx = r.x, wy = r.y, ph = r.phase;

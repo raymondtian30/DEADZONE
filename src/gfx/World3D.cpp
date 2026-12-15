@@ -61,6 +61,7 @@ layout(location = 4) in float aGlow;
 layout(location = 5) in vec3 aModel;
 layout(location = 6) in vec4 aBone;
 layout(location = 7) in vec4 aWeight;
+layout(location = 8) in uint aPaintSurface;
 uniform mat4 uVP;
 uniform mat4 uSunVP;
 uniform vec3 uSunDir;
@@ -72,6 +73,7 @@ out vec3 vPos;
 out vec3 vNrm;
 out vec4 vCol;
 flat out int vMatRaw;
+flat out int vUpperPaint;
 out float vGlow;
 out vec4 vSun;
 out vec2 vModelUV;
@@ -89,6 +91,7 @@ void main() {
     vNrm = normalize(n);
     vCol = aCol;
     vMatRaw = int(aMat + 0.5);
+    vUpperPaint = (uSkin == 0 && aPaintSurface == 2u) ? 1 : 0;
     if (uSkin != 0) {
         int region = clamp(vMatRaw / 128, 0, 5);
         vCol.rgb = uSkinColor[region];
@@ -149,6 +152,7 @@ in vec3 vPos;
 in vec3 vNrm;
 in vec4 vCol;
 flat in int vMatRaw;
+flat in int vUpperPaint;
 in float vGlow;
 in vec2 vModelUV;
 flat in float vModelTex;
@@ -160,6 +164,7 @@ uniform sampler2DArray uModelAlb;
 uniform sampler2DShadow uShadow;
 uniform sampler2D uPaint;
 uniform sampler2D uZone;
+uniform int uPaintLayers;
 uniform vec2 uPaintSize;   // world units covered by the paint texture
 uniform vec2 uZoneSize;
 uniform vec3 uSunDir;
@@ -182,7 +187,7 @@ uniform float uRainSheet; // 0..1: rain falling between you and what you see (0 
 uniform float uWet;
 uniform int uNL;
 uniform vec4 uLP[MAX_LIGHTS];
-uniform vec3 uLC[MAX_LIGHTS];
+uniform vec4 uLC[MAX_LIGHTS];   // RGB and storey base
 uniform float uScale[MATERIAL_COUNT];
 uniform float uDetile[MATERIAL_COUNT];
 uniform float uShadowTexel;
@@ -330,9 +335,11 @@ void main() {
     // Floor paint: road lines, carpets, stairs, soft stains and patches, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;
     bool otherGround = otherFloor && N.z > 0.7 && abs(abs(vPos.z) - uStorey) < 1.0;
-    if ((ground && vPos.z > -0.1 && !otherFloor) || otherGround) {
+    bool upperGround = vUpperPaint != 0 && uPaintLayers == 3 && N.z > 0.7;
+    if ((ground && vPos.z > -0.1 && !otherFloor) || otherGround || upperGround) {
+        int plane = upperGround ? 2 : (otherFloor ? 1 : 0);
         vec2 pu = vPos.xy / uPaintSize;
-        pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
+        pu.y = (clamp(pu.y, 0.0, 0.9999) + float(plane)) / float(uPaintLayers);
         vec4 p = texture(uPaint, pu);
         ivec2 tsz = textureSize(uPaint, 0);
         if (!isBlood(p) && !isSoft(p)) {   // road lines, stripes, carpets, stairs, iron: crisp cells
@@ -346,10 +353,10 @@ void main() {
         vec4 sc = vec4(0.0);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
-                // (only this floor's half of the stacked texture: the other floor's paint must not bleed in)
-                int halfH = tsz.y / 2, y0 = int(rowBase * float(tsz.y) + 0.5);
+                // Keep blended neighbours inside this paint plane. Zones still use two layers.
+                int planeH = tsz.y / uPaintLayers, y0 = plane * planeH;
                 ivec2 at = c0 + ivec2(i, j);
-                at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + halfH - 1));
+                at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + planeH - 1));
                 vec4 q = texelFetch(uPaint, at, 0);
                 float w = (i == 1 ? fr.x : 1.0 - fr.x) * (j == 1 ? fr.y : 1.0 - fr.y);
                 if (isBlood(q)) {
@@ -418,13 +425,16 @@ void main() {
     light += uSunCol * ndl * sh;
     for (int i = 0; i < uNL; i++) {
         // A negative radius marks a room light: it lights only indoor surfaces, street lamps only outdoor ones.
+        // Keep indoor lamps on their own side of the floor slab.
+        float localZ = vPos.z - uLC[i].w;
+        if (uLP[i].w < 0.0 && (localZ < -0.1 || localZ >= uStorey)) continue;
         float reach = abs(uLP[i].w);
         float side = uLP[i].w < 0.0 ? indoor : 1.0 - indoor;
         vec3 d = uLP[i].xyz - vPos;
         float dist = length(d);
         float att = clamp(1.0 - dist / reach, 0.0, 1.0) * side;
         att *= att;
-        light += uLC[i] * att * (0.35 + 0.65 * max(dot(Np, d / max(dist, 0.001)), 0.0));
+        light += uLC[i].rgb * att * (0.35 + 0.65 * max(dot(Np, d / max(dist, 0.001)), 0.0));
     }
     if (uFlash > 0.0) {
         vec3 d = vPos - uEye;
@@ -475,7 +485,7 @@ void main() {
             float reach = uLP[i].w * 3.0;
             if (dist > reach) continue;
             float near = 1.0 - dist / reach;
-            refl += uLC[i] * pow(max(dot(r, d / max(dist, 0.001)), 0.0), sharp) * near * (3.0 + 6.0 * puddle);
+            refl += uLC[i].rgb * pow(max(dot(r, d / max(dist, 0.001)), 0.0), sharp) * near * (3.0 + 6.0 * puddle);
         }
         refl += uSunCol * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0 * uSunShadow;   // no glint off a hidden sun
         col += refl * fres * wetK * 1.5;
@@ -510,7 +520,7 @@ void main() {
             if (t < 0.0 || t > dist) continue;
             float d = length(lp - dirV * t);
             if (d > reach * 0.9) continue;
-            glow += uLC[i] * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) * smoothstep(0.0, reach * 0.2, dist - t);
+            glow += uLC[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) * smoothstep(0.0, reach * 0.2, dist - t);
         }
         col += glow * uFogGlow * 0.35;
     }
@@ -784,6 +794,8 @@ struct GpuMesh {
             glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, glow)));
             glEnableVertexAttribArray(5);
             glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, u)));
+            glEnableVertexAttribArray(8);
+            glVertexAttribIPointer(8, 1, GL_UNSIGNED_INT, stride, reinterpret_cast<void*>(offsetof(Vert, paintSurface)));
         }
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -854,6 +866,7 @@ public:
     void setSoldiers(const std::vector<SkinActor>& actors) override;
     void setVeil(const MeshData& m) override;
     void setSupersample(int ss) override;
+    bool wantsUpperPaint() const override { return true; }
     void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2) override;
     void setZones(const uint32_t* rgba, int w, int h, float cell) override;
 
@@ -879,11 +892,13 @@ struct Renderer::Impl {
     int fboW = 0, fboH = 0, fboSS = 0;
     int ss = kSSMax;   // samples per pixel each way (setSupersample)
     GLuint paintTex = 0, zoneTex = 0;
+    int paintLayers = 2;
     int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
     float paintCell = 1, zoneCell = 1;
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
     GpuMesh leaves;             // the static mesh's leaf cards: drawn by leafProg (the only program that discards)
     GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
+    MeshData lastLeaves;   // compact local indices survive unrelated static geometry changes
     SkinMesh skin;
     std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
@@ -1165,35 +1180,37 @@ void Renderer::setStatic(const MeshData& m) {
     rlDrawRenderBatchActive();
     GLint vao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-    // Panes go in a mesh of their own: drawn after everything else, blended, so the scene behind shows through. The
-    // solid triangles index the full vertex list (uploaded once, straight from m); the panes keep only the vertices
-    // they use (they used to carry a second copy of the whole list).
-    std::vector<uint32_t> solidIdx, leafIdx;
-    MeshData panes;
-    std::vector<uint32_t> remap(m.v.size(), UINT32_MAX);
-    solidIdx.reserve(m.idx.size());
+    // Give each pass its own compact vertex indices. A broken pane can shift
+    // every global index without changing a single leaf.
+    MeshData solid, panes, leaves;
+    struct LocalIndices {
+        uint32_t solid = UINT32_MAX, pane = UINT32_MAX, leaf = UINT32_MAX;
+    };
+    std::vector<LocalIndices> remap(m.v.size());
     for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
-        const int mt = static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63;
-        if (mt == kFoliage || m.v[m.idx[t]].modelTex < -1.5f) {
-            leafIdx.insert(leafIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});   // drawn by the leaf program
-            continue;
-        }
-        if (mt != kGlass) {
-            solidIdx.insert(solidIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
-            continue;
-        }
-        for (int k = 0; k < 3; k++) {
-            uint32_t& r = remap[m.idx[t + k]];
-            if (r == UINT32_MAX) {
-                r = static_cast<uint32_t>(panes.v.size());
-                panes.v.push_back(m.v[m.idx[t + k]]);
+        const Vert& v = m.v[m.idx[t]];
+        const int mt = static_cast<int>(v.mat + 0.5f) & 63;
+        const bool leaf = mt == kFoliage || v.modelTex < -1.5f;
+        MeshData& dst = leaf ? leaves : (mt == kGlass ? panes : solid);
+        for (int k = 0; k < 3; ++k) {
+            const uint32_t index = m.idx[t + k];
+            LocalIndices& ids = remap[index];
+            uint32_t& local = leaf ? ids.leaf : (mt == kGlass ? ids.pane : ids.solid);
+            if (local == UINT32_MAX) {
+                local = static_cast<uint32_t>(dst.v.size());
+                dst.v.push_back(m.v[index]);
             }
-            panes.idx.push_back(r);
+            dst.idx.push_back(local);
         }
     }
-    impl_->stat.upload(m.v, solidIdx, false);
-    impl_->leaves.upload(m.v, leafIdx, false);   // (its own copy of the vertices: simple, and only the static mesh)
+    impl_->stat.upload(solid, false);
     impl_->glass.upload(panes, false);
+    const MeshData& old = impl_->lastLeaves;
+    if (leaves.idx != old.idx || leaves.v.size() != old.v.size() ||
+        (!leaves.v.empty() && std::memcmp(leaves.v.data(), old.v.data(), leaves.v.size() * sizeof(Vert)) != 0)) {
+        impl_->leaves.upload(leaves, false);
+        impl_->lastLeaves = std::move(leaves);
+    }
     impl_->uploadModelTextures();
     glBindVertexArray(static_cast<GLuint>(vao));
 }
@@ -1243,13 +1260,14 @@ void uploadGrid(GLuint tex, int& curW, int& curH, const uint32_t* rgba, int w, i
 }
 } // namespace
 
-void Renderer::setPaint(const uint32_t* rgba, int w, int h, float cell, int) {
+void Renderer::setPaint(const uint32_t* rgba, int w, int h, float cell, int layers) {
     if (!ready() || w <= 0 || h <= 0) {
         return;
     }
     rlDrawRenderBatchActive();
     uploadGrid(impl_->paintTex, impl_->paintW, impl_->paintH, rgba, w, h, GL_NEAREST);
     impl_->paintCell = cell;
+    impl_->paintLayers = layers == 3 ? 3 : 2;
 }
 
 void Renderer::setZones(const uint32_t* rgba, int w, int h, float cell) {
@@ -1442,7 +1460,8 @@ void Renderer::submit(const View& v) {
         glUniform1i(I.loc(p, "uPaint"), 4);
         glUniform1i(I.loc(p, "uZone"), 5);
         glUniform1i(I.loc(p, "uModelAlb"), 6);
-        glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, std::max(1, I.paintH / 2) * I.paintCell);   // two stacked grids
+        glUniform1i(I.loc(p, "uPaintLayers"), I.paintLayers);
+        glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, std::max(1, I.paintH / I.paintLayers) * I.paintCell);
         glUniform2f(I.loc(p, "uZoneSize"), I.zoneW * I.zoneCell, std::max(1, I.zoneH / 2) * I.zoneCell);
         glUniform1f(I.loc(p, "uStorey"), v.storey);
         glUniform3fv(I.loc(p, "uSunDir"), 1, L);
@@ -1468,16 +1487,16 @@ void Renderer::submit(const View& v) {
         glUniform1fv(I.loc(p, "uDetile"), kMatCount, kDetile);
         glUniform1f(I.loc(p, "uShadowTexel"), 1.0f / kShadowSize);
         const int nl = std::min(kMaxLights, static_cast<int>(v.lights.size()));
-        float lp[kMaxLights * 4], lc[kMaxLights * 3];
+        float lp[kMaxLights * 4], lc[kMaxLights * 4];
         for (int i = 0; i < nl; i++) {
             const PointLight& pl = v.lights[static_cast<size_t>(i)];
             lp[i * 4 + 0] = pl.x; lp[i * 4 + 1] = pl.y; lp[i * 4 + 2] = pl.z; lp[i * 4 + 3] = pl.radius;
-            lc[i * 3 + 0] = pl.r; lc[i * 3 + 1] = pl.g; lc[i * 3 + 2] = pl.b;
+            lc[i * 4 + 0] = pl.r; lc[i * 4 + 1] = pl.g; lc[i * 4 + 2] = pl.b; lc[i * 4 + 3] = pl.floorZ;
         }
         glUniform1i(I.loc(p, "uNL"), nl);
         if (nl > 0) {
             glUniform4fv(I.loc(p, "uLP"), nl, lp);
-            glUniform3fv(I.loc(p, "uLC"), nl, lc);
+            glUniform4fv(I.loc(p, "uLC"), nl, lc);
         }
         glUniform1i(I.loc(p, "uGlassPass"), 0);
     };
