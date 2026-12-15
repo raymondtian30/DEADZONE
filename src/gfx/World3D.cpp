@@ -940,12 +940,12 @@ Renderer::Impl::~Impl() {
         if (program) glDeleteProgram(program);
     }
     // The array deletion calls ignore zero names.
-    const GLuint framebuffers[] = {shadowFbo, hiFbo, loFbo};
-    glDeleteFramebuffers(3, framebuffers);
-    const GLuint renderbuffers[] = {hiColor, hiDepth, loColor, loDepth};
+    const GLuint framebuffers[] = {shadowFbo, hiFbo, loFbos[0], loFbos[1]};
+    glDeleteFramebuffers(4, framebuffers);
+    const GLuint renderbuffers[] = {hiColor, hiDepth, loDepths[0], loDepths[1]};
     glDeleteRenderbuffers(4, renderbuffers);
-    const GLuint textures[] = {shadowTex, albTex, nrmTex, modelAlbTex, paintTex, zoneTex};
-    glDeleteTextures(6, textures);
+    const GLuint textures[] = {shadowTex, albTex, nrmTex, modelAlbTex, paintTex, zoneTex, loColors[0], loColors[1]};
+    glDeleteTextures(8, textures);
     for (const GpuMesh* mesh : {&stat, &dyn, &glass, &leaves, &veil}) {
         glDeleteVertexArrays(1, &mesh->vao);
         const GLuint buffers[] = {mesh->vbo, mesh->ebo};

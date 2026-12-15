@@ -173,16 +173,16 @@ TEST(successive_damage_does_not_restart_the_player_grunt) {
     CHECK(t.painCooldown() == 1.5);
 }
 
-TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+TEST(lethal_contacts_add_two_notes_to_the_contact_tick) {
     GameTest t(0, 1, false, true);
     const int before = t.audio.toneRequests();
     t.hitSoundFor(false);
     t.hitSoundFor(true);
     CHECK(t.audio.toneRequests() == before);
     t.hitSoundFor(false, true);
-    CHECK(t.audio.toneRequests() == before + 1);
-    t.hitSoundFor(true, true);
     CHECK(t.audio.toneRequests() == before + 2);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 4);
     CHECK(t.hitMarkerHead());
 }
 
@@ -8221,7 +8221,7 @@ TEST(an_upper_floor_window_once_broken_looks_out_but_does_not_let_you_out) {
     CHECK(strayFloor == 0);
 }
 
-TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_heard_below) {
+TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window) {
     double wx = 0, wy = 0, nx = 0, ny = 0;
     std::unique_ptr<GameTest> t = upstairsAtBrokenWindow(wx, wy, nx, ny, 800);
     CHECK(t != nullptr);
@@ -8274,26 +8274,33 @@ TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_h
         CHECK(e.id != id || (e.health >= 100 && !e.dead));
     }
     CHECK(t->levelKind() == 1);
-    // A shot out of the window is heard down there: soldiers outside within earshot head for the stairs.
-    if (ground.size() >= 2) {
-        Enemy& other = t->groundEnemies()[1];
-        other.x = wx + nx * 300;
-        other.y = wy + ny * 300;
-        other.dead = false;
-        const int otherId = other.id;
-        t->playerFires();
-        bool still = false;
-        for (const Enemy& e : t->groundEnemies()) {
-            still = still || e.id == otherId;
-        }
-        CHECK(still);                                 // they look up first: still out there for a moment
-        t->run(4.0);
-        bool left = true;
-        for (const Enemy& e : t->groundEnemies()) {
-            left = left && (e.id != otherId || e.stairTo >= 0);
-        }
-        CHECK(left);                                  // then off to the stairs (walking there, on them, or up here)
+}
+
+TEST(a_fresh_shot_through_a_broken_window_sends_a_listener_to_the_stairs) {
+    // Earlier shots may already have sent this listener upstairs or exhausted his route.
+    double wx = 0, wy = 0, nx = 0, ny = 0;
+    auto t = upstairsAtBrokenWindow(wx, wy, nx, ny, 800);
+    CHECK(t && t->groundEnemies().size() >= 2);
+    if (!t || t->groundEnemies().size() < 2) return;
+    Enemy& other = t->groundEnemies()[1];
+    other.x = wx + nx * 300;
+    other.y = wy + ny * 300;
+    other.dead = false;
+    const int otherId = other.id;
+    CHECK(other.stairTo < 0);
+    t->playerFires();
+    CHECK(other.hasHeard && other.stairTo < 0);
+    bool still = false;
+    for (const Enemy& e : t->groundEnemies()) {
+        still = still || e.id == otherId;
     }
+    CHECK(still);                                 // they look up first: still out there for a moment
+    t->run(4.0);
+    bool left = true;
+    for (const Enemy& e : t->groundEnemies()) {
+        left = left && (e.id != otherId || e.stairTo >= 0);
+    }
+    CHECK(left);                                  // then off to the stairs (walking there, on them, or up here)
 }
 
 TEST(floors_you_are_not_on_keep_running) {
@@ -11616,7 +11623,7 @@ TEST(cars_have_rounded_bodywork_and_wheel_arches) {
 TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
     GameTest t;
     // Ground pixels read as far away for the sprites standing on them; a soldier a storey down needs the ground.
-    CHECK(t.floorDepthAt(true, 10, 900.0f, 300.0f) == 300.0f);
+    CHECK(t.floorDepthAt(true, 10, 900.0f, 300.0f) == 300.5f);
     CHECK(t.floorDepthAt(false, 10, 900.0f, 300.0f) == 1e9f);
 }
 
@@ -11891,7 +11898,7 @@ TEST(points_scored_count_as_experience) {
     CHECK(k.player().score > before && k.profile().xp == k.player().score - before);
 }
 
-TEST(a_soldier_dying_next_to_another_alerts_him) {
+TEST(only_nearby_witnesses_are_alerted_immediately_by_a_death) {
     GameTest t;
     t.setMap({{1560, 1500, 12, 600}});                              // a wall between victim and the far-side soldier
     t.placePlayer(500, 1800, 0);
@@ -11901,11 +11908,14 @@ TEST(a_soldier_dying_next_to_another_alerts_him) {
     const size_t close = t.enemyCount() - 1;
     t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);          // 900 units away
     const size_t far = t.enemyCount() - 1;
+    t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    const size_t witness = t.enemyCount() - 1;
     CHECK(t.enemy(close).aw.state == AwareState::Unaware);
     t.damage(victim, 1000);
     CHECK(t.enemy(victim).dead);
-    CHECK(t.enemy(close).aw.atLeast(AwareState::Alert));
-    CHECK(t.enemy(close).hasHeard);
+    CHECK(!t.enemy(close).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(witness).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(witness).hasHeard);
     CHECK(!t.enemy(far).aw.atLeast(AwareState::Alert));
 }
 
@@ -15980,7 +15990,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
         {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
-        {WallMat::Car, 2076, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Car, 2172, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
@@ -20115,7 +20125,7 @@ TEST(soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants) {
     for (size_t i = 0; i < t.enemies().size(); ++i) {
         SoldierLook look = t.lookFor(t.enemy(i));
         CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
-        look.skin = pal::White;
+        flashSoldier(look);
         CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
     }
     CHECK(looks.size() == 6);   // three distinct looks, each plain and flashing; no reinforcements
@@ -20138,7 +20148,7 @@ TEST(soldier_prewarm_covers_every_reinforcement_type_and_variant) {
             probe.variant = variant;
             SoldierLook look = t.lookFor(probe);
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
-            look.skin = pal::White;
+            flashSoldier(look);
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
         }
 }

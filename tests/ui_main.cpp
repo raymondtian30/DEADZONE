@@ -73,7 +73,8 @@ TEST(the_map_briefing_follows_selection_and_conditions) {
     CHECK(operation[1].find("1. ") == 0 && operation[3].find("3. ") == 0);
     CHECK(operation.back() == "Visibility is reduced.");
     menu.previewMap(1, {env::DAY, env::RAIN});
-    const auto roam = menu.briefingLines();
+    CHECK(menu.briefingLines(false).front() == "OPERATION  /  1 SECTION");
+    const auto roam = menu.briefingLines(true);
     CHECK(roam.front() == "FREE ROAM");
     CHECK(roam.back() == "Rain masks movement noise.");
 }
