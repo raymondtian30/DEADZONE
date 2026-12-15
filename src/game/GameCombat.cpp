@@ -1362,9 +1362,11 @@ Vec2 Game::barrelToScreen() const {
 // ============================================================
 
 void Game::advance(double frameTime) {
-    // Apply the same stall cap and sub-step budget on the first frame after loading.
-    const double t = std::max(0.0, std::min(bal::MAX_FRAME_TIME, frameTime));
-    freshLevel_ = false;
+    double t = std::max(0.0, std::min(bal::MAX_FRAME_TIME, frameTime));
+    if (freshLevel_) {
+        t = std::min(t, 1.0 / 60);   // the frame that built the level: none of that time was seen
+        freshLevel_ = false;
+    }
     const int steps = std::max(1, std::min(bal::MAX_SUB_STEPS, static_cast<int>(std::ceil(t / bal::MAX_SIM_STEP - 1e-9))));
     frameTime_ = t;
     for (int i = 0; i < steps; i++) {
