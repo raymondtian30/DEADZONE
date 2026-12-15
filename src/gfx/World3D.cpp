@@ -885,6 +885,7 @@ struct Renderer::Impl {
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
     GpuMesh leaves;             // the static mesh's leaf cards: drawn by leafProg (the only program that discards)
     GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
+    MeshData lastLeaves;   // compact local indices survive unrelated static geometry changes
     SkinMesh skin;
     std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
@@ -1149,35 +1150,37 @@ void Renderer::setStatic(const MeshData& m) {
     rlDrawRenderBatchActive();
     GLint vao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-    // Panes go in a mesh of their own: drawn after everything else, blended, so the scene behind shows through. The
-    // solid triangles index the full vertex list (uploaded once, straight from m); the panes keep only the vertices
-    // they use (they used to carry a second copy of the whole list).
-    std::vector<uint32_t> solidIdx, leafIdx;
-    MeshData panes;
-    std::vector<uint32_t> remap(m.v.size(), UINT32_MAX);
-    solidIdx.reserve(m.idx.size());
+    // Give each pass its own compact vertex indices. A broken pane can shift
+    // every global index without changing a single leaf.
+    MeshData solid, panes, leaves;
+    struct LocalIndices {
+        uint32_t solid = UINT32_MAX, pane = UINT32_MAX, leaf = UINT32_MAX;
+    };
+    std::vector<LocalIndices> remap(m.v.size());
     for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
-        const int mt = static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63;
-        if (mt == kFoliage || m.v[m.idx[t]].modelTex < -1.5f) {
-            leafIdx.insert(leafIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});   // drawn by the leaf program
-            continue;
-        }
-        if (mt != kGlass) {
-            solidIdx.insert(solidIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
-            continue;
-        }
-        for (int k = 0; k < 3; k++) {
-            uint32_t& r = remap[m.idx[t + k]];
-            if (r == UINT32_MAX) {
-                r = static_cast<uint32_t>(panes.v.size());
-                panes.v.push_back(m.v[m.idx[t + k]]);
+        const Vert& v = m.v[m.idx[t]];
+        const int mt = static_cast<int>(v.mat + 0.5f) & 63;
+        const bool leaf = mt == kFoliage || v.modelTex < -1.5f;
+        MeshData& dst = leaf ? leaves : (mt == kGlass ? panes : solid);
+        for (int k = 0; k < 3; ++k) {
+            const uint32_t index = m.idx[t + k];
+            LocalIndices& ids = remap[index];
+            uint32_t& local = leaf ? ids.leaf : (mt == kGlass ? ids.pane : ids.solid);
+            if (local == UINT32_MAX) {
+                local = static_cast<uint32_t>(dst.v.size());
+                dst.v.push_back(m.v[index]);
             }
-            panes.idx.push_back(r);
+            dst.idx.push_back(local);
         }
     }
-    impl_->stat.upload(m.v, solidIdx, false);
-    impl_->leaves.upload(m.v, leafIdx, false);   // (its own copy of the vertices: simple, and only the static mesh)
+    impl_->stat.upload(solid, false);
     impl_->glass.upload(panes, false);
+    const MeshData& old = impl_->lastLeaves;
+    if (leaves.idx != old.idx || leaves.v.size() != old.v.size() ||
+        (!leaves.v.empty() && std::memcmp(leaves.v.data(), old.v.data(), leaves.v.size() * sizeof(Vert)) != 0)) {
+        impl_->leaves.upload(leaves, false);
+        impl_->lastLeaves = std::move(leaves);
+    }
     impl_->uploadModelTextures();
     glBindVertexArray(static_cast<GLuint>(vao));
 }
