@@ -385,6 +385,11 @@ void Game::shootOne() {
     const double hipK = 1.0 + (player.laserOn ? wd.hipSpread - 1.0 : 0.0) * (1.0 - ads01);   // a laser helps most from the hip
     double shotSpread = (wd.spread * (1.0 + (wd.pellets > 1 ? 0.0 : bloom)) + movePenalty + hipPenalty) * adsTighten * hipK
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel);
+    // Rapid aimed follow-ups with a marksman rifle retain more of the accumulated spread.
+    const int gun = player.slotWeapon[player.weapon];
+    if (gun == loadout::M110 || gun == loadout::SVD || gun == loadout::MK14) {
+        shotSpread *= 1.0 + ads01 * bloom;
+    }
     // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
     if (wd.pellets <= 1) {
         bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
@@ -1266,7 +1271,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             hitMarkerT = 0.22;
             hitMarkerKill = false;
             Transit& tr = transits[ti];
-            tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
+            tr.enemy.health -= bullet.damage * enemyHitMult(tr.enemy, head);
             flinchEnemy(tr.enemy, bullet.damage, bullet.px - walker.x, bullet.py - walker.y);
             tr.enemy.flash = 0.12;
             if (tr.enemy.health <= 0) {
@@ -1588,10 +1593,30 @@ void Game::updateGame(double dt) {
     for (int piece = 0; piece < pieces; piece++) {
         const float over = footClear();
         const double tx = player.x + (velX != 0 ? stepX : 0), ty = player.y + (velY != 0 ? stepY : 0);
+        // Walking nearly straight at a door jamb (or a wall's end) with the way clear a hand's width to one side:
+        // slip sideways round it instead of stopping dead, so a narrow doorway does not snag you (#184).
+        auto slipPastJamb = [&]() {
+            const double ax = std::fabs(stepX), ay = std::fabs(stepY);
+            if (airborne || std::max(ax, ay) < 1e-9 || std::min(ax, ay) > 0.35 * std::max(ax, ay)) return false;
+            const bool alongX = ax > ay;   // the way you are going
+            const double len = std::max(ax, ay);
+            for (int o = 2; o <= bal::DOOR_JAMB_SLIP; o += 2) {
+                for (int side : {-1, 1}) {
+                    const double ox = alongX ? 0 : side * o, oy = alongX ? side * o : 0;
+                    if (!isFree(tx + ox, ty + oy, 22, over)) continue;
+                    const double sx = alongX ? 0 : side * std::min<double>(o, len), sy = alongX ? side * std::min<double>(o, len) : 0;
+                    if (!isFree(player.x + sx, player.y + sy, 22, over)) continue;
+                    player.x += sx;
+                    player.y += sy;
+                    return true;
+                }
+            }
+            return false;
+        };
         if (isFree(tx, ty, 22, over)) {
             player.x = tx;
             player.y = ty;
-        } else {
+        } else if (!slipPastJamb()) {
             // (In the air a bump keeps the take-off speed: rising past a sill or a crate's edge carries on over it.)
             if (isFree(tx, player.y, 22, over)) {
                 player.x = tx;
@@ -2023,7 +2048,7 @@ bool Game::grenadeBlocked(double x, double y, double h) const {
     const int rx1 = rx0 + 10, ry1 = ry0 + 10;
     for (int cy = cellY(ry0); cy <= cellY(ry1); cy++) {
         for (int cx = cellX(rx0); cx <= cellX(rx1); cx++) {
-            const int k = cy * gridW + cx;
+            const size_t k = raymath::gridIndex(cx, cy, gridW);
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 const int i = gridItems[j];
                 if (!(rx0 < wallX1[i] && rx1 > wallX0[i] && ry0 < wallY1[i] && ry1 > wallY0[i])) {
@@ -2075,7 +2100,7 @@ double Game::grenadeFloor(double x, double y, double h) const {
     }
     double top = 0;
     const int px = static_cast<int>(x), py = static_cast<int>(y);
-    const int k = cellY(py) * gridW + cellX(px);
+    const size_t k = raymath::gridIndex(cellX(px), cellY(py), gridW);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         const int i = gridItems[j];
         if (!(px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i])) {
@@ -3062,6 +3087,7 @@ void Game::addBulletHole(double x, double y, double height01, int wall, bool blo
     h.z = static_cast<float>(z);
     h.wall = best;
     h.blood = blood;
+    h.born = static_cast<float>(timeNow);
     h.mat = mat;
     storeBulletHole(h);
 }
@@ -3241,7 +3267,7 @@ void Game::updateProjectiles(double dt) {
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
-                    hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+                    hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT * (heli_.ropers[static_cast<size_t>(roper)].type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0) : 1.0), head);
                     hitSound(head, hitMarkerKill);
                     hitMarkerT = 0.22;
                     shotsHit++;
@@ -3392,7 +3418,7 @@ void Game::updateProjectiles(double dt) {
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
                     const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
                     createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
-                    damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
+                    damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
                     hitMarkerKill = enemy.dead;
@@ -3790,7 +3816,7 @@ struct BodyWorld : rag::World {
         }
         for (int cy = cell(y - m, l.gridH); cy <= cell(y + m, l.gridH); cy++) {
             for (int cx = cell(x - m, l.gridW); cx <= cell(x + m, l.gridW); cx++) {
-                const int k = cy * l.gridW + cx;
+                const size_t k = raymath::gridIndex(cx, cy, l.gridW);
                 for (int j = l.gridStart[k]; j < l.gridStart[k + 1]; j++) {
                     const int i = l.gridItems[j];
                     if (x - m < l.wallX1[i] && x + m > l.wallX0[i] && y - m < l.wallY1[i] && y + m > l.wallY0[i]) {
