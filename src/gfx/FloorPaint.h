@@ -101,8 +101,17 @@ inline uint32_t paintTexel(uint8_t code, int cx, int cy) {
         return rgba(36, 36, 40, 255);
     case kPaintScuff:
         return rgba(10, 10, 10, 40);
-    case kPaintBlood:
-        return rgba(120, 10, 14, 225);
+    case kPaintBlood: {
+        // #895: deep, varied red, not one flat bright red: each cell its own shade (some drier and browner) and its
+        // own opacity, all above kSoftPaintMaxAlpha so blood stays crisp.
+        uint32_t h = static_cast<uint32_t>(cx) * 0x9E3779B1u ^ static_cast<uint32_t>(cy) * 0x85EBCA77u;
+        h ^= h >> 15;
+        h *= 0x2C1B3C6Du;
+        h ^= h >> 12;
+        const int v = static_cast<int>(h & 31);           // 0..31: darker to lighter
+        const int brown = static_cast<int>((h >> 5) & 7);  // a drier, browner cell now and then
+        return rgba(64 + v + brown * 2, 6 + brown * 2 + v / 8, 9 + brown, 220 + static_cast<int>((h >> 8) & 15));
+    }
     case kPaintGrass:
         return rgba(72, 85, 52, 50);   // (one colour: the shader's noise varies it, not a per-cell checkerboard)
     case kPaintGravel:
