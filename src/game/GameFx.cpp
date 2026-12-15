@@ -278,8 +278,8 @@ bool Game::playAt(SampleId id, double x, double y, double volume, double range, 
     return false;
 }
 
-VoiceHandle Game::playLocal(SampleId id, double volume, double pitch) {
-    return audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
+VoiceHandle Game::playLocal(SampleId id, double volume, double pitch, bool playerReport) {
+    return audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch), false, playerReport);
 }
 
 // The report of whatever the player is holding. Suppressed shots use the
@@ -308,7 +308,7 @@ void Game::gunSound() {
     }
     if (suppressedNow() && audio.valid(sfx.suppressed)) {
         double pitch = wd.report == Report::Sniper ? 0.8 : wd.report == Report::Smg ? 1.15 : 0.95;
-        playLocal(sfx.suppressed, 0.75 * gain, pitch + jitter);
+        playLocal(sfx.suppressed, 0.75 * gain, pitch + jitter, true);
         return;
     }
     SampleId id = -1;
@@ -324,7 +324,7 @@ void Game::gunSound() {
         case Report::Revolver: id = sfx.revolver; pitch = 0.98; break;
     }
     if (audio.valid(id)) {
-        playLocal(id, vol * gain, pitch + jitter);
+        playLocal(id, vol * gain, pitch + jitter, true);
         return;
     }
     // Synthesized fallback when the sample is missing.
@@ -345,7 +345,7 @@ bool Game::gunReport(GunClass cls, double x, double y, bool positional, double v
     if (positional) {
         playAt(id, x, y, volume, bal::GUNFIRE_RANGE, pitch);
     } else {
-        playLocal(id, volume, pitch);
+        playLocal(id, volume, pitch, true);
     }
     return true;
 }
@@ -354,11 +354,37 @@ double Game::hitSoundPitch(bool head, double jitter01) {
     return (head ? bal::HIT_HEAD_PITCH : 0.95) + jitter01 * 0.15;
 }
 
+void Game::confirmHit(const Bullet& bullet, bool head, bool kill) {
+    if (auto* feedback = bullet.feedback.get()) {
+        if (feedback->hit) {
+            // Upgrade the first contact without replaying its tick or restarting the marker.
+            if (kill && !feedback->kill) {
+                killChirp();
+                feedback->kill = true;
+                hitMarkerKill = true;
+                hitMarkerHead = head;
+            } else if (head && !feedback->head && !feedback->kill) {
+                hitMarkerHead = true;
+            }
+            feedback->head |= head;
+            return;
+        }
+        *feedback = {true, kill, head};
+    }
+    hitMarkerT = 0.22;
+    hitMarkerKill = kill;
+    hitSound(head, kill);
+}
+
+void Game::killChirp() {
+    audio.playTone(660, 55, 0.19, 48);
+    audio.playTone(990, 75, 0.19, 108);
+}
+
 // The tick of a round landing on a soldier; a head hit is higher and louder (both HUD modes: realistic has no marker).
 void Game::hitSound(bool head, bool kill) {
     if (kill) {
-        // A short low thump follows the contact tick, leaving a head hit recognisable.
-        audio.playTone(112, 78, 0.28, 48);
+        killChirp();
     }
     hitMarkerHead = head;
     lastHitPitch = hitSoundPitch(head, fxRand.nextDouble());
