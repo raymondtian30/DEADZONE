@@ -1,6 +1,9 @@
 #include "audio/Audio.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <utility>
 #include <cmath>
 #include <cstdint>
 #include <chrono>
@@ -32,6 +35,39 @@ namespace {
 constexpr const char* kSampleExtensions[] = {".wav", ".ogg", ".mp3"};
 constexpr int kSampleRate = 44100;
 constexpr size_t kMaxToneVoices = 32;
+constexpr unsigned kFadeMs = 5;
+
+#ifndef DEADZONE_MINIAUDIO
+// raylib stream processors have no user-data argument. Give each concurrent
+// fade its own callback, with a frame counter shared with the audio thread.
+struct Ramp {
+    bool busy = false;
+    unsigned length = 0;
+    std::atomic<unsigned> left{0};
+};
+constexpr size_t kRamps = 32;
+Ramp ramps[kRamps];
+
+template<size_t I>
+void fadeStereo(void* data, unsigned frames) {
+    auto& ramp = ramps[I];
+    unsigned left = ramp.left.load();
+    auto* samples = static_cast<float*>(data);
+    for (unsigned i = 0; i < frames; ++i) {
+        const float gain = static_cast<float>(left) / ramp.length;
+        samples[2 * i] *= gain;
+        samples[2 * i + 1] *= gain;
+        if (left) --left;
+    }
+    ramp.left.store(left);
+}
+
+template<size_t... I>
+constexpr auto processors(std::index_sequence<I...>) {
+    return std::array<AudioCallback, sizeof...(I)>{fadeStereo<I>...};
+}
+constexpr auto fades = processors(std::make_index_sequence<kRamps>{});
+#endif
 
 } // namespace
 
@@ -40,7 +76,83 @@ struct Audio::Impl {
     struct Pool {
         std::vector<Sound> voices;  // [0] owns the samples, the rest are aliases
         std::vector<unsigned> gens; // per voice: bumped on every play, so an old VoiceHandle stops nothing
-        size_t next = 0;
+        struct Playback {
+            uint64_t order = 0;
+            bool protectedShot = false;
+            int fade = -1;
+        };
+        std::vector<Playback> playback;
+        size_t capacity = 0;
+        uint64_t serial = 0;
+        size_t fading = 0;
+
+        bool startFade(size_t i) {
+#ifdef DEADZONE_MINIAUDIO
+            if (!FadeOut(voices[i], kFadeMs)) return false;
+            playback[i].fade = 0;
+#else
+            size_t slot = 0;
+            while (slot < kRamps && ramps[slot].busy) ++slot;
+            if (slot == kRamps) return false;
+            auto& ramp = ramps[slot];
+            ramp.busy = true;
+            ramp.length = std::max(1u, voices[i].stream.sampleRate * kFadeMs / 1000);
+            ramp.left.store(ramp.length);
+            AttachAudioStreamProcessor(voices[i].stream, fades[slot]);
+            playback[i].fade = static_cast<int>(slot);
+#endif
+            ++gens[i]; // the superseded handle can no longer interrupt the fade
+            ++fading;
+            return true;
+        }
+
+        void reapFades(bool closing = false) {
+            if (!fading) return;
+            for (size_t i = 0; i < voices.size(); ++i) {
+                const int slot = playback[i].fade;
+                if (slot < 0) continue;
+#ifdef DEADZONE_MINIAUDIO
+                if (!closing && IsSoundPlaying(voices[i])) continue;
+#else
+                if (!closing && ramps[slot].left.load() && IsSoundPlaying(voices[i])) continue;
+                StopSound(voices[i]);
+                DetachAudioStreamProcessor(voices[i].stream, fades[slot]);
+                ramps[slot].busy = false;
+#endif
+                playback[i].fade = -1;
+                --fading;
+            }
+        }
+
+        size_t acquire(bool playerReport) {
+            reapFades();
+            const size_t none = voices.size();
+            size_t idle = none, oldest = none, active = 0;
+            for (size_t i = 0; i < none; ++i) {
+                if (playback[i].fade >= 0) continue;
+                if (!IsSoundPlaying(voices[i])) {
+                    if (idle == none) idle = i;
+                    continue;
+                }
+                ++active;
+                if (!playback[i].protectedShot && (oldest == none || playback[i].order < playback[oldest].order))
+                    oldest = i;
+            }
+            // Extra aliases let a replacement start immediately while its
+            // predecessor fades. Bound bursts and never cut a protected shot.
+            if (active >= capacity && oldest == none && !playerReport) return none;
+            if (idle == none) {
+                if (none >= capacity * 2) return none;
+                Sound alias = LoadSoundAlias(voices[0]);
+                if (!IsSoundValid(alias)) return none;
+                voices.push_back(alias);
+                gens.push_back(0);
+                playback.emplace_back();
+            }
+            if (active >= capacity && oldest != none && !startFade(oldest)) return voices.size();
+            playback[idle] = {++serial, playerReport, -1};
+            return idle;
+        }
     };
     // Each sample is loaded twice: as recorded ("dry") and low-pass
     // filtered ("wet") for sounds heard through walls and closed doors.
@@ -208,6 +320,7 @@ void Audio::shutdown() {
     }
     for (Impl::Bank& bank : impl_->banks) {
         for (Impl::Pool* pool : {&bank.dry, &bank.wet}) {
+            pool->reapFades(true);
             for (size_t i = pool->voices.size(); i-- > 0;) {
                 if (i == 0) {
                     UnloadSound(pool->voices[i]);
@@ -232,6 +345,10 @@ void Audio::update() {
         return;
     }
     impl_->reapTones();
+    for (auto& bank : impl_->banks) {
+        bank.dry.reapFades();
+        bank.wet.reapFades();
+    }
 #ifndef DEADZONE_MINIAUDIO
     for (SampleId id : impl_->loops) {
         Sound& s = impl_->banks[static_cast<size_t>(id)].dry.voices[0];
@@ -423,8 +540,11 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
         Impl::Bank bank;
         makePool(bank.dry.voices, dry, voices);
         makePool(bank.wet.voices, wet, std::max(1, voices / 2));
-        bank.dry.gens.assign(bank.dry.voices.size(), 0);
-        bank.wet.gens.assign(bank.wet.voices.size(), 0);
+        for (auto* pool : {&bank.dry, &bank.wet}) {
+            pool->capacity = pool->voices.size();
+            pool->gens.resize(pool->capacity);
+            pool->playback.resize(pool->capacity);
+        }
         impl_->banks.push_back(std::move(bank));
         return static_cast<SampleId>(impl_->banks.size() - 1);
     }
@@ -450,7 +570,7 @@ bool Audio::valid(SampleId id) const {
     return impl_->ready && id >= 0 && id < static_cast<int>(impl_->banks.size());
 }
 
-VoiceHandle Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled) {
+VoiceHandle Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled, bool playerReport) {
     volume *= impl_->gainOf(id);
     if (!valid(id) || volume <= 0.003f) {
         return {};
@@ -460,24 +580,13 @@ VoiceHandle Audio::play(SampleId id, float volume, float pan, float pitch, bool 
     }
     Impl::Bank& bank = impl_->banks[static_cast<size_t>(id)];
     Impl::Pool& pool = muffled ? bank.wet : bank.dry;
-    // Prefer an idle voice; otherwise steal in round-robin order (oldest).
-    size_t pick = pool.next;
-    for (size_t k = 0; k < pool.voices.size(); k++) {
-        size_t i = (pool.next + k) % pool.voices.size();
-        if (!IsSoundPlaying(pool.voices[i])) {
-            pick = i;
-            break;
-        }
-    }
+    const size_t pick = pool.acquire(playerReport);
+    if (pick == pool.voices.size()) return {};
     Sound& s = pool.voices[pick];
-    if (IsSoundPlaying(s)) {
-        StopSound(s);
-    }
     SetSoundVolume(s, std::max(0.0f, std::min(1.0f, volume)));
     SetSoundPan(s, std::max(-1.0f, std::min(1.0f, pan)));
     SetSoundPitch(s, std::max(0.25f, std::min(3.0f, pitch)));
     PlaySound(s);
-    pool.next = (pick + 1) % pool.voices.size();
     return {id, static_cast<int>(pick), ++pool.gens[pick], muffled};
 }
 
