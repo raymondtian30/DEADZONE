@@ -58,8 +58,14 @@ w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, 
     }
     for (int i=0;i<w3d::kSoldierBones;i++)
         std::copy(b[i].m,b[i].m+16,a.bones.begin()+i*16);
+    a.style = style(look);
     a.colors=colors(look);
     return a;
+}
+
+w3d::SkinStyle style(const SoldierLook& look) {
+    return {std::clamp(look.helmetStyle, 0, 5), std::clamp(look.face, 0, 4),
+            std::clamp(look.pack, 0, 3), std::clamp(look.nvgType, 0, 2), look.nvgDown};
 }
 
 std::array<float, 18> colors(const SoldierLook& look) {
