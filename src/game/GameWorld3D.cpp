@@ -1634,7 +1634,7 @@ void Game::applyHitFlinch(const Enemy& e, SoldierPose& pose) const {
     pose.crouch = std::clamp(pose.crouch + e.hitDip * bal::HIT_FLINCH_DIP * env, 0.0, 1.0);
 }
 
-static void flashSoldier(SoldierLook& look) {
+void flashSoldier(SoldierLook& look) {
     // Brighten the larger clothing regions so the impact reads even under a helmet.
     auto lift = [](RGBA c) { return RGBA(c.r + 75, c.g + 75, c.b + 75, c.a); };
     look.uniform = lift(look.uniform);

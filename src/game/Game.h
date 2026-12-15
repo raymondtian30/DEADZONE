@@ -151,6 +151,7 @@ struct LowHits {
 class Game;
 SoldierLook lookFromProfile(const Profile& p);
 SoldierLook lookForEnemy(const Enemy& enemy);
+void flashSoldier(SoldierLook& look);
 // View-space camera for the gun in hand: a fixed 75 degree lens (GameViewmodel.cpp).
 m3::Camera viewmodelCamera();
 
