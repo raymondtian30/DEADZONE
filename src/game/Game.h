@@ -1274,7 +1274,9 @@ private:
     void updateRadio(double dt);
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     static void flinchEnemy(Enemy& e, double damage, double dx, double dy);
-    void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
+    // True when this damage killed him. Callers use that rather than reading `enemy` again afterwards (#524): the
+    // reference is into `enemies`, which the kill's knock-on effects must not be trusted to leave untouched.
+    bool damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
     void killEnemy(Enemy& enemy, bool headshot = false, bool byCar = false);   // byCar: no reward
     double carMaskDb(double x, double y) const;   // how far passing cars' engines raise the footstep threshold here
 
