@@ -46,11 +46,13 @@ void GameUi::draw(Canvas& canvas) {
 bool GameUi::update(InputFrame frame, const WindowSize& size) {
     const bool keepGoing = updateScreens(frame, size);
     game_.applyMusic(musicModeFor(screen_, settingsFrom_));   // (captures run advanceCapture, not this: they stay silent)
+    game_.flushProfile();   // what this frame's screens changed, written once (#510)
     return keepGoing;
 }
 
 bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     // Keep voices reaped and the synthesized rain rescheduled while the window is in the background.
+    if (!playing()) game_.flushProfile();  // no simulation tick on menu screens
     audio_.update();
     if (!frame.focused) {
         // Focus loss reports every held action as released: finish a held utility throw and drop held input.
@@ -70,6 +72,20 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     frame.pointerDy *= sy;
     time_ += frame.dt;
     menuInput::setFrame(frame);
+    if (screen_ == Screen::Playing || screen_ == Screen::Inventory) {
+        // The wheel: a scope's power while aiming a variable scope, otherwise a bindable press (#114). Resolved before
+        // the backpack test, so a wheel-bound backpack opens and closes like a key (#559).
+        static WheelSteps wheel;   // (one game UI at a time)
+        const int step = wheel.step(frame.wheel, frame.dt);
+        if (step != 0 && screen_ == Screen::Playing && game_.wheelZoomsNow()) {
+            game_.adjustScopeZoom(step);
+        } else if (step != 0) {
+            const int code = step > 0 ? settings::kWheelUp : settings::kWheelDown;
+            for (int a = 0; a < settings::ACTION_COUNT; ++a) {
+                if (game_.settings().keys[a] == code) frame.pressed[a] = true;
+            }
+        }
+    }
     const bool backpack = frame.pressed[settings::ACT_INVENTORY];
     MenuAction action = MenuAction::None;
     switch (screen_) {
@@ -89,25 +105,12 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             screen_ = Screen::Inventory;
         } else {
             game_.setInput(frame.held);
-            {
-                // The wheel: a scope's power while aiming a variable scope, otherwise a bindable press (#114).
-                static WheelSteps wheel;   // (one game UI at a time)
-                const int step = wheel.step(frame.wheel, frame.dt);
-                if (step != 0 && game_.wheelZoomsNow()) {
-                    game_.adjustScopeZoom(step);
-                } else if (step != 0) {
-                    const int code = step > 0 ? settings::kWheelUp : settings::kWheelDown;
-                    for (int a = 0; a < settings::ACTION_COUNT; ++a) {
-                        if (game_.settings().keys[a] == code) frame.pressed[a] = true;
-                    }
-                }
-            }
             handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
                              frame.released[settings::ACT_FIRE]);
             game_.addMouseLook(frame.lookX, frame.lookY);
             game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
-                game_.saveProfile();
+                game_.requestProfileSave();
                 debrief_.open();
                 screen_ = Screen::Debrief;
             }
@@ -116,12 +119,12 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     case Screen::Debrief: {
         const MenuAction a = debrief_.update(frame.dt);
         if (a == MenuAction::MainMenu) {
-            game_.saveProfile();
+            game_.requestProfileSave();
             pendingLoad_ = MenuLoad::Backdrop;   // built behind a LOADING frame
             menu_.openTab(0);
             screen_ = Screen::Menu;
         } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
-            game_.saveProfile();
+            game_.requestProfileSave();
             const int n = MapGenerator::kLayoutCount;
             if (a == MenuAction::Restart) {
                 game_.restartMap();   // RETRY: the same map again (#76)
@@ -160,7 +163,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     }
     if (action == MenuAction::Resume) screen_ = Screen::Playing;
     if (action == MenuAction::Restart || action == MenuAction::NewMap) {
-        game_.saveProfile();
+        game_.requestProfileSave();
         if (action == MenuAction::Restart) {
             game_.restartMap();
         } else {
@@ -170,7 +173,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     }
     if (action == MenuAction::MainMenu || action == MenuAction::Loadout) {
         if (action == MenuAction::MainMenu) {
-            game_.saveProfile();
+            game_.requestProfileSave();
             pendingLoad_ = MenuLoad::Backdrop;   // built behind a LOADING frame
         }
         menu_.openTab(action == MenuAction::Loadout ? 1 : 0);
@@ -187,7 +190,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     }
     // (After the actions: a PLAY on the frame the wait runs out has already cancelled it.)
     if (screen_ == Screen::Menu && preview_.due(frame.dt) && pendingLoad_ == MenuLoad::None) pendingLoad_ = MenuLoad::Backdrop;
-    if (action == MenuAction::ProfileChanged) game_.saveProfile();
+    if (action == MenuAction::ProfileChanged) game_.requestProfileSave();
     return action != MenuAction::Quit;
 }
 } // namespace platform
