@@ -56,6 +56,7 @@ void Game::setGoal(Enemy& enemy, Vec2 goal, int gait) {
     enemy.hasGoal = true;
     enemy.needPath = true;
     enemy.needLong = false;   // a new goal: the quick search first
+    enemy.longWait = 0;
     enemy.stuckT = 0;
 }
 
@@ -80,7 +81,12 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
         enemy.stun -= dt;
     } else if (enemy.hasGoal) {
         if (enemy.needPath || enemy.path.empty()) {
-            if (pathBudget > 0) {
+            // A deferred long search must not consume a quick-search slot.
+            // Otherwise early waiters can exhaust the budget before the oldest one.
+            if (enemy.needLong && (pathBudget <= 0 || longPathBudget <= 0 || enemy.longWait < longGate_)) {
+                enemy.longWait += std::max(dt, 1e-3);
+
+            } else if (pathBudget > 0) {
                 pathBudget--;
                 enemy.needPath = false;
                 enemy.repathT = bal::REPATH_INTERVAL;

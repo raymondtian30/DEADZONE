@@ -43,6 +43,16 @@ TEST(music_follows_the_screen) {
     CHECK(platform::musicModeFor(Screen::Settings, Screen::Menu) == music::MODE_MENU);
 }
 
+// Enter deploys only from the map and loadout tabs, so the character and gunsmith footers point at the button (#561).
+TEST(the_menu_footer_offers_enter_only_where_enter_deploys) {
+    const std::string enter = "ENTER  deploy";
+    CHECK(std::string(menuFooterHint(0)).find(enter) != std::string::npos);
+    CHECK(std::string(menuFooterHint(1)).find(enter) != std::string::npos);
+    CHECK(std::string(menuFooterHint(2)).find(enter) == std::string::npos);
+    CHECK(std::string(menuFooterHint(3)).find(enter) == std::string::npos);
+    CHECK(std::string(menuFooterHint(3)).find("DEPLOY") != std::string::npos);
+}
+
 TEST(losing_window_focus_pauses_only_during_play) {
     using platform::Screen;
     CHECK(platform::pausesForFocus(Screen::Playing, false, false));

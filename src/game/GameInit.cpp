@@ -1,4 +1,6 @@
 #include <cmath>
+#include <filesystem>
+#include <cstdio>
 
 #include "game/Game.h"
 #include "core/MagWords.h"
@@ -23,7 +25,15 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewInvCos.assign(WIDTH, 1);
     viewDirY.assign(WIDTH, 0);
 
-    profile_.load(options.profilePath);
+    if (!options.profilePath.empty() && !profile_.load(options.profilePath)) {
+        // An incompatible or unreadable save must survive the unconditional save on exit.
+        std::error_code error;
+        if (std::filesystem::exists(options.profilePath, error) || error) {
+            options.profileReadOnly = true;
+            std::fprintf(stderr, "Cannot load profile %s. Progress will not be saved this session.\n",
+                         options.profilePath.c_str());
+        }
+    }
     if (profile_.fromNewerBuild()) {
         options.profileReadOnly = true;   // a newer build's profile: played from, never written over (#519)
     }
