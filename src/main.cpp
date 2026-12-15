@@ -11,6 +11,7 @@
 //   --seed N                        reproducible map / AI randomness
 //   --yaw RAD                       starting view direction (screenshots)
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
+//   --surrender                     frame the first soldier and make him surrender (screenshots)
 //   --fit-suppressor                deploy with a suppressor on the primary (screenshots)
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
@@ -269,6 +270,7 @@ int main(int argc, char** argv) {
             }
             gWheelStep = screen == Screen::Playing ? gWheel.step(GetMouseWheelMove(), dt) : 0;
             if (screen != Screen::Playing) {
+                game.flushProfile();   // menus have no simulation tick to flush the previous frame
                 gWheel = WheelSteps();
             }
 
@@ -369,8 +371,11 @@ int main(int argc, char** argv) {
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
-                    } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
-                        game.requestProfileSave();   // (the K.I.A. payout taken back: the mission goes on)
+                    } else if (a == MenuAction::RetryCheckpoint) {
+                        if (!game.retryFromCheckpoint()) {
+                            game.restartMap();
+                        }
+                        game.requestProfileSave();
                         enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.requestProfileSave();
