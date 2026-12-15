@@ -101,7 +101,8 @@ public:
         smithWeapon_ = weapon;
         railMenu_ = spot;
         railMenuX_ = 560;
-        railMenuY_ = 330;
+        railMenuY_ = 60;
+        railFirst_ = 0;
     }
     // Tests: one gunsmith frame (gun `weapon` on the bench) with the mouse at (mx, my) and the left button pressed
     // this frame / held, the handles placed where drawGunsmithTab puts them. The real mouse is not read.
@@ -213,6 +214,7 @@ private:
     double dragStartSlide_ = 0;
     bool hoverStrip_ = false;
     // Gunsmith rail menu: click a rail on the gun and pick what goes on it.
+    size_t railFirst_ = 0;       // first visible dropdown entry
     int railMenu_ = -1;           // which spot's menu is open (0..3 rails, 4 muzzle, 5 magazine), or -1
     double railMenuX_ = 0, railMenuY_ = 0;
     int hoverRailEntry_ = -1;
