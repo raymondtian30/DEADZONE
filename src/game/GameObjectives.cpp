@@ -101,21 +101,24 @@ int Game::objectiveInReach() const {
     if (curLevel != 0 || player.health <= 0) {
         return -1;
     }
-    int best = -1;
-    double bd = bal::OBJ_REACH;
+    // #778: a planted cache (fuse running) has nothing left to do, so a job still to do in reach (intel beside it,
+    // a laptop) comes first; the ticking cache is only "in reach" when there is nothing else (its CHARGE SET hint).
+    int best = -1, planted = -1;
+    double bd = bal::OBJ_REACH, pd = bal::OBJ_REACH;
     for (size_t i = 0; i < objectives_.size(); i++) {
         const Objective& o = objectives_[i];
         if (o.done || o.carried) {
             continue;
         }
         const double d = std::hypot(o.x - player.x, o.y - player.y);
+        const bool ticking = o.fuse >= 0;
         // Not through a wall, a closed door or glass (#536): low furniture under it does not count.
-        if (d <= bd && los(player.x, player.y, o.x, o.y)) {
-            bd = d;
-            best = static_cast<int>(i);
+        if (d <= (ticking ? pd : bd) && los(player.x, player.y, o.x, o.y)) {
+            (ticking ? pd : bd) = d;
+            (ticking ? planted : best) = static_cast<int>(i);
         }
     }
-    return best;
+    return best >= 0 ? best : planted;
 }
 
 void Game::takeObjective() {
