@@ -684,6 +684,14 @@ inline constexpr double EXTRACT_WAIT = 50;          // seconds it waits on the g
 // a hit holds it for EXTRACT_HURT_PAUSE.
 inline constexpr double EXTRACT_HOLD = 3.0;
 inline constexpr double EXTRACT_HURT_PAUSE = 0.6;
+// #865: holding the LZ is not dead air. A called extraction with the map all but cleared sends a last ground wave
+// at the landing zone: this many soldiers, this long after the call, from this far round the LZ.
+inline constexpr int LZ_WAVE_COUNT = 5;
+inline constexpr int LZ_WAVE_IF_FEWER = 3;          // only when fewer hostiles than this are still standing
+inline constexpr double LZ_WAVE_DELAY = 10;         // seconds after the call
+inline constexpr double LZ_WAVE_MIN_DIST = 900;     // spawn ring round the LZ (world units)
+inline constexpr double LZ_WAVE_MAX_DIST = 1500;
+inline constexpr double LZ_WAVE_MIN_PLAYER = 700;   // and never this close to the player
 inline constexpr double NOISE_EXTRACT_HELI = 122;   // the rotor, heard at the landing zone from the call-in on (dB)
 inline constexpr double EXTRACT_NOISE_EVERY = 1.0;  // seconds between the noise events it makes
 inline constexpr double HELI_WRECK_BURN = 40;      // seconds the wreck burns
