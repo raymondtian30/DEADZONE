@@ -297,87 +297,66 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
     const int lod = std::min(soldierDetailFor(pose.height), pose.maxDetail);
 
-    // Cache key for the model: hash of pose parameters that affect geometry.
-    // For ragdolls, use joint positions (which stabilize when the ragdoll sleeps).
-    // For regular soldiers, use walk, speed01, run, idle, raise, crouch, lean, aimPitch, weapon, lod.
-    uint64_t cacheKey = 0;
-    if (pose.rag) {
-        // Hash the joint positions (rounded to mm precision for stability)
-        uint64_t h = 1469598103934665603ull; // FNV offset basis
+    // #793: only bodies are cached. A living soldier's pose carries his idle clock (timeNow plus his id), so his
+    // key changed every frame: the cache never hit for him, rebuilt his model anyway, and churned the LRU so the
+    // bodies (whose ragdolls settle and do hit) were evicted. He is built into a reused scratch model instead.
+    // A body's key covers its joints (to the millimetre), the detail, the gun and the look: two bodies with the
+    // same joints but different uniforms no longer share each other's colours.
+    m3::Model* modelPtr = nullptr;
+    if (pose.rag == nullptr) {
+        PERF_SCOPE("soldier model build");
+        static thread_local m3::Model scratch;
+        scratch = buildSoldierModel(pose, look, lod);
+        modelPtr = &scratch;
+    } else {
+        uint64_t h = 1469598103934665603ull;   // FNV offset basis
+        auto mix = [&](uint64_t u) {
+            h ^= u + 0x9e3779b97f4a7c15ull;
+            h *= 1099511628211ull;
+        };
         for (int i = 0; i < rag::POINT_COUNT; ++i) {
             const m3::V3& j = pose.rag[i];
-            auto mix = [&](double v) {
-                uint64_t u = static_cast<uint64_t>(std::llround(v * 1000.0)) + 0x9e3779b97f4a7c15ull;
-                h ^= u;
-                h *= 1099511628211ull;
-            };
-            mix(j.x); mix(j.y); mix(j.z);
+            mix(static_cast<uint64_t>(std::llround(j.x * 1000.0)));
+            mix(static_cast<uint64_t>(std::llround(j.y * 1000.0)));
+            mix(static_cast<uint64_t>(std::llround(j.z * 1000.0)));
         }
-        cacheKey = h ^ (static_cast<uint64_t>(lod) << 48) ^ (static_cast<uint64_t>(pose.weapon) << 56);
-    } else {
-        // Hash the pose parameters
-        auto quantize = [](double v) { return static_cast<uint64_t>(std::llround(v * 1000.0)); };
-        uint64_t h = 1469598103934665603ull;
-        h ^= quantize(pose.walk) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.speed01) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.run) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.idle) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.raise) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.crouch) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.lean) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.aimPitch) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= static_cast<uint64_t>(pose.weapon) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= static_cast<uint64_t>(lod) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= static_cast<uint64_t>(pose.armed) * 2 + static_cast<uint64_t>(pose.handsUp) + 0x9e3779b97f4a7c15ull;
-        h *= 1099511628211ull;   // (a kneeling man with his hands up is not a crouched rifleman)
-        cacheKey = h;
-    }
+        mix(static_cast<uint64_t>(lod));
+        mix(static_cast<uint64_t>(pose.weapon));
+        mix(soldierLookKey(look));
+        const uint64_t cacheKey = h;
 
-    // Thread-local model cache (LRU, max 16 entries)
-    struct CachedModel {
-        uint64_t key = 0;
-        m3::Model model;
-        int lastUsed = 0;
-    };
-    static thread_local std::vector<CachedModel> modelCache;
-    static thread_local int frameCounter = 0;
-    frameCounter++;
-
-    m3::Model* modelPtr = nullptr;
-    // Look for cached model
-    for (auto& cm : modelCache) {
-        if (cm.key == cacheKey) {
-            cm.lastUsed = frameCounter;
-            modelPtr = &cm.model;
-            break;
-        }
-    }
-
-    m3::Model modelStorage; // fallback if not cached
-    if (!modelPtr) {
-        PERF_SCOPE("soldier model build");
-        // Reserve space to avoid reallocations (typical soldier ~3000-5000 polys)
-        modelStorage.polys.reserve(5000);
-        modelStorage = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
-                                           : buildSoldierModel(pose, look, lod);
-        modelPtr = &modelStorage;
-
-        // Add to cache if there's room, otherwise replace LRU
-        if (modelCache.size() < 16) {
-            modelCache.push_back({cacheKey, std::move(modelStorage), frameCounter});
-            modelPtr = &modelCache.back().model;
-        } else {
-            // Find LRU entry
-            int lruIdx = 0;
-            int lruFrame = frameCounter;
-            for (int i = 0; i < 16; ++i) {
-                if (modelCache[i].lastUsed < lruFrame) {
-                    lruFrame = modelCache[i].lastUsed;
-                    lruIdx = i;
-                }
+        // Thread-local model cache (LRU, max 16 entries)
+        struct CachedModel {
+            uint64_t key = 0;
+            m3::Model model;
+            int lastUsed = 0;
+        };
+        static thread_local std::vector<CachedModel> modelCache;
+        static thread_local int frameCounter = 0;
+        frameCounter++;
+        for (auto& cm : modelCache) {
+            if (cm.key == cacheKey) {
+                cm.lastUsed = frameCounter;
+                modelPtr = &cm.model;
+                break;
             }
-            modelCache[lruIdx] = {cacheKey, std::move(modelStorage), frameCounter};
-            modelPtr = &modelCache[lruIdx].model;
+        }
+        if (!modelPtr) {
+            PERF_SCOPE("soldier model build");
+            m3::Model built = buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon);
+            if (modelCache.size() < 16) {
+                modelCache.push_back({cacheKey, std::move(built), frameCounter});
+                modelPtr = &modelCache.back().model;
+            } else {
+                size_t lruIdx = 0;
+                for (size_t i = 1; i < modelCache.size(); ++i) {
+                    if (modelCache[i].lastUsed < modelCache[lruIdx].lastUsed) {
+                        lruIdx = i;
+                    }
+                }
+                modelCache[lruIdx] = {cacheKey, std::move(built), frameCounter};
+                modelPtr = &modelCache[lruIdx].model;
+            }
         }
     }
     const m3::Mat3 body = m3::Mat3::rotZ(topple) * m3::Mat3::scale(tall, tall * squash, tall);
