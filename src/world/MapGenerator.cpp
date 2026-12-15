@@ -53,7 +53,7 @@ static uint64_t ownSeed(const IRect& r) {
 }
 constexpr int kOuterT = 30;
 constexpr int kInnerT = 22;
-constexpr int kDoorW = 135;
+constexpr int kDoorReserve = 135;
 constexpr int kOpenW = 170;
 constexpr int kTintCount = 5;
 
@@ -63,6 +63,50 @@ const char* const kLayoutNames[MapGenerator::kLayoutCount] = {
 enum Side { kTop = 1, kBottom = 2, kLeft = 4, kRight = 8 };
 
 } // namespace
+
+int MapGenerator::snapGapPos(int pos, int width) {
+    const int cell = 40;   // NavGrid::CELL (the world library does not depend on ai/)
+    const int pad = (width % cell) / 2;   // margin each side of the whole cells
+    const int start = pos - width / 2 + pad;   // where the first whole cell should begin
+    const int down = ((start % cell) + cell) % cell;
+    return down <= cell / 2 ? pos - down : pos + (cell - down);
+}
+
+// Reserve a wide approach while drawing the plan, then extend the jambs to fit the actual door.
+// Doing this after the outdoor offset preserves the seeded layout and aligns to the final nav grid.
+static void fitDoors(MapLayout& m) {
+    for (Door& d : m.doors) {
+        const bool horizontal = d.w > d.h;
+        const int start = horizontal ? d.x : d.y;
+        const int span = horizontal ? d.w : d.h;
+        if (span != kDoorReserve) continue;  // stage gates
+        const int across = horizontal ? d.y : d.x;
+        const int depth = horizontal ? d.h : d.w;
+        const int width = depth == kInnerT ? MapGenerator::kDoorW : MapGenerator::kDoubleDoorW;
+        const int mid = width >= 80 ? start + span / 2 : MapGenerator::snapGapPos(start + span / 2, width);
+        const int left = std::max(start, std::min(start + span - width, mid - width / 2));
+        const int right = left + width;
+        auto jamb = [&](int a, int b) {
+            if (b <= a) return;
+            for (IRect& wall : m.walls) {
+                if ((horizontal ? wall.y : wall.x) != across || (horizontal ? wall.height : wall.width) != depth) continue;
+                int& pos = horizontal ? wall.x : wall.y;
+                int& len = horizontal ? wall.width : wall.height;
+                if (pos + len == a) { len += b - a; return; }
+                if (pos == b) { pos = a; len += b - a; return; }
+            }
+            m.walls.push_back(horizontal ? IRect{a, across, b - a, depth} : IRect{across, a, depth, b - a});
+            m.wallMat.push_back(WallMat::Concrete);
+            m.wallTint.push_back(0);
+            m.wallHeight.push_back(1.0f);
+        };
+        jamb(start, left);
+        jamb(right, start + span);
+        (horizontal ? d.x : d.y) = left;
+        (horizontal ? d.w : d.h) = width;
+        (horizontal ? d.slideX : d.slideY) = width;
+    }
+}
 
 MapLayout MapGenerator::generate(Rng& rand, int layout) {
     MapGenerator gen(rand);
@@ -135,8 +179,10 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         gen.L.buildingKind.push_back(static_cast<uint8_t>(b.kind));
         gen.L.buildingWing.push_back(b.wing ? 1 : 0);
     }
+    fitDoors(gen.L);
     pruneDecor(gen.L);
     for (const std::shared_ptr<MapLayout>& f : gen.L.floors) {
+        fitDoors(*f);
         pruneDecor(*f);
     }
     return gen.L;
@@ -466,8 +512,8 @@ void MapGenerator::buildWarehouse() {
     // Hall shell: two wide loading bays south, doors north / west, an open
     // passage east into the office annex.
     runX(hall.x, hall.x + hall.width, hall.y, 34, WallMat::Brick,
-         {{hall.x + hall.width / 4 + range(-120, 120), kDoorW, true},
-          {hall.x + hall.width * 3 / 4 + range(-120, 120), kDoorW, true}});
+         {{hall.x + hall.width / 4 + range(-120, 120), kDoorReserve, true},
+          {hall.x + hall.width * 3 / 4 + range(-120, 120), kDoorReserve, true}});
     const int bay1 = hall.x + hall.width / 3;
     const int bay2 = hall.x + hall.width * 2 / 3 + range(-80, 80);
     runTint_ = kTintWindows;
@@ -479,11 +525,11 @@ void MapGenerator::buildWarehouse() {
         paintRect({bay - 150, hall.y + hall.height + 30, 300, 32}, kPaintHazard);
     }
     runY(hall.y + 34, hall.y + hall.height - 34, hall.x, 34, WallMat::Brick,
-         {randomGap(hall.y + 34, hall.y + hall.height - 34, kDoorW)});
+         {randomGap(hall.y + 34, hall.y + hall.height - 34, kDoorReserve)});
     int annexY1 = hall.y + range(1150, 1300);
     runY(hall.y + 34, hall.y + hall.height - 34, hall.x + hall.width - 34, 34, WallMat::Brick,
          {{hall.y + 34 + 200 + rand_.nextInt(std::max(1, annexY1 - hall.y - 500)), 150, false},
-          randomGap(annexY1 + 40, hall.y + hall.height - 34, kDoorW)});
+          randomGap(annexY1 + 40, hall.y + hall.height - 34, kDoorReserve)});
     L.zones.push_back({hall, ZoneType::Warehouse});
     warehouseRacks({hall.x + 34, hall.y + 34, hall.width - 68, hall.height - 68});
     // Staging area by the loading bays: pallets of goods waiting to ship.
@@ -797,7 +843,7 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
         if (b - a < 360 || gaps[s].size() >= 2) {
             return false;
         }
-        int width = rand_.nextDouble() < 0.55 ? kDoorW : kOpenW;
+        int width = rand_.nextDouble() < 0.55 ? kDoorReserve : kOpenW;
         for (int tries = 0; tries < 8; tries++) {
             Gap g = randomGap(a, b, width);
             bool clash = std::any_of(gaps[s].begin(), gaps[s].end(),
@@ -1023,7 +1069,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         return;
     }
     bool vertical = canV && (!canH || (a.width >= a.height ? rand_.nextDouble() < 0.8 : rand_.nextDouble() < 0.2));
-    int width = rand_.nextDouble() < 0.45 ? kDoorW : 150;
+    int width = rand_.nextDouble() < 0.45 ? kDoorReserve : 150;
 
     for (int tries = 0; tries < 14; tries++) {
         if (vertical) {
@@ -1635,13 +1681,13 @@ void MapGenerator::furnishRoom(const Room& room) {
 
 MapGenerator::Gap MapGenerator::randomGap(int a, int b, int width) {
     if (width < 0) {
-        width = rand_.nextDouble() < 0.5 ? kDoorW : kOpenW;
+        width = rand_.nextDouble() < 0.5 ? kDoorReserve : kOpenW;
     }
     int margin = width / 2 + 90;
     int lo = a + margin;
     int hi = b - margin;
     int pos = hi > lo ? lo + rand_.nextInt(hi - lo) : (a + b) / 2;
-    return {pos, width, width == kDoorW};
+    return {pos, width, width == kDoorReserve};
 }
 
 void MapGenerator::runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap> gaps) {
