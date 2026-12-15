@@ -2743,20 +2743,24 @@ struct SettingsRow {
     int section;
 };
 
-const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
+const char* const kSectionNames[4] = {"CONTROLS", "AUDIO", "COMFORT", "CONTROLLER"};
 // The settings come on pages (#98): the tabs under the title pick one. A section sits on one page.
-constexpr int kSettingsPages = 2;
-const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO"};
-constexpr int kSectionPage[3] = {0, 1, 0};
+constexpr int kSettingsPages = 3;
+const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO", "CONTROLLER"};
+constexpr int kSectionPage[4] = {0, 1, 0, 2};
 
-enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
     {"VERTICAL SENSITIVITY", RowKind::Slider, 0, 0},
-    {"CONTROLLER LOOK SPEED", RowKind::Slider, 0, 0},
-    {"INVERT Y AXIS", RowKind::Choice, 2, 0},
+    {"CONTROLLER LOOK SPEED", RowKind::Slider, 0, 3},
+    {"LOOK DEAD ZONE", RowKind::Slider, 0, 3},
+    {"MOVE DEAD ZONE", RowKind::Slider, 0, 3},
+    {"LOOK CURVE", RowKind::Slider, 0, 3},
+    {"CONTROLLER INVERT Y", RowKind::Choice, 2, 3},
+    {"MOUSE INVERT Y", RowKind::Choice, 2, 0},
     {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
     {"CROUCH", RowKind::Choice, settings::MODE_COUNT, 0},
     {"SPRINT", RowKind::Choice, settings::MODE_COUNT, 0},
@@ -2836,16 +2840,20 @@ double tabX(int page) {
 }
 
 double sliderMin(int row) {
+    if (row == R_CURVE) return 1.0;
     return row == R_SENS || row == R_AIM || row == R_PAD ? Settings::kSensMin : row == R_VERT ? Settings::kVertMin
          : row == R_FLASH_STRENGTH ? Settings::kFlashMin : row == R_FOV ? Settings::kFovMin : 0.0;
 }
 double sliderMax(int row) {
+    if (row == R_CURVE) return 3.0;
+    if (row == R_LOOK_DEAD || row == R_MOVE_DEAD) return 0.5;
     return row == R_SENS || row == R_AIM || row == R_PAD ? Settings::kSensMax : row == R_VERT ? Settings::kVertMax
          : row == R_FOV ? Settings::kFovMax : 1.0;
 }
 // The sensitivities move in steps of 0.01 (fine enough to match another game); the field of view in whole degrees;
 // everything else in 0.05.
 double sliderStep(int row) {
+    if (row == R_LOOK_DEAD || row == R_MOVE_DEAD) return 0.01;
     return row == R_SENS || row == R_AIM || row == R_VERT || row == R_PAD ? 0.01 : row == R_FOV ? 1.0 : 0.05;
 }
 template <class S>
@@ -2854,6 +2862,9 @@ auto& sliderRef(S& s, int row) {
         case R_SENS: return s.mouseSens;
         case R_AIM: return s.aimSens;
         case R_VERT: return s.verticalSens;
+        case R_LOOK_DEAD: return s.padDeadzone;
+        case R_MOVE_DEAD: return s.padMoveDeadzone;
+        case R_CURVE: return s.padCurve;
         case R_PAD: return s.padSens;
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
@@ -2882,7 +2893,9 @@ void setSliderNorm(Settings& s, int row, double t) {
 std::string sliderText(const Settings& s, int row) {
     char buf[16];
     double v = sliderRef(s, row);
-    if (row == R_SENS || row == R_AIM || row == R_VERT || row == R_PAD) {
+    if (row == R_CURVE) {
+        std::snprintf(buf, sizeof buf, "%.2f", v);
+    } else if (row == R_SENS || row == R_AIM || row == R_VERT || row == R_PAD) {
         std::snprintf(buf, sizeof buf, "%.2fx", v);
     } else if (row == R_FOV) {
         std::snprintf(buf, sizeof buf, "%d DEG", static_cast<int>(std::lround(v)));
@@ -2899,6 +2912,7 @@ int choiceValue(const Settings& s, int row) {
         case R_SPRINT_MODE: return s.sprintMode;
         case R_LEAN_MODE: return s.leanMode;
         case R_AIM_MODE: return s.aimMode;
+        case R_PAD_INVERT: return s.padInvertY;
         case R_INVERT: return s.invertY ? 1 : 0;
         case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
@@ -2916,6 +2930,7 @@ void setChoice(Settings& s, int row, int v) {
         case R_SPRINT_MODE: s.sprintMode = v; break;
         case R_LEAN_MODE: s.leanMode = v; break;
         case R_AIM_MODE: s.aimMode = v; break;
+        case R_PAD_INVERT: s.padInvertY = v != 0; break;
         case R_INVERT: s.invertY = v != 0; break;
         case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
@@ -2928,7 +2943,7 @@ void setChoice(Settings& s, int row, int v) {
     s.clamp();
 }
 const char* choiceName(int row, int i) {
-    if (row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
+    if (row == R_PAD_INVERT || row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row >= R_CROUCH_MODE && row <= R_AIM_MODE) return settings::holdModeName(i);
     if (row == R_SMOOTH) return settings::smoothingName(i);
@@ -3161,6 +3176,8 @@ MenuAction SettingsMenu::update(Settings& s) {
     }
 
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens || before.padSens != s.padSens ||
+                         before.padDeadzone != s.padDeadzone || before.padMoveDeadzone != s.padMoveDeadzone ||
+                         before.padCurve != s.padCurve || before.padInvertY != s.padInvertY ||
                          before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
@@ -3191,7 +3208,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         centered(g, kPageNames[p], tabX(p) + kPageTabW / 2.0, kPageTabY + kPageTabH - 8);
     }
 
-    for (int sec = 0; sec < 3; sec++) {
+    for (int sec = 0; sec < 4; sec++) {
         if (kSectionPage[sec] != page_) {
             continue;
         }
@@ -3269,7 +3286,8 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         const double y = rowY(lastRowOn(page_)) + kSetRowH + 22;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString(page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
+        g.drawString(page_ == 2 ? "Raise dead zones to prevent drift. A higher curve slows small movements for fine aim."
+                                : page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
                                   "flashes, OFF removes them."
                                 : "EFFECTS: guns, footsteps, doors. VOICES: callouts, radio, cries. A moved slider plays a "
                                   "sample.", kPanelX + 36, y);
