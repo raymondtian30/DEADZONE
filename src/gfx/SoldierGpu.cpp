@@ -24,6 +24,7 @@ M4 rotZ(float a) { M4 r=identity();float c=std::cos(a),s=std::sin(a);r.m[0]=c;r.
 M4 pivot(const M4& r,float x,float y,float z) { return mul(mul(trans(x,y,z),r),trans(-x,-y,-z)); }
 }
 
+constexpr float HU_S = 1.8f, HU_E = 0.9f;   // hands up: shoulder and elbow swing (#507)
 w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, float y,
                      float floorZ, float facing, float height) {
     w3d::SkinActor a;
@@ -44,11 +45,14 @@ w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, 
         b[leg+1]=mul(b[leg],pivot(rotX(-std::max(0.0f,-legSwing)*0.65f-0.55f*crouch),sign*0.143f,0.037f,0.474f));
         b[leg+2]=mul(b[leg+1],pivot(rotX(-legSwing*0.15f),sign*0.181f,0.022f,0.069f));
         const float armSwing=-legSwing*0.25f;
-        const M4 shoulder=pose.armed
+        // Hands up (#507): the arms swung up from the bind pose's slant, the forearms bent up from the elbow.
+        const M4 shoulder=pose.handsUp ? rotY(-sign*HU_S)
+            : pose.armed
             ? mul(rotZ(sign*(0.83f+0.12f*raise)),rotX(armSwing+0.20f+0.30f*raise+0.20f*static_cast<float>(pose.aimPitch)))
             : rotY(sign*0.48f);
         b[arm]=mul(b[1],pivot(shoulder,sign*0.17f,0.019f,1.32f));
-        const M4 elbow=pose.armed ? mul(rotZ(sign*0.32f),rotX(-0.38f-0.25f*raise)) : rotY(sign*0.16f);
+        const M4 elbow=pose.handsUp ? rotY(-sign*HU_E)
+            : pose.armed ? mul(rotZ(sign*0.32f),rotX(-0.38f-0.25f*raise)) : rotY(sign*0.16f);
         b[arm+1]=mul(b[arm],pivot(elbow,sign*0.331f,0.020f,1.14f));
         b[arm+2]=b[arm+1];
     }

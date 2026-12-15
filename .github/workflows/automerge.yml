@@ -70,6 +70,16 @@ jobs:
 
             # Only delete the merged tip. A contributor may already have reused the branch.
             branch=$(jq -r .headRefName <<<"$merged")
+
+            # CI still queued or running for this merged PR tests nothing that will merge (the README resolution push
+            # just before merging starts one). Cancel it so it does not hold macOS runners other PRs are waiting for.
+            # main's own CI runs after the merge and is not touched: only pull_request runs of this PR are cancelled.
+            for run_id in $(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&branch=$(jq -rn --arg b "$branch" '$b|@uri')&per_page=100" |
+                jq -r --argjson pr "$pr" --arg head "$head" '.workflow_runs[] | select(.status != "completed")
+                  | select(any(.pull_requests[]; .number == $pr) or .head_sha == $head) | .id'); do
+              gh api --silent --method POST "repos/$GH_REPO/actions/runs/$run_id/cancel" &&
+                echo "  Cancelled CI run $run_id of merged #$pr." || echo "::warning::Could not cancel CI run $run_id"
+            done
             if [ -n "$branch" ] && [ "$branch" != main ]; then
               remote=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
               if [ "$remote" = "$head" ]; then
