@@ -183,7 +183,9 @@ void Game::applyEnemyType(Enemy& e, EnemyType type) {
     e.health = e.maxHealth = st.health;
     e.ammo = st.mag;
     e.aimT = 0;
-    if (type != EnemyType::Rifleman) {
+    if (type == EnemyType::Heavy) {
+        e.personality = bal::Personality::Aggressive;   // #855: walks into the fight behind his plate
+    } else if (type != EnemyType::Rifleman) {
         e.personality = bal::Personality::Sentry;   // holds the post, keen ears, keeps an angle
     }
 }
@@ -192,8 +194,10 @@ EnemyType Game::rollEnemyType(int stage) {
     const int s = std::max(0, stage);
     const double mg = std::min(bal::POSTED_TYPE_CAP, bal::MG_CHANCE + bal::MG_CHANCE_PER_STAGE * s);
     const double sn = std::min(bal::POSTED_TYPE_CAP, bal::SNIPER_CHANCE + bal::SNIPER_CHANCE_PER_STAGE * s);
+    const double hv = std::min(bal::POSTED_TYPE_CAP, bal::HEAVY_CHANCE + bal::HEAVY_CHANCE_PER_STAGE * s);
     const double r = rand.nextDouble();
-    return r < mg ? EnemyType::MachineGunner : r < mg + sn ? EnemyType::Sniper : EnemyType::Rifleman;
+    return r < mg ? EnemyType::MachineGunner : r < mg + sn ? EnemyType::Sniper : r < mg + sn + hv ? EnemyType::Heavy
+                                                                                                : EnemyType::Rifleman;
 }
 
 Enemy& Game::spawnEnemy(EnemyType type, Vec2 pos, int stage) {
