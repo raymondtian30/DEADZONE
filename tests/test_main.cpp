@@ -15688,6 +15688,21 @@ TEST(damage_enemy_reports_the_kill_itself) {
     CHECK(t.enemy(0).dead);
 }
 
+// A grenade in the world is lit like the gun in hand, from its own spot: the same light at the player's feet, the
+// flashlight adding to it as much as its beam reaches it (#534).
+TEST(a_grenade_on_the_ground_is_lit_like_the_gun_in_hand_from_where_it_lies) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    const heldgun::Light held = t.heldLightNow(), here = t.sceneLightAt(1000, 1000, 0);
+    for (int i = 0; i < 3; ++i) CHECK(std::fabs(held.key[i] - here.key[i]) < 1e-9 && held.ambCol[i] == here.ambCol[i]);
+    const heldgun::Light lit = t.sceneLightAt(1100, 1000, 1.0), dark = t.sceneLightAt(1100, 1000, 0.0);
+    CHECK(lit.key[0] > dark.key[0] + 0.3 || lit.key[0] >= 1.3);
+    const gunmodel::GrenadeInWorld w = t.grenadeLightAt(1100, 1000);
+    CHECK(w.hasLight);
+    CHECK(std::fabs(w.light.key[1] - Game::heldLightM3(dark).key[1]) < 1e-6);   // no flashlight on: just the scene
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);

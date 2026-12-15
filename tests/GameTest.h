@@ -810,6 +810,9 @@ struct GameTest {
         return n;
     }
     size_t bloodDroplets() { size_t n = 0; for (const Particle& p : game.particles) n += p.blood; return n; }
+    heldgun::Light sceneLightAt(double x, double y, double flash) const { return game.sceneLight(x, y, flash, false); }
+    heldgun::Light heldLightNow() const { return game.heldLight(); }
+    gunmodel::GrenadeInWorld grenadeLightAt(double x, double y) const { return game.grenadeInWorld(x, y, 0.05, 100, false); }
     void fitLaserKind(int kind) {   // 4 = flashlight (its own slot, apart from the laser)
         game.slotDef[game.player.weapon].light = kind == 4;
         game.slotDef[game.player.weapon].laser = kind == 4 ? 0 : kind;
