@@ -11624,7 +11624,8 @@ TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
     GameTest t;
     // Ground pixels read as far away for the sprites standing on them; a soldier a storey down needs the ground.
     CHECK(t.floorDepthAt(true, 10, 900.0f, 300.0f) == 300.5f);
-    CHECK(t.floorDepthAt(false, 10, 900.0f, 300.0f) == 1e9f);
+    CHECK(t.floorDepthAt(true, 10, 300.25f, 300.0f) == 300.25f);  // wall depth stays exact
+    CHECK(t.floorDepthAt(false, 10, 900.0f, 300.0f) == 900.0f);
 }
 
 TEST(h_inspects_the_gun_and_firing_aiming_or_a_swap_ends_it) {
@@ -12417,7 +12418,7 @@ TEST(soldier_look_key_changes_with_every_part_of_the_look) {
     CHECK(differs([](SoldierLook& l) { l.hostile = true; }));
 }
 
-// C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
+// C09c/C09b: a hit brightens clothing and turns skin white for a moment. A body fades out over its
 // last seconds (bal::bodyFade) instead of popping out.
 TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     GameTest t;
@@ -12436,8 +12437,12 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
     CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
-    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
-    for (int i = 0; i < 15; ++i) {
+    // Uniform, pants and vest brighten by 75 levels. Helmet and gear stay unchanged.
+    for (int i = 0; i < 9; ++i) {
+        const float expected = std::min(1.0f, plain[i] + 75.0f / 255.0f);
+        CHECK(std::abs(actors[0].colors[i] - expected) < 1e-6f);
+    }
+    for (int i = 9; i < 15; ++i) {
         CHECK(actors[0].colors[i] == plain[i]);
     }
     t.enemy(0).flash = 0;

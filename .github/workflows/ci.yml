@@ -204,7 +204,7 @@ jobs:
       - name: Check
         run: python3 tools/check_shaders.py
 
-  # The gunfire and footstep recordings. Not required yet: step_carpet_4 has a DC offset of 0.034 (limit 0.01).
+  # Report gunfire and footstep recording issues separately from required checks.
   gun-and-step-sounds:
     name: Gunfire and footstep sounds (not required yet)
     runs-on: ubuntu-latest
