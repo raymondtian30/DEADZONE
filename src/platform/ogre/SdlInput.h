@@ -23,6 +23,7 @@ private:
     SDL_GameController* controller_ = nullptr;
     SDL_JoystickID controllerId_ = -1;
     std::set<int> padHeld_;
+    Sint16 moveX_ = 0, moveY_ = 0;
     Sint16 stickX_ = 0, stickY_ = 0;
     Uint64 lastPoll_ = 0;
     void openController();
