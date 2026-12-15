@@ -1440,6 +1440,14 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
 
+    const WeaponDef& shown = previewing ? nextGun : nowGun;
+    const double hp = bal::typeStats(static_cast<int>(EnemyType::Rifleman)).health;
+    const int hits = static_cast<int>(std::ceil(hp / shown.damage));
+    g.setFont(12, true);
+    g.setColor(kGold);
+    g.drawString("RIFLEMAN   /   BODY HITS TO KILL   " + std::to_string(hits)
+                 + (shown.pellets > 1 ? " PELLETS" : ""), kSmithStageX + 24, 652);
+
     // What the fitted parts change from the stock gun: two columns, every line shown.
     const double listX = kSmithStageX + 350;
     g.setFont(13, true);

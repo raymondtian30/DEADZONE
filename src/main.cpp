@@ -487,8 +487,11 @@ int main(int argc, char** argv) {
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
-                    } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
-                        game.requestProfileSave();   // (the K.I.A. payout taken back: the mission goes on)
+                    } else if (a == MenuAction::RetryCheckpoint) {
+                        if (!game.retryFromCheckpoint()) {
+                            game.restartMap();
+                        }
+                        game.requestProfileSave();
                         enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.requestProfileSave();
