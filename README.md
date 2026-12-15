@@ -406,6 +406,8 @@ These effects show even with LENS EFFECTS off, and in the shoulder camera too. T
 
 ## Money and character
 
+**Profile compatibility.** Older profiles upgrade when saved. New saves include a format version and checksum. If an existing profile fails validation, the game keeps that file intact and runs without saving progress for the session.
+
 Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. **You are paid when the mission ends:** everything a mission earns (kills, stages, objectives, arrests, the helicopter, extraction and the grade bonus) waits in the mission's pot. Extract and the whole pot is paid; get killed and only a quarter of it is (the debrief shows both); quit or restart mid-mission and nothing is. Experience is still kept as you earn it. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
 
 ### Ranks and unlocks
@@ -599,9 +601,9 @@ Most of a garrison are riflemen; each soldier has about a 7% chance of being a m
 
 It has **1750 HP** and can be shot down: rounds that reach its hull and grenade blasts close enough to it count (it is up about two and a half storeys, so a grenade has to go off nearly under it). Shot down, it bursts into flame and **everyone still aboard or on a rope dies** with it (they count as kills; you get +$250 and nothing is taken off). It falls, spinning, and explodes where it hits the ground, which only hurts what is right there, and the wreck burns. Soldiers who already made it down stay. The helicopter only comes and goes while you are on the ground floor's map (it waits while you are upstairs or below). The model is generated like the guns ([tools/modelgen/assets/vehicles/heli.py](tools/modelgen/assets/vehicles/heli.py)); all its numbers are under `HELI_` in [src/core/Balance.h](src/core/Balance.h).
 
-**Morale, falling back and surrender.** Each soldier has a morale from steady to broken (`Enemy::morale`, maths in [src/core/Morale.h](src/core/Morale.h), numbers in `bal::moraleProfile` and the `MORALE_` constants). It drops when a mate dies or gives up in his sight (less if he only hears it close by), when a grenade lands near him or a flashbang catches him, when he is hit, and slowly while he fights alone or with a nearly empty magazine. After about 6 s of quiet it creeps back (faster beside a steady mate). **Cautious breaks first, Aggressive and Flanker later, a Sentry almost never.** Under his line a rifleman **falls back** (`Tactic::Retreat`, shown as RETREAT in debug): he runs toward the nearest squad mate who is farther from you, or straight away from you, until he is steady again. A broken man who is cornered, alone or blinded, with you within about 5 m, gives up on his own. Gunners and snipers hold their posts and are only hard to shout down.
+**Morale, falling back and surrender.** Each soldier has a morale from steady to broken (`Enemy::morale`, maths in [src/core/Morale.h](src/core/Morale.h), numbers in `bal::moraleProfile` and the `MORALE_` constants). It drops when a mate dies or gives up in his sight (less if he only hears it close by), when a grenade lands near him or a flashbang catches him, when he is hit, and slowly while he fights alone or with a nearly empty magazine. After about 6 s of quiet it creeps back (faster beside a steady mate). **Cautious breaks first, Aggressive and Flanker later, a Sentry almost never.** Under his line a rifleman **falls back** (`Tactic::Retreat`, shown as RETREAT in debug): he runs toward the nearest squad mate who is farther from you, or straight away from you, until he is steady again. Gunners and snipers fall back from their posts the same way and return to them once steady. A broken man who is cornered, alone or blinded, with you within about 5 m, gives up on his own.
 
-**Hands up.** Press **O** to shout (see Controls). A soldier who gives up drops his rifle and kneels, hands raised, watching you; he is out of the fight: he does not hear, radio, count toward the alarm or move. Mates who see it lose heart. **Hold F** beside him to restrain him: that pays more than a kill (`REWARD_ARREST` $70 and `XP_ARREST` 150, an ARRESTS line in the debrief) and takes him off the map without a body. **Shooting a man with his hands up pays nothing, and each one costs 12 grade points** (a SURRENDERED SHOT line in the debrief).
+**Hands up.** Press **O** to shout (see Controls). A soldier who gives up puts his rifle down in front of him and kneels, hands raised, facing you; he is out of the fight: he does not hear, radio, count toward the alarm or move. **Leave him out of your sight (or more than about 12 m away) for 20 s and he picks his rifle up**, alert, and falls back toward his mates. Mates who see it lose heart. **Hold F** beside him to restrain him: that pays more than a kill (`REWARD_ARREST` $70 and `XP_ARREST` 150, an ARRESTS line in the debrief) and takes him off the map without a body. **Shooting a man with his hands up pays nothing, and each one costs 12 grade points** (a SURRENDERED SHOT line in the debrief).
 
 Navigation uses A* on a 40-unit grid, with a per-frame path budget, string-pulled paths and stuck recovery. Enemies open doors on their route, which is audible.
 
@@ -612,6 +614,8 @@ The map browser places scroll instructions and the scrollbar below its tabs.
 ## Maps
 
 There are nine randomised layouts, each built from buildings with several entrances, rooms split so every room is reachable, and cover placed with clearance from doorways.
+
+**Doorways are person-sized.** A single door is 64 units wide (about 1.3 m next to a soldier) and an exterior double door 100 (about 2 m); doors stand 0.6 of a storey tall, about 1.15 times a soldier's height. Doorless arches and stage gates keep their wider openings. Every doorway lines up with the soldiers' 40-unit navigation grid, so a squad always has a path through it, and walking almost head-on into a door jamb slips you up to 14 units sideways into the doorway instead of stopping you dead.
 
 - **Compound:** a walled base. A parade ground, offices, barracks, a warehouse and motor pools are laid out on a ring road.
 - **Warehouse:** a racked hall with long aisles and cross aisles, a staging area, an office annex, a container yard and a gate checkpoint.
@@ -731,7 +735,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.100.55
+version 12.104.7
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

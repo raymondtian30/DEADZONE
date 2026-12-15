@@ -5,20 +5,21 @@ or `gh workflow run CI --ref <branch>`). The repository is public, so GitHub-hos
 
 | Job | Runner | What it does |
 |---|---|---|
-| macOS build | macos-latest | Builds the game, every test binary and the model viewers with `-Werror`, then uploads the binaries |
-| Tests (shard i/5) | macos-latest | 5 jobs: the main suite split with `TEST_SHARD=i/5`; together they run every test once |
-| UI, sound, capture and mesh checks | macos-latest | `uitests`, `soundtests`, the capture self-test, the mesh manifests and the triangle budget |
-| Sanitizer build (ASan + UBSan) | macos-latest | The main suite built with `-fsanitize=address,undefined` |
-| Sanitizer tests (shard i/5) | macos-latest | That build run in 5 shards (out-of-bounds, use after free, container overflow, undefined behaviour) |
-| Game smoke runs (every map and menu) | macos-latest | `tools/ci_smoke.sh`: the game renders every map, weathers, times of day, aiming, the classic renderer and HUD, menus, debrief and pause without crashing; screenshots kept as an artifact (skipped without a display) |
-| Gun model renders (every gun) | macos-latest | `build/gunview` renders every gun in every view; PNGs kept as an artifact |
-| SDL input test | macos-latest | `make ogre-input-test`: the Metal front end's SDL input against the real simulation |
+| Changed files | ubuntu-latest | Lists a pull request's changed files. Only when every one is documentation (a Markdown file other than `README.md`, or anything under `docs/`) are the two macOS jobs skipped |
+| macOS build and tests | macos-latest | Builds the game, every test binary and the model viewers with `-Werror`, then runs on that build: the main suite in 5 shards (`TEST_SHARD=i/5`, 3 at a time; together they run every test once); `uitests`, `soundtests`, the capture self-test, the mesh manifests and the triangle budget; `tools/ci_smoke.sh` (every map, weathers, times of day, aiming, the classic renderer and HUD, menus, debrief and pause, skipped without a display; screenshots kept as an artifact); `build/gunview` for every gun in every view (PNGs kept as an artifact); and `make ogre-input-test`, the Metal front end's SDL input against the real simulation. Every test step runs even if an earlier one failed |
+| Sanitizer build and tests (ASan + UBSan) | macos-latest | The main suite built with `-fsanitize=address,undefined`, run in 5 shards, 3 at a time (out-of-bounds, use after free, container overflow, undefined behaviour) |
 | Asset and script checks | ubuntu-latest | Shader pieces agree, world models and the soldier skin are well formed, UI sounds neither clip nor carry DC offset, every Python tool compiles |
 | GLSL shader compile | ubuntu-latest | `tools/check_shaders.py`: every embedded GLSL shader compiled by glslang |
-| CI passed | ubuntu-latest | Green only when all of the above passed: the one check to require on `main` |
+| CI passed | ubuntu-latest | Green only when all of the above passed (the macOS jobs may be skipped only for a documentation-only pull request): the one check to require on `main` |
 | Gunfire and footstep sounds (not required yet) | ubuntu-latest | `tools/check_sounds.py assets/sounds/real`. Reports only: `step_carpet_4` has a DC offset |
 
-A free account runs 5 macOS jobs at a time: 5 shards run in one wave (more shards would only queue and add start-up time).
+A free account runs 5 macOS jobs at a time. Each CI run uses 2 of them, so two or three pull requests are tested at
+once. `tools/ci_run_shards.sh` runs the shards of one suite side by side on one runner (3 cores), each in its own work
+folder with its own `build/`, `HOME` and temp folder, so shards never share a file; it prints every shard's log and
+fails naming the shards that failed. When Auto-merge merges a pull request it cancels that pull request's CI runs that
+are still queued or running, since nothing they test can merge any more.
+
+Run every shard locally the way CI does (after `make build/tests`): `tools/ci_run_shards.sh build/tests 5 3 build/shard-logs`.
 
 Run one shard locally the way CI does:
 
