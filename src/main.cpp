@@ -270,6 +270,7 @@ int main(int argc, char** argv) {
             }
             gWheelStep = screen == Screen::Playing ? gWheel.step(GetMouseWheelMove(), dt) : 0;
             if (screen != Screen::Playing) {
+                game.flushProfile();   // menus have no simulation tick to flush the previous frame
                 gWheel = WheelSteps();
             }
 

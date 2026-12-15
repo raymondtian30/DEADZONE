@@ -52,6 +52,7 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
 
 bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     // Keep voices reaped and the synthesized rain rescheduled while the window is in the background.
+    if (!playing()) game_.flushProfile();  // no simulation tick on menu screens
     audio_.update();
     if (!frame.focused) {
         // Focus loss reports every held action as released: finish a held utility throw and drop held input.
