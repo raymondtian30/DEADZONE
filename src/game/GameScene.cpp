@@ -1256,7 +1256,8 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             }
         }
     }
-    const int door = doorInFront(), drop = nearestItemDrop(), arrest = door < 0 ? arrestTarget() : -1;
+    const int door = doorInFront(), arrest = door < 0 ? arrestTarget() : -1;
+    const int drop = interactPress() == InteractPress::Pickup ? nearestItemDrop() : -1;
     if (door < 0 && drop < 0 && arrest < 0) return;
     w3d::View view;
     fillWorldCamera(view);
@@ -1296,7 +1297,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
 
 // Things dropped from the backpack, lying on the floor with a soft shadow; the nearest one in reach gets a prompt.
 void Game::drawItemDrops(Canvas& g) const {
-    const int near = nearestItemDrop();
+    const int near = interactPress() == InteractPress::Pickup ? nearestItemDrop() : -1;
     for (size_t i = 0; i < itemDrops.size(); i++) {
         const ItemDrop& it = itemDrops[i];
         int sx;
