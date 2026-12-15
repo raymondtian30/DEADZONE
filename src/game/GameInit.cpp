@@ -163,6 +163,7 @@ void Game::resetRound() {
     }
     velX = velY = 0;
     player.health = 100;
+    player.holstered = false;   // #743: a new round starts with the gun in hand, even if the last ended holstered
     player.jumpH = player.jumpV = 0;
     player.fallHurts = false;
     applyLoadout();
