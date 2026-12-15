@@ -1,5 +1,6 @@
 #include "SdlInput.h"
 #include "core/Balance.h"
+#include "core/Gamepad.h"
 #include "core/HeldInput.h"
 
 #include <algorithm>
@@ -85,11 +86,6 @@ int padButton(Uint8 button) {
     }
 }
 
-float lookSpeed(Sint16 value) {
-    constexpr int deadZone = 8000;
-    const int magnitude = std::max(0, std::abs(int(value)) - deadZone);
-    return std::copysign(800.f * magnitude / (32768 - deadZone), value);
-}
 } // namespace
 
 SdlInput::SdlInput(SDL_Window* window)
@@ -173,7 +169,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
                 frame.pointerDx = frame.pointerDy = 0;
                 held_.clear();
                 padHeld_.clear();
-                stickX_ = stickY_ = 0;
+                moveX_ = moveY_ = stickX_ = stickY_ = 0;
                 frame.pressed.fill(false);
                 frame.escapePressed = false;
                 frame.lookX = frame.lookY = frame.wheel = 0;
@@ -183,7 +179,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
         if (event.type == SDL_CONTROLLERDEVICEADDED && !controller_) openController();
         if (event.type == SDL_CONTROLLERDEVICEREMOVED && event.cdevice.which == controllerId_) {
             while (!padHeld_.empty()) change(*padHeld_.begin(), false, true);
-            stickX_ = stickY_ = 0;
+            moveX_ = moveY_ = stickX_ = stickY_ = 0;
             SDL_GameControllerClose(controller_);
             controller_ = nullptr;
             controllerId_ = -1;
@@ -201,10 +197,8 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
             const int v = event.caxis.value;
             constexpr int threshold = 12000;
             switch (event.caxis.axis) {
-            case SDL_CONTROLLER_AXIS_LEFTX:
-                change('A', v < -threshold, true); change('D', v > threshold, true); break;
-            case SDL_CONTROLLER_AXIS_LEFTY:
-                change('W', v < -threshold, true); change('S', v > threshold, true); break;
+            case SDL_CONTROLLER_AXIS_LEFTX: moveX_ = v; break;
+            case SDL_CONTROLLER_AXIS_LEFTY: moveY_ = v; break;
             case SDL_CONTROLLER_AXIS_TRIGGERLEFT: change(settings::kMouseBase + 1, v > threshold, true); break;
             case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: change(settings::kMouseBase, v > threshold, true); break;
             case SDL_CONTROLLER_AXIS_RIGHTX: stickX_ = v; break;
@@ -246,11 +240,22 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
     const Uint64 now = SDL_GetPerformanceCounter();
     const float dt = std::min(float(bal::MAX_FRAME_TIME), float(now - lastPoll_) / SDL_GetPerformanceFrequency());
     lastPoll_ = now;
-    frame.lookX += lookSpeed(stickX_) * dt;
-    frame.lookY += lookSpeed(stickY_) * dt;
+    pad::State sticks;
+    sticks.connected = controller_ && focused_;
+    sticks.axis[pad::LEFT_X] = moveX_ / 32768.f;
+    sticks.axis[pad::LEFT_Y] = moveY_ / 32768.f;
+    sticks.axis[pad::RIGHT_X] = stickX_ / 32768.f;
+    sticks.axis[pad::RIGHT_Y] = stickY_ / 32768.f;
+    pad::Reader analog;
+    analog.configureSticks(bindings);
+    analog.next(sticks, dt);
+    const auto look = analog.lookCounts(bindings, dt);
+    frame.lookX += look.x;
+    frame.lookY += look.y;
     frame.dt = dt;
     frame.down = held_;
     frame.held = heldInput(bindings, down);
+    analog.addHeld(frame.held, bindings);
     frame.focused = focused_;
     frame.pointerX = pointerX_;
     frame.pointerY = pointerY_;
