@@ -159,6 +159,9 @@ bool validBinding(int code) {
 void Settings::clamp() {
     mouseSens = std::isnan(mouseSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::isnan(aimSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, aimSens));
+    padDeadzone = std::isfinite(padDeadzone) ? std::clamp(padDeadzone, 0.0, 0.5) : bal::PAD_LOOK_DEAD;
+    padMoveDeadzone = std::isfinite(padMoveDeadzone) ? std::clamp(padMoveDeadzone, 0.0, 0.5) : bal::PAD_MOVE_DEAD;
+    padCurve = std::isfinite(padCurve) ? std::clamp(padCurve, 1.0, 3.0) : bal::PAD_LOOK_CURVE;
     padSens = std::isnan(padSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, padSens));
     verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
@@ -223,7 +226,7 @@ bool Settings::load(const std::string& path) {
         return false;
     }
     int version = 1;
-    bool sawVertical = false;
+    bool sawVertical = false, sawPadInvert = false;
     upgraded = false;
     keysChanged = false;
     bool inFile[ACTION_COUNT] = {};
@@ -238,6 +241,10 @@ bool Settings::load(const std::string& path) {
         if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
+        else if (key == "pad_deadzone") padDeadzone = v;
+        else if (key == "pad_move_deadzone") padMoveDeadzone = v;
+        else if (key == "pad_curve") padCurve = v;
+        else if (key == "pad_invert_y") { padInvertY = v != 0; sawPadInvert = true; }
         else if (key == "pad_sens") padSens = v;
         else if (key == "vertical_sens") { verticalSens = v; sawVertical = true; }
         else if (key == "mouse_smoothing") mouseSmoothing = v != 0;
@@ -301,12 +308,21 @@ bool Settings::load(const std::string& path) {
             }
         }
     }
+    if (!sawPadInvert) padInvertY = invertY;
     if (!sawVertical) {
         // A file from before VERTICAL SENSITIVITY: up and down looked at 0.0045 / 0.0065 of the turn speed. Keep that
         // feel (it is 1:1 only for new players); the slider moves it to 1.0 (#69).
         verticalSens = kVertLegacy;
     }
     clamp();
+    // Validation can restore a default already in use. Keep the first action
+    // for each binding after migration and explicit overrides have settled.
+    for (int a = 0; a < ACTION_COUNT; ++a) {
+        if (keys[a] != kKeyNone && std::find(keys, keys + a, keys[a]) != keys + a) {
+            keys[a] = kKeyNone;
+            keysChanged = true;
+        }
+    }
     return true;
 }
 
@@ -317,6 +333,10 @@ bool Settings::save(const std::string& path) const {
             << "mouse_sens " << mouseSens << "\n"
             << "aim_sens " << aimSens << "\n"
             << "vertical_sens " << verticalSens << "\n"
+            << "pad_deadzone " << padDeadzone << "\n"
+            << "pad_move_deadzone " << padMoveDeadzone << "\n"
+            << "pad_curve " << padCurve << "\n"
+            << "pad_invert_y " << padInvertY << "\n"
             << "pad_sens " << padSens << "\n"
             << "mouse_smoothing " << mouseSmoothing << "\n"
             << "invert_y " << (invertY ? 1 : 0) << "\n"
