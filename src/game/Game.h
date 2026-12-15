@@ -580,6 +580,9 @@ public:
     };
     void rainDrops(std::vector<RainDrop>& out) const;
     void rainRings(std::vector<RainRing>& out) const;
+    // Reused every frame by drawWeather and appendRain so the rain allocates nothing per frame (#890).
+    mutable std::vector<RainDrop> rainDropBuf_;
+    mutable std::vector<RainRing> rainRingBuf_;
     double rainFade() const { return std::max(0.0, 1.0 - 2.0 * rainIndoor); }
     // F02c: the same drops and rings as depth-tested effect geometry for a renderer with its own depth (OGRE; legacy
     // hides them with a depth readback). Called from appendWorldEffects.
@@ -1810,6 +1813,7 @@ private:
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
         bool blood = false;      // a blood splatter (gore setting), not a bullet hole
+        float born = 0;          // #895: timeNow when it was made (blood darkens as it dries)
         WallMat mat = WallMat::Concrete;   // what it is in: the decal's colours (#126)
     };
     void storeBulletHole(const BulletHole& h);

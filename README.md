@@ -169,15 +169,17 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 | Secondary | Notes |
 |---|---|
 | Beretta M9 | Accurate sidearm |
-| S&W 686 (.357 revolver) | 70 damage, six rounds, very loud. Reloads like the real thing: the cylinder swings out on its crane, the ejector punches out the spent cases (live rounds stay in), a round goes into each empty chamber one at a time, and it swings shut. Topping up two rounds is much quicker than six; firing mid-reload stops after the rounds already in, closes the cylinder and then fires |
+| S&W 686 (.357 revolver) | 52 damage, six rounds, very loud. Reloads like the real thing: the cylinder swings out on its crane, the ejector punches out the spent cases (live rounds stay in), a round goes into each empty chamber one at a time, and it swings shut. Topping up two rounds is much quicker than six; firing mid-reload stops after the rounds already in, closes the cylinder and then fires |
 | Glock 18 (machine pistol) | Fully automatic, 20 rounds |
-| Desert Eagle (.50 AE) | 75 damage, seven rounds, brutal kick; its rail takes a red dot (no suppressor) |
+| Desert Eagle (.50 AE) | 56 damage, seven rounds, brutal kick; its rail takes a red dot (no suppressor) |
 | Five-seveN | 5.7x28: twenty light rounds, barely kicks |
 | USP45 | .45: harder hitting than the M9, twelve rounds |
 
 Guns and soldiers carry more detail than before: M-LOK slots, a gas tube, pins, release buttons and sling swivels on rifles; a takedown pin, release and lanyard ring on pistols; and on soldiers a radio and antenna, shoulder flag patch, name tape, hydration tube, thigh holster, dump pouch, chin strap, boom microphone and laced boots.
 
 ### Gunsmith
+
+The stat panel shows how many direct body hits it takes to drop a full-health rifleman with the current or previewed parts. Shotguns count individual pellets. The M110, SVD, Mk 14, Desert Eagle and S&W 686 take two body hits. Rapid aimed shots with the three marksman rifles also spread more until you pause.
 
 Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left. There is no parts list: **click a gold dot on the gun** (on a rail, the muzzle or the magazine) and a dropdown lists only what can go there, with its price or OWNED. Picking a part you do not own asks **BUY <PART> FOR $X?** with BUY and CANCEL; nothing is paid until BUY (not enough money is said in red). A part you own goes on at once, on any gun it suits, and each gun remembers what it wears. **Click a fitted part on the gun** (optic, magnifier, laser, light or foregrip; the muzzle or magazine dot for those) for its own dropdown: **REMOVE** it, or pick a **finish** (as made, black, woodland, desert, urban or arctic camo, tan, olive drab). Every finish except "as made" costs **$250**, once per attachment type, and asks before buying. **Press on a fitted part and drag** to move it along its rail: parts snap **notch by notch** (1 cm, like a Picatinny rail), and a part in the way is **pushed along** if it has room (if it has none, nothing moves). The M4A1 and the M24 offer **IRON SIGHTS** (free) in place of the stock red dot or scope, and **STRIP ALL PARTS** puts them back on their iron sights; where a part sits changes the stats a little (optic position changes ADS view and sight speed, a foregrip or laser further forward is slower to aim). The middle shows the gun on the bench with the parts on it. Under it, **stat bars** (damage, accuracy, control, handling, mobility, stealth) show the gun as fitted, and **EFFECT OF THE PARTS** lists every change from the stock gun in two columns. **Hovering a part in a dropdown previews it before you buy or fit it**: the bars show the gain in green and the loss in red, and a box beside the dropdown lists its pros and cons (a suppressor counts its quieter report, softer hit and extra kick). **Right-drag** turns the gun, **middle-drag** moves it, the **mouse wheel** zooms (about 0.7x to 3x), and **RESET VIEW** puts it back; the drag handles are only shown side-on, and a laser or light on the rail turned away from you (hidden behind the gun) has a faint ring for a handle instead of a solid one. Parts take effect when you deploy.
 
@@ -443,7 +445,7 @@ About two seconds after **MISSION COMPLETE**, or a moment after you are killed, 
 
 The Map tab offers Recruit, Regular, Veteran and Realism. Difficulty scales garrison size, enemy damage, reaction, accuracy and hearing. Mission earnings pay 0.75×, 1×, 1.5× and 2× respectively. The debrief shows your difficulty and fastest extraction for that map and level.
 
-**CONTINUE** goes to the main menu, **RETRY** plays the same map again from the start (same buildings, sky and soldiers) and **NEXT MAP** moves on to the next layout. Esc continues.
+**CONTINUE** goes to the main menu, **RETRY** plays the same map again from the start (same buildings, sky and soldiers) and **NEXT MAP** moves on to the next layout. Esc continues. If **CHECKPOINT** cannot restore the saved stage, the same map restarts from the beginning.
 
 The classic HUD reserves room for reload progress so the noise meter stays in place.
 
@@ -522,7 +524,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 - **Shadows:** the sun casts real shadows from a shadow map: buildings, walls, cars, drums, crates and dumpsters shade the street and each other, long at dusk, faint by moonlight, and faces turned away from the sun are in shade. Ceiling lights light the rooms they are in and street lamps light the street at night (a room light does not shine out onto the street, or a lamp in through a wall). Soldiers cast a shadow along the sun's direction. The 3D renderer is in [src/gfx/World3D.cpp](src/gfx/World3D.cpp); the old raycaster's shading (`--classic`) is `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
 - **Held gun light:** the gun and knife in your hands are lit by the light where you stand: the sun's colour and angle outdoors (warm at dusk, faint moonlight at night, dimmed in a building's shadow), nearby working lamps, and your flashlight. In a dark room at night whose lights are broken, the hands and gun go almost black.
 - **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim. The flash is built in 3D at the muzzle (right-sized at the hip and down the sights), turned and sized a little differently every shot, lights your hands and gun for that frame, and takes its shape from the muzzle device: a small broken star from a flash hider, two side jets from a brake, an upward vent from a compensator, a forward tongue from a linear comp, a big ball from a bare muzzle (shotguns, handguns, SMG shrouds), a long tongue from a machine gun, and only a faint grey puff from a suppressor.
-- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Blood on the floor is drawn as soft, ragged pools and spatters (not as the floor grid's squares). Droplets stop at walls and never stain the room beyond. A round that hits a soldier also splatters a wall within 70 units behind him (a dark red blot on the wall face, higher for a headshot). Soldiers crumple where they stand (see Bodies). Turn it off in Settings and none of it is drawn.
+- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Blood on the floor is deep, varied red (each patch its own shade, some drier and browner), drawn as soft, ragged pools and spatters (not as the floor grid's squares). Droplets stop at walls and never stain the room beyond. A round that hits a soldier also splatters a wall within 70 units behind him (a splatter on the wall face, higher for a headshot: a dark blot with a wetter core, drops flung round it and a run or two down the wall, each its own shade of deep red, drying to a brown-black over about a minute and a half). Soldiers crumple where they stand (see Bodies). Turn it off in Settings and none of it is drawn.
 
 ## Sections you have not reached
 
@@ -737,7 +739,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.106.0
+version 12.108.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
