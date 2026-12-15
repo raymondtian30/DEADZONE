@@ -648,7 +648,6 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         }
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
         lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
-        lit *= 1.0 + flashlightBoost(rayAngle - player.angle, correctedDistance);
         if (outdoor(z)) {
             tintR = envLook.tintR;
             tintG = envLook.tintG;
@@ -735,12 +734,21 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         return paneHasPiece(pane, u, v, it->second);
     };
 
+    const bool torch = flashlightOn() && hit.dist < flashlight::reach;
+    const double pitchCos = std::cos(player.pitch), pitchSin = std::sin(player.pitch);
+    const double rowScale = correctedDistance / focal();
     for (int y = y0; y < y1; y++) {
         if (open && y >= openY0 && y < openY1 && !pieceLeft(y)) {
             continue;
         }
+        double beam = 0;
+        if (torch) {
+            const double dz = (horizon - y - 0.5) * rowScale;
+            const double d = std::max(0.001, std::hypot(hit.dist, dz));
+            beam = flashlight::beam((correctedDistance * pitchCos + dz * pitchSin) / d, d);
+        }
         uint32_t c;
-        if (!textured && plainConcrete) {
+        if (!textured && plainConcrete && beam == 0) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
         } else {
             // Each storey uses its own window positions.
@@ -748,7 +756,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
             int texV = textured ? static_cast<int>(static_cast<long long>(y - base) * wallTexture.height / wallHeight) : 0;
             double v01 = (y - base) / static_cast<double>(wallHeight);
             int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV, y < sy ? upperRow : nullptr);
-            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
+            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit + beam, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
         }
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -1388,7 +1396,7 @@ void Game::drawGrenades(Canvas& g) const {
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
         g.setTransform(upright);
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
-        const double lit = thrownGrenadeLit(gr.x, gr.y);
+        const double lit = thrownGrenadeLit(gr.x, gr.y, gr.h);
         const double blink = worldsprites::fuseLight(gr, timeNow);
         if (tilted()) {
             // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.

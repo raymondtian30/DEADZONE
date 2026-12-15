@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Flashlight.h"
+
 #include <limits>
 #include <map>
 #include <algorithm>
@@ -282,7 +284,7 @@ public:
     bool heldItem(HeldItem& out) const;
     // The light the player stands in (#210): sun colour and shadow, nearby lamps, flashlight and the sky or room
     // ambient, as the key direction in the viewmodel's view space. Colours carry the level (brightness stays 1).
-    heldgun::Light heldLight() const;
+    heldgun::Light heldLight(m3::V3 sample = {0, 0, 0.4}) const;
     // One brightness (0.25..1.1) for a flat item held in view, such as a grenade in the throwing hand: the held
     // light's ambient and key averaged, so it is dark at night and in a dead room, and lifted by the flashlight.
     double heldItemLit() const;
@@ -1453,9 +1455,9 @@ private:
     bool flashlightOn() const { return wdef().light && player.flashOn && !player.holstered && player.health > 0; }
     static double flashlightCone(double relAngle) { return flashlightConeCos(std::cos(relAngle)); }
     static double flashlightConeCos(double c);                    // 0..1 across the beam
-    static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
+    static double flashlightFall(double dist) { return flashlight::fall(dist); }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
-        return flashlightOn() ? 1.5 * flashlightCone(relAngle) * flashlightFall(dist) : 0.0;
+        return flashlightOn() ? flashlight::beam(std::cos(relAngle), dist) : 0.0;
     }
     void buildShading();   // bakes sun shadows, corner darkening and room light pools into shadeGrid
     double shadeAt(double x, double y) const;   // 0..1 floor brightness multiplier at a world point
@@ -1566,7 +1568,8 @@ private:
     void drawGrenades(Canvas& g) const;
     // How bright a grenade lying or flying at (x, y) is drawn (0.42..1.1): the scene's light there, lifted by the
     // flashlight beam when it is in it, as soldiers are.
-    double thrownGrenadeLit(double x, double y) const;
+    double flashlightAt(double x, double y, double height) const;
+    double thrownGrenadeLit(double x, double y, double height = 0.06) const;
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
     void drawDoorHintAt(Canvas& g, int idx, int x, int y) const;
@@ -1943,6 +1946,7 @@ private:
     mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
     mutable heldgun::Mesh heldMesh_;          // heldGun_ as GPU triangles (C06c: rebuilt with it)
     mutable bool heldMeshValid_ = false;
+    mutable m3::Model meleeModel_;
     mutable heldgun::Mesh meleeMesh_;         // the melee weapon in hand as GPU triangles
     mutable std::vector<uint8_t> meleeMeshKey_;
     bool heldOnGpu_ = false;                  // drawHUD on the OGRE path: the first-person pass draws the 3D items

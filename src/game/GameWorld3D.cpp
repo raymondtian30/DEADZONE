@@ -224,7 +224,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
     }
 }
 
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut) {
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut, bool hatchback) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
     const float wheelR = std::min(top * 0.22f, wid * 0.2f);
@@ -251,31 +251,46 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
     const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
+    // Both styles keep the cabin footprint. The hatch has a steeper back and a longer roof.
+    const float rear = c0 + rake * (hatchback ? 0.16f : 0.7f);
     const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
-                               {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
-                               {c1 - rake, W - inset - 4, roof}, {c0 + rake * 0.7f, W - inset - 4, roof}};
+                               {rear, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
+                               {c1 - rake, W - inset - 4, roof}, {rear, W - inset - 4, roof}};
     if (glassOut) {
         // Shot out: no pane, just the dark inside of the cabin showing through the frame.
         const float in = 3.0f;
         const float cab[8][3] = {{c0 + in, -W + inset + in, belt}, {c1 - in, -W + inset + in, belt}, {c1 - in, W - inset - in, belt},
-                                 {c0 + in, W - inset - in, belt}, {c0 + rake * 0.7f + in, -W + inset + 4 + in, roof - 1},
+                                 {c0 + in, W - inset - in, belt}, {rear + in, -W + inset + 4 + in, roof - 1},
                                  {c1 - rake - in, -W + inset + 4 + in, roof - 1}, {c1 - rake - in, W - inset - 4 - in, roof - 1},
-                                 {c0 + rake * 0.7f + in, W - inset - 4 - in, roof - 1}};
+                                 {rear + in, W - inset - 4 - in, roof - 1}};
         hexa(m, cab, 0x0c0d0f, kPlastic);
         // Glass left in the corners of the frame.
-        m.box(c0 + rake * 0.7f, -W + inset + 3, roof - 4, c0 + rake * 0.7f + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
+        m.box(rear, -W + inset + 3, roof - 4, rear + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
     } else {
         hexa(m, glass, 0x24303c, kGlass);
     }
     // Roof: a painted panel over the glass with its edges rounded off (chamfered toward the crown), not a flat slab.
     {
-        const float r0 = c0 + rake * 0.7f - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
+        const float r0 = rear - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
         const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
                                    {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
         hexa(m, roofC, paint, kPlastic);
     }
+    if (hatchback) {
+        // A shallow spoiler over the rear glass with a high-mounted stop lamp.
+        m.box(rear - 4, -W + inset + 4, roof, rear + 3, W - inset - 4, top, paint, kPlastic, 0, false);
+        m.box(rear - 4.3f, -8, roof + 0.5f, rear - 4, 8, top - 0.5f, 0x922222, kGlass, 0, false);
+    }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
+        // Door shut lines and lower trim stop short of the wheel wells.
+        const float side = sy * (W - 0.3f);
+        const float left = axles[0] + archR + 1, right = axles[1] - archR - 1;
+        for (float x : {left, mx, right}) {
+            m.box(x - 0.35f, side - 0.5f, sill + 3, x + 0.35f, side + 0.5f, belt - 8,
+                  0x222326, kRubber, 0, false);
+        }
+        m.box(left, side - 0.7f, sill + 2, right, side + 0.7f, sill + 4, 0x222326, kRubber, 0, false);
         const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
         m.box(mx - 2.5f, std::min(y0, y1), belt - 1, mx + 2.5f, std::max(y0, y1), roof, paint, kPlastic, 0, false);   // B pillar
         m.box(c1 - 6, sy > 0 ? W - 2 : -W - 6, belt - 2, c1 - 1, sy > 0 ? W + 6 : -W + 2, belt + 5, 0x1e1f22, kPlastic, 0, false);   // mirror
@@ -1255,11 +1270,12 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
     static std::map<uint32_t, w3d::MeshData> bodies;
     for (const Car& c : cars) {
         const uint32_t rgb = c.wrecked ? 0x1c1b1au : kCarPaints[c.paint % 5];
-        const uint32_t key = (rgb << 1) | (c.glassOut ? 1u : 0u);
+        const bool hatchback = (c.paint % 5) % 2 != 0;
+        const uint32_t key = (rgb << 2) | (hatchback ? 2u : 0u) | (c.glassOut ? 1u : 0u);
         auto it = bodies.find(key);
         if (it == bodies.end()) {
             w3d::MeshData car;
-            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut);
+            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut, hatchback);
             it = bodies.emplace(key, std::move(car)).first;
         }
         placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
