@@ -837,6 +837,8 @@ private:
     VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
+    void confirmHit(const Bullet& bullet, bool head, bool kill);
+    void killChirp();
     void hitSound(bool head = false, bool kill = false);   // also sets hitMarkerHead
     static double hitSoundPitch(bool head, double jitter01);
     void enemyShotSound(const Enemy& enemy);
@@ -2040,7 +2042,7 @@ private:
     // housing hides the world, and so the marks, beyond it.
     static constexpr double kScopeOcularRadius = 170;
     // C10b: every look a soldier of this game can wear (the enemies on all floors, and each type and variant a
-    // reinforcement can bring), each also with the skin white of a hit flash; handed to the sink once per level.
+    // reinforcement can bring), each also with the brighter hit flash colours; handed to the sink once per level.
     std::vector<std::array<float, 18>> soldierLooks() const;
     int soldierWarmLevel_ = -1;
     const void* soldierWarmSink_ = nullptr;
