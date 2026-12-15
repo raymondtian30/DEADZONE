@@ -33,26 +33,36 @@ void Game::setupObjectives(const MapLayout& layout) {
                 a = {x0, y0, x1 - x0, y1 - y0};
             }
         }
+        auto accept = [&](double x, double y) {
+            if (!a.contains(x, y) || std::hypot(x - extraction.x, y - extraction.y) <= 600
+                || std::hypot(x - levelSpawn.x, y - levelSpawn.y) <= 500
+                || !nav.walkableAt(x, y) || nav.componentAt(x, y) != nav.largestComponent()
+                || !isFree(x, y, 30)) {
+                return false;
+            }
+            for (const Objective& other : objectives_) {
+                if (std::hypot(x - other.x, y - other.y) < 250) return false;
+            }
+            o.x = x;
+            o.y = y;
+            return true;
+        };
         for (int tries = 0; tries < 80; tries++) {
             const double x = a.x + 150 + r.nextDouble() * std::max(1, a.width - 300);
             const double y = a.y + 150 + r.nextDouble() * std::max(1, a.height - 300);
-            int cx, cy;
-            if (isFree(x, y, 30) && nav.nearestWalkable(x, y, 0, cx, cy) && nav.component(cx, cy) == nav.largestComponent()
-                && a.contains(x, y)
-                && std::hypot(x - extraction.x, y - extraction.y) > 600
-                && std::hypot(x - levelSpawn.x, y - levelSpawn.y) > 500) {
-                o.x = x;
-                o.y = y;
-                return true;
-            }
+            if (accept(x, y)) return true;
         }
-        int cx, cy;
-        if (nav.nearestWalkable(a.x + a.width / 2.0, a.y + a.height / 2.0, 30, cx, cy)
-            && nav.component(cx, cy) == nav.largestComponent()) {
-            const Vec2 c = nav.center(cx, cy);
-            o.x = c.x;
-            o.y = c.y;
-            return true;
+        // Search outwards from the section centre, skipping invalid walkable cells.
+        const int mx = nav.cellX(a.x + a.width / 2.0);
+        const int my = nav.cellY(a.y + a.height / 2.0);
+        for (int radius = 0; radius <= 30; ++radius) {
+            for (int dy = -radius; dy <= radius; ++dy) {
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dy)) != radius || !nav.inBounds(mx + dx, my + dy)) continue;
+                    const Vec2 c = nav.center(mx + dx, my + dy);
+                    if (accept(c.x, c.y)) return true;
+                }
+            }
         }
         return false;
     };
