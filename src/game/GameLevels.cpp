@@ -555,10 +555,12 @@ void Game::updateTransits(double dt) {
         Enemy e = t.enemy;
         const double a = rand.nextDouble() * kPi * 2;
         // Off the flight and clear of walls: arrivals are placed on the floor they arrive at, which may not be the
-        // one being played (so the check uses this floor's walls only when it is).
-        Vec2 spot{t.arrive.x + std::cos(a) * 30, t.arrive.y + std::sin(a) * 30};
+        // one being played. On the played floor its walls are checked; on another floor (whose walls are not loaded)
+        // he stands on the arrival point itself, the foot of the flight, which is clear by construction (#768: a
+        // random step of 30 units there could put him inside a wall or prop, stuck and holding up the section).
+        Vec2 spot = t.arrive;
         if (t.toLevel == curLevel) {
-            spot = freeSpotNear(spot, 20);
+            spot = freeSpotNear({t.arrive.x + std::cos(a) * 30, t.arrive.y + std::sin(a) * 30}, 20);
         }
         e.x = spot.x;
         e.y = spot.y;
