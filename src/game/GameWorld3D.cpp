@@ -1466,7 +1466,7 @@ void Game::appendRain(w3d::MeshData& mesh, const w3d::View& view) const {
     const m3::V3 right{-sa, ca, 0};
     const Vec2 e = eye();
     auto depth = [&](double x, double y) { return (x - e.x) * ca + (y - e.y) * sa; };
-    std::vector<RainDrop> drops;
+    std::vector<RainDrop>& drops = rainDropBuf_;
     rainDrops(drops);
     for (const RainDrop& d : drops) {
         const double dist = depth(d.x, d.y);
@@ -1482,7 +1482,7 @@ void Game::appendRain(w3d::MeshData& mesh, const w3d::View& view) const {
         const m3::V3 foot = m3::V3{d.x, d.y, d.h * kH} + right * slant;
         fx.line(top, foot, 0.5 * (0.7 + 1.1 * near) * dist / focal, c, 1);
     }
-    std::vector<RainRing> rings;
+    std::vector<RainRing>& rings = rainRingBuf_;
     rainRings(rings);
     constexpr double kGround = 0.3;   // just over the ground (effects test depth without writing it)
     for (const RainRing& r : rings) {
@@ -1923,7 +1923,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     };
 
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
-    const bool upperPaint = sink.wantsWorldSprites() && curLevel == 0 && !uppers_.empty();
+    const bool upperPaint = sink.wantsUpperPaint() && curLevel == 0 && !uppers_.empty();
     const int layers = upperPaint ? 3 : 2;
     // Visible upper buildings have disjoint footprints and share the third plane. Only copy their covered cells.
     auto upperRows = [&](auto row) {
