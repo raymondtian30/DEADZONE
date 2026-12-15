@@ -354,11 +354,37 @@ double Game::hitSoundPitch(bool head, double jitter01) {
     return (head ? bal::HIT_HEAD_PITCH : 0.95) + jitter01 * 0.15;
 }
 
+void Game::confirmHit(const Bullet& bullet, bool head, bool kill) {
+    if (auto* feedback = bullet.feedback.get()) {
+        if (feedback->hit) {
+            // Upgrade the first contact without replaying its tick or restarting the marker.
+            if (kill && !feedback->kill) {
+                killChirp();
+                feedback->kill = true;
+                hitMarkerKill = true;
+                hitMarkerHead = head;
+            } else if (head && !feedback->head && !feedback->kill) {
+                hitMarkerHead = true;
+            }
+            feedback->head |= head;
+            return;
+        }
+        *feedback = {true, kill, head};
+    }
+    hitMarkerT = 0.22;
+    hitMarkerKill = kill;
+    hitSound(head, kill);
+}
+
+void Game::killChirp() {
+    audio.playTone(660, 55, 0.19, 48);
+    audio.playTone(990, 75, 0.19, 108);
+}
+
 // The tick of a round landing on a soldier; a head hit is higher and louder (both HUD modes: realistic has no marker).
 void Game::hitSound(bool head, bool kill) {
     if (kill) {
-        // A short low thump follows the contact tick, leaving a head hit recognisable.
-        audio.playTone(112, 78, 0.28, 48);
+        killChirp();
     }
     hitMarkerHead = head;
     lastHitPitch = hitSoundPitch(head, fxRand.nextDouble());
