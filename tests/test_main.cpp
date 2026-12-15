@@ -173,16 +173,16 @@ TEST(successive_damage_does_not_restart_the_player_grunt) {
     CHECK(t.painCooldown() == 1.5);
 }
 
-TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+TEST(lethal_contacts_add_two_notes_to_the_contact_tick) {
     GameTest t(0, 1, false, true);
     const int before = t.audio.toneRequests();
     t.hitSoundFor(false);
     t.hitSoundFor(true);
     CHECK(t.audio.toneRequests() == before);
     t.hitSoundFor(false, true);
-    CHECK(t.audio.toneRequests() == before + 1);
-    t.hitSoundFor(true, true);
     CHECK(t.audio.toneRequests() == before + 2);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 4);
     CHECK(t.hitMarkerHead());
 }
 
@@ -12278,7 +12278,7 @@ TEST(soldier_look_key_changes_with_every_part_of_the_look) {
     CHECK(differs([](SoldierLook& l) { l.hostile = true; }));
 }
 
-// C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
+// C09c/C09b: a hit brightens clothing and turns skin white for a moment. A body fades out over its
 // last seconds (bal::bodyFade) instead of popping out.
 TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     GameTest t;
@@ -12297,8 +12297,12 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
     CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
-    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
-    for (int i = 0; i < 15; ++i) {
+    // Uniform, pants and vest brighten by 75 levels. Helmet and gear stay unchanged.
+    for (int i = 0; i < 9; ++i) {
+        const float expected = std::min(1.0f, plain[i] + 75.0f / 255.0f);
+        CHECK(std::abs(actors[0].colors[i] - expected) < 1e-6f);
+    }
+    for (int i = 9; i < 15; ++i) {
         CHECK(actors[0].colors[i] == plain[i]);
     }
     t.enemy(0).flash = 0;
@@ -19873,7 +19877,7 @@ TEST(soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants) {
     for (size_t i = 0; i < t.enemies().size(); ++i) {
         SoldierLook look = t.lookFor(t.enemy(i));
         CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
-        look.skin = pal::White;
+        flashSoldier(look);
         CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
     }
     CHECK(looks.size() == 6);   // three distinct looks, each plain and flashing; no reinforcements
@@ -19896,7 +19900,7 @@ TEST(soldier_prewarm_covers_every_reinforcement_type_and_variant) {
             probe.variant = variant;
             SoldierLook look = t.lookFor(probe);
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
-            look.skin = pal::White;
+            flashSoldier(look);
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
         }
 }
