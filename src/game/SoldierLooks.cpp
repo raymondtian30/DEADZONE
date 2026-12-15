@@ -49,6 +49,15 @@ SoldierLook lookForEnemy(const Enemy& enemy) {
         look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Boonie);
         look.face = 4;
         look.pack = 3;
+    } else if (enemy.type == EnemyType::Heavy) {
+        // #855: plate carrier and heavy helmet, near black, so he reads as armoured at a glance.
+        look.uniform = RGBA(52, 54, 56);
+        look.uniformDark = RGBA(34, 36, 38);
+        look.pants = RGBA(44, 46, 48);
+        look.vest = RGBA(22, 24, 26);
+        look.helmet = RGBA(30, 32, 34);
+        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Heavy);
+        look.pack = 0;
     }
     return look;
 }

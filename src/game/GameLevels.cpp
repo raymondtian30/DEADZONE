@@ -912,7 +912,7 @@ bool Game::flyWellRound(Bullet& bullet) {
             continue;
         }
         const bool head = h > 0.74;
-        strikeOtherEnemy(level, i, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+        strikeOtherEnemy(level, i, bullet.damage * enemyHitMult(enemy, head), head);
         shotsHit++;
         hitMarkerT = 0.22;
         hitMarkerKill = levels[static_cast<size_t>(level)].enemies[i].dead;
