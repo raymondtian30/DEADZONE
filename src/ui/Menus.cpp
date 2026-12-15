@@ -2496,7 +2496,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     } else {
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 110));
-        centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+        centered(g, menuFooterHint(tab_), WIDTH / 2.0, HEIGHT - 12);
     }
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 80));
@@ -2943,6 +2943,11 @@ bool SettingsMenu::keyLayoutFits() {
         }
     }
     return true;
+}
+
+const char* menuFooterHint(int tab) {
+    return tab <= 1 ? "TAB  next page      ENTER  deploy      ESC  quit"
+                    : "TAB  next page      CLICK DEPLOY  to deploy      ESC  quit";
 }
 
 std::string keyShort(int code) {
