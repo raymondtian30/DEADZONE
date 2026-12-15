@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
                     : std::min(scripted ? 0.05 : bal::MAX_FRAME_TIME, static_cast<double>(GetFrameTime()));
             menuTime += dt;
             pad::Reader& gamepad = pad::reader();
-            gamepad.next(scripted ? pad::State() : readGamepad(), dt);
+            gamepad.next(scripted ? pad::State() : readGamepad(), dt, game.settings().padKeys);
             if (!scripted && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
                 gamepad.keyboardMouseUsed();   // (prompts in controller glyphs can follow this, #63)
             }
@@ -321,7 +321,7 @@ int main(int argc, char** argv) {
                         enterMenu(Screen::Paused);
                         break;
                     }
-                    if (!scripted && bindPressed(game.settings().keys[settings::ACT_INVENTORY]) && !game.playerDead()) {
+                    if (!scripted && (bindPressed(game.settings().keys[settings::ACT_INVENTORY]) || gamepad.actionPressed(settings::ACT_INVENTORY)) && !game.playerDead()) {
                         game.setInput(InputState());
                         bag = game.backpackBag();
                         inventoryScreen.reset();
@@ -346,7 +346,9 @@ int main(int argc, char** argv) {
                         look.y += static_cast<float>(stick.y);
                         // Third person: the middle button (or the right one with empty hands) drags the camera round.
                         const bool orbit = game.orbitAllowed()
-                                && (bindDown(game.settings().keys[settings::ACT_ORBIT]) || (game.unarmed() && bindDown(game.settings().keys[settings::ACT_AIM])));
+                                && (bindDown(game.settings().keys[settings::ACT_ORBIT]) || gamepad.actionDown(settings::ACT_ORBIT)
+                                    || (game.unarmed() && (bindDown(game.settings().keys[settings::ACT_AIM])
+                                        || gamepad.actionDown(settings::ACT_AIM))));
                         if (orbit) {
                             game.addOrbit(look.x, look.y);
                         } else {
@@ -391,7 +393,7 @@ int main(int argc, char** argv) {
                 }
                 case Screen::Inventory: {
                     const InventoryScreen::Result r =
-                        inventoryScreen.update(bag, bindPressed(game.settings().keys[settings::ACT_INVENTORY]));
+                        inventoryScreen.update(bag, (bindPressed(game.settings().keys[settings::ACT_INVENTORY]) || gamepad.actionPressed(settings::ACT_INVENTORY)));
                     if (r == InventoryScreen::Result::Changed) {
                         game.setBackpackBag(bag);
                         dropStill();   // things dropped into the world, or a grenade put away: show it

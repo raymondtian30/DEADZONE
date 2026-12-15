@@ -1,5 +1,6 @@
 #include "core/Settings.h"
 #include "core/SaveFile.h"
+#include "core/Gamepad.h"
 
 #include <algorithm>
 #include <climits>
@@ -90,6 +91,22 @@ int defaultKeyIn(int version, int a) {
 
 Settings::Settings() {
     resetKeys();
+    resetPad();
+}
+
+void Settings::resetPad() {
+    for (int a = 0; a < ACTION_COUNT; ++a) padKeys[a] = pad::defaultCode(a);
+}
+
+void Settings::rebindPad(int a, int code) {
+    if (a < 0 || a >= ACTION_COUNT || (code && !pad::validCode(code))) return;
+    for (int& other : padKeys) {
+        if (code && other == code) {
+            std::swap(other, padKeys[a]);
+            return;
+        }
+    }
+    padKeys[a] = code;
 }
 
 void Settings::resetKeys() {
@@ -257,6 +274,11 @@ bool Settings::load(const std::string& path) {
         else if (key == "lens") lens = toIntClamped(v, 0, lens::LENS_COUNT - 1);
         else if (key == "hud") hud = toIntClamped(v, 0, HUD_COUNT - 1);
         else if (key == "colorblind") colorblind = toIntClamped(v, 0, CB_COUNT - 1);
+        else if (key.compare(0, 7, "padkey_") == 0) {
+            const int a = std::atoi(key.c_str() + 7);
+            if (a >= 0 && a < ACTION_COUNT && v >= 0 && v < 3 * pad::BUTTON_COUNT)
+                rebindPad(a, static_cast<int>(v));
+        }
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
             // Files from before the current version used another action list: their keys are not carried over.
@@ -336,6 +358,7 @@ bool Settings::save(const std::string& path) const {
             << "hud " << hud << "\n"
             << "colorblind " << colorblind << "\n";
         for (int a = 0; a < ACTION_COUNT; a++) {
+            out << "padkey_" << a << " " << padKeys[a] << "\n";
             out << "key_" << a << " " << keys[a] << "\n";
         }
     });

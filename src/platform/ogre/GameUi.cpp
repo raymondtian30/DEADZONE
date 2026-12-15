@@ -107,7 +107,13 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             game_.setInput(frame.held);
             handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
                              frame.released[settings::ACT_FIRE]);
-            game_.addMouseLook(frame.lookX, frame.lookY);
+            if (game_.orbitAllowed() && (pad::reader().actionDown(settings::ACT_ORBIT)
+                || frame.down.count(game_.settings().keys[settings::ACT_ORBIT])
+                || (game_.unarmed() && frame.held.aimHeld))) {
+                game_.addOrbit(frame.lookX, frame.lookY);
+            } else {
+                game_.addMouseLook(frame.lookX, frame.lookY);
+            }
             game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
                 game_.requestProfileSave();

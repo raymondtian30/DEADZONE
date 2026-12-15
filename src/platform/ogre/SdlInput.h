@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/Platform.h"
+#include "core/Gamepad.h"
 #include <SDL2/SDL.h>
 #include <set>
 
@@ -21,8 +22,7 @@ private:
     std::set<int> held_;
     SDL_GameController* controller_ = nullptr;
     SDL_JoystickID controllerId_ = -1;
-    std::set<int> padHeld_;
-    Sint16 stickX_ = 0, stickY_ = 0;
+    pad::State controllerState_;
     Uint64 lastPoll_ = 0;
     void openController();
     bool focused_;
