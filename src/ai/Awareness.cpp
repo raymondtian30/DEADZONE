@@ -25,11 +25,15 @@ bool Awareness::raise(AwareState s) {
     return true;
 }
 
-bool Awareness::hear(double marginDb, bool alarming) {
+bool Awareness::hear(double marginDb, bool alarming, bool suspicionOnly) {
     if (marginDb <= 0) {
         return false;
     }
     sinceStimulus = 0;
+    if (suspicionOnly) {
+        suspicion = std::max(suspicion, std::min(bal::SUSPICIOUS_AT, suspicion + marginDb * bal::SUSPICION_PER_DB));
+        return suspicion >= bal::SUSPICIOUS_AT && raise(AwareState::Suspicious);
+    }
     if (alarming && marginDb >= bal::ALARM_MARGIN_DB) {
         suspicion = 100;
         return raise(AwareState::Alert);
