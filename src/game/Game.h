@@ -439,6 +439,8 @@ public:
     bool tryMantle();   // climb onto a ledge or prop ahead instead of jumping (#147)
     void setDifficulty(int level) { difficulty_ = level >= 0 && level < difficulty::LEVEL_COUNT ? level : difficulty::REGULAR; }   // per mission, from the Map tab (#106)
     int garrisonCount(int base) const { return static_cast<int>(std::lround(base * diff().garrison)); }
+    bool freeRoamEnabled() const { return options.freeRoam; }
+    static const char* standardOperationTitle(int layout);
     int difficultyLevel() const { return difficulty_; }
     // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
     enum class UiSound { Hover, Click, Tab, Buy };

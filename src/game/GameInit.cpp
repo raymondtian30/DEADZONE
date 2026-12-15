@@ -121,7 +121,6 @@ void Game::resetRound() {
     extractT_ = extractNoiseT_ = 0;
     lzWaveT_ = -1;
     boardT_ = 0;
-    resetAlert();
     music_.calm();   // a new round starts with the quiet layer
     musicDeathPlayed_ = false;
     inspectT = -1;
@@ -169,9 +168,12 @@ void Game::resetRound() {
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
+    player.score = 0;
+    scoreFade_ = {};
     kills = shotsFired = shotsHit = 0;
     mission_ = prog::MissionStats();
     mission_.xpStart = profile_.xp;
+    resetAlert();   // Snapshot detections from this round.
     endT_ = 0;
     throwT = 0;
     deathCause.clear();

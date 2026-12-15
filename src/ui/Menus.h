@@ -82,7 +82,7 @@ public:
     int difficultyLevel() const { return difficultySel_; }
     int layout() const { return selected_ - 1; }
     void previewMap(int layout, const env::Setting& sky);
-    std::vector<std::string> briefingLines() const;
+    std::vector<std::string> briefingLines(bool freeRoam = false) const;
     const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
     // -1 fields mean random.
@@ -151,7 +151,7 @@ private:
     };
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;
-    void drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const;
+    void drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level, bool freeRoam) const;
     void drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const;
     void drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;

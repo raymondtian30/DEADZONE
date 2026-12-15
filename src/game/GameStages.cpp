@@ -58,7 +58,7 @@ int Game::currentStage() const {
 }
 
 // The objective of a standard map (one section, the whole map), by layout.
-static const char* standardOperationTitle(int layout) {
+const char* Game::standardOperationTitle(int layout) {
     switch (layout) {
         case 0: return "CLEAR THE COMPOUND";
         case 1: return "SECURE THE WAREHOUSE";
@@ -409,7 +409,6 @@ bool Game::retryFromCheckpoint() {
             doors[static_cast<size_t>(gate)].locked = false;
         }
     }
-    resetAlert();   // (the section it is in starts quiet)
     checkpoint_ = cp;
     const Player& k = cp.player;
     placePlayerAtSpawn({k.x, k.y});
@@ -439,6 +438,7 @@ bool Game::retryFromCheckpoint() {
     player.utilSel = k.utilSel;
     nvgCharge = cp.nvgCharge;
     mission_ = cp.mission;
+    resetAlert();   // Start quiet with the checkpoint’s detection count.
     kills = cp.kills;
     shotsFired = cp.shotsFired;
     shotsHit = cp.shotsHit;

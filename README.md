@@ -284,7 +284,7 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ## The maps
 
-The Map tab labels each mission as free roam or an operation. Its briefing lists section objectives in order, gives a garrison estimate, and explains the selected conditions.
+The Map tab labels each mission as free roam or an operation. Its briefing lists section locations in order, estimates the garrison and explains the selected conditions. Objectives that depend on the map seed are confirmed on deployment.
 
 | Map | Size | What it is |
 |---|---|---|
@@ -312,7 +312,7 @@ The garrison size still goes by the compound's area, not the whole map, and mach
 
 ### Stages
 
-Deployment opens with a four-second card naming the map, time, weather and first objective. Standard maps identify themselves as free roam.
+Deployment opens with a four-second card naming the map, time, weather and first objective. Standard maps are one-section operations with extraction unless you launch with `--free-roam`.
 
 (With the default REALISTIC HUD the objective line, the through-wall markers and the cyan extraction beam below are not drawn. The objective, the gates and the extraction waypoint are on the GPS (M), and the stage news comes as a radio subtitle. The rest of this section describes the CLASSIC HUD.)
 

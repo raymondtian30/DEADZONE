@@ -1736,15 +1736,21 @@ void MainMenu::previewMap(int layout, const env::Setting& sky) {
     weatherSel_ = sky.weather >= 0 && sky.weather < env::WEATHER_COUNT ? sky.weather : env::WEATHER_COUNT;
 }
 
-std::vector<std::string> MainMenu::briefingLines() const {
+std::vector<std::string> MainMenu::briefingLines(bool freeRoam) const {
     const MapLayout& map = cards_[selected_].preview;
     std::vector<std::string> lines;
     if (selected_ == 0) {
         lines.emplace_back("RANDOM DEPLOYMENT");
         lines.emplace_back("Map and mission type will be revealed on arrival.");
     } else if (map.stages.empty()) {
-        lines.emplace_back("FREE ROAM");
-        lines.emplace_back("Explore the area at your own pace.");
+        if (freeRoam) {
+            lines.emplace_back("FREE ROAM");
+            lines.emplace_back("Explore the area at your own pace.");
+        } else {
+            lines.emplace_back("OPERATION  /  1 SECTION");
+            lines.emplace_back(Game::standardOperationTitle(map.layout));
+            lines.emplace_back("Return to the marked extraction point after clearing the area.");
+        }
         const double area = map.compound.width > 0 ? double(map.compound.width) * map.compound.height : double(map.width) * map.height;
         const int base = std::max(bal::ENEMY_COUNT, int(std::lround(bal::ENEMY_COUNT * area / (double(MAP_W) * MAP_H))));
         lines.push_back("Main garrison estimate: " + std::to_string(int(std::lround(base * difficulty::scales(difficultySel_).garrison))));
@@ -1756,10 +1762,10 @@ std::vector<std::string> MainMenu::briefingLines() const {
         }
         lines.push_back("OPERATION  /  " + objective::sectionCount(map.stages.size()) +
                         "  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
-        const std::vector<objective::Goal> goals = objective::pickGoals(map.objectiveKey(), int(map.stages.size()));
-        for (size_t i = 0; i < map.stages.size(); ++i)   // each section's title, or its goal there (#97)
-            lines.push_back(std::to_string(i + 1) + ". " + objective::goalLine(goals[i], map.stages[i].title));
-        lines.emplace_back("Extract at the marked point after the last section.");
+        // The preview has its own seed. Only the deployed layout knows the actual goals.
+        for (size_t i = 0; i < map.stages.size(); ++i)
+            lines.push_back(std::to_string(i + 1) + ". " + objective::placeOf(map.stages[i].title));
+        lines.emplace_back("Objectives confirmed on deployment. Extract after the last section.");
     }
     if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");
     else if (weatherSel_ == env::RAIN || weatherSel_ == env::STORM) lines.emplace_back("Rain masks movement noise.");
@@ -1769,7 +1775,7 @@ std::vector<std::string> MainMenu::briefingLines() const {
     return lines;
 }
 
-void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const {
+void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level, bool freeRoam) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
     const bool hot = i == hover_;
@@ -1838,7 +1844,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     if (i > 0) {
         g.setFont(11, true);
         g.setColor(kGold);
-        centered(g, c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
+        centered(g, freeRoam && c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
     }
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
@@ -1908,7 +1914,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level);
+        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level, game.freeRoamEnabled());
     }
     g.clearClip();
 
@@ -1948,7 +1954,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const auto brief = briefingLines();
+    const auto brief = briefingLines(game.freeRoamEnabled());
     for (size_t k = 0; k < brief.size(); ++k) {
         g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
