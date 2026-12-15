@@ -390,6 +390,15 @@ struct GameTest {
     }
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
+    std::vector<Vec2> plannedPath(size_t i, Vec2 goal) {   // the route enemy i plans to goal this frame
+        Enemy& e = game.enemies[i];
+        game.setGoal(e, goal, 2);
+        game.pathBudget = 10;
+        game.longPathBudget = 1;
+        e.longWait = 1e9;
+        game.moveEnemy(e, 1.0 / 60);
+        return e.path;
+    }
     void kill(Enemy& e) { game.killEnemy(e, false); }
     void moraleHit(Enemy& e, double base) { game.moraleHit(e, base); }
     void surrender(Enemy& e) { game.surrender(e); }
