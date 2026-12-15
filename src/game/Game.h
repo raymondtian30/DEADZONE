@@ -838,7 +838,7 @@ private:
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
     bool playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
-    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0);
+    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0, bool playerReport = false);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
     void confirmHit(const Bullet& bullet, bool head, bool kill);
