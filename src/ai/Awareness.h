@@ -24,7 +24,7 @@ struct Awareness {
 
     // A sound marginDb above this enemy's threshold. Returns true if the
     // state rose.
-    bool hear(double marginDb, bool alarming);
+    bool hear(double marginDb, bool alarming, bool suspicionOnly = false);
     // Player in view this frame; rate = visibility / detection time.
     bool see(double rate, double dt);
     void notSeeing(double dt);
