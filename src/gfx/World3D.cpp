@@ -228,7 +228,8 @@ float pNoise(vec2 q) {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
-bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
+// Match the exact RGBA8 tag from FloorPaint.h. Both lookups use unfiltered texels.
+bool isBlood(vec4 c) { return all(equal(ivec4(c * 255.0 + 0.5), ivec4(120, 10, 14, 225))); }
 // The soft paints (stains, scuffs, cracks, grass, gravel, puddles, the dirt track, scorch: w3d::kSoftPaintMaxAlpha)
 // get the same treatment, so none of them shows the grid's squares or a checkerboard.
 bool isSoft(vec4 c) { return c.a > 0.0 && c.a < 215.5 / 255.0; }
@@ -688,6 +689,8 @@ GLuint link(const char* vs, const char* fs) {
     GLuint v = compile(GL_VERTEX_SHADER, vs);
     GLuint f = compile(GL_FRAGMENT_SHADER, fs);
     if (v == 0 || f == 0) {
+        if (v) glDeleteShader(v);
+        if (f) glDeleteShader(f);
         return 0;
     }
     GLuint p = glCreateProgram();
@@ -915,12 +918,39 @@ struct Renderer::Impl {
     int pendW = 0, pendH = 0;
     float pendA = 0, pendBz = 0;
 
+    ~Impl();
     bool init();
     void buildMaterials();
     void uploadModelTextures();
     void ensureTargets(int w, int h);
     GLint loc(GLuint p, const char* n) const { return glGetUniformLocation(p, n); }
 };
+
+Renderer::Impl::~Impl() {
+    // Game goes out of scope before CloseWindow. Initialization may have stopped
+    // midway, so release every acquired name even if the renderer never became ready.
+    if (!tried || !IsWindowReady()) return;
+    if (fence) glDeleteSync(fence);
+    if (timer) glDeleteQueries(1, &timer);
+    for (GLuint program : {mainProg, skyProg, shadowProg, leafProg, shadowLeafProg}) {
+        if (program) glDeleteProgram(program);
+    }
+    // The array deletion calls ignore zero names.
+    const GLuint framebuffers[] = {shadowFbo, hiFbo, loFbo};
+    glDeleteFramebuffers(3, framebuffers);
+    const GLuint renderbuffers[] = {hiColor, hiDepth, loColor, loDepth};
+    glDeleteRenderbuffers(4, renderbuffers);
+    const GLuint textures[] = {shadowTex, albTex, nrmTex, modelAlbTex, paintTex, zoneTex};
+    glDeleteTextures(6, textures);
+    for (const GpuMesh* mesh : {&stat, &dyn, &glass, &leaves, &veil}) {
+        glDeleteVertexArrays(1, &mesh->vao);
+        const GLuint buffers[] = {mesh->vbo, mesh->ebo};
+        glDeleteBuffers(2, buffers);
+    }
+    glDeleteVertexArrays(1, &skin.vao);
+    glDeleteBuffers(1, &skin.vbo);
+    glDeleteVertexArrays(1, &skyVao);
+}
 
 bool Renderer::Impl::init() {
     tried = true;
@@ -1426,10 +1456,10 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uSunDisc"), v.sunDisc ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uStars"), v.stars ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uClouds"), v.clouds);
-        glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
+        glUniform1f(I.loc(p, "uTime"), v.time);
         glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
         glUniform1f(I.loc(p, "uSkyFogDensity"), v.fogPerUnit);
-        glUniform1f(I.loc(p, "uCloudTime"), std::fmod(v.time, 20000.0f));
+        glUniform1f(I.loc(p, "uCloudTime"), v.time);
         const float eyeP[3] = {static_cast<float>(v.ex), static_cast<float>(v.ey), static_cast<float>(v.ez)};
         glUniform3fv(I.loc(p, "uEye"), 1, eyeP);
         glBindVertexArray(I.skyVao);
@@ -1480,7 +1510,7 @@ void Renderer::submit(const View& v) {
         glUniform3fv(I.loc(p, "uFwd"), 1, fwd);
         glUniform1f(I.loc(p, "uFlash"), v.flashlight);
         glUniform1f(I.loc(p, "uWet"), v.wet ? 1.0f : 0.0f);
-        glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
+        glUniform1f(I.loc(p, "uTime"), v.time);
         glUniform1f(I.loc(p, "uRain"), v.rain);
         glUniform1f(I.loc(p, "uFogGlow"), v.fogGlow);
         glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);

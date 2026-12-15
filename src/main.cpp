@@ -73,6 +73,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cerrno>
+#include <filesystem>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -99,6 +101,40 @@
 #include "ui/Menus.h"
 
 namespace {
+
+// Encode first, then create exclusively so even simultaneous captures cannot overwrite one another.
+// Return an empty string on success or a diagnostic for reportCapture.
+std::string saveCapture(Image image, const char* path) {
+    namespace fs = std::filesystem;
+    const fs::path target(path);
+    const std::string extension = target.extension().string();
+    if (!target.has_filename() || extension.size() < 2) return "expected a filename with an image extension";
+    if (!image.data) return "could not read the screen";
+    std::error_code ec;
+    if (target.has_parent_path()) {
+        fs::create_directories(target.parent_path(), ec);
+        if (ec) return "could not create output directory: " + ec.message();
+    }
+    int size = 0;
+    unsigned char* data = ExportImageToMemory(image, extension.c_str(), &size);
+    if (!data || size <= 0) {
+        MemFree(data);
+        return "could not encode image as " + extension;
+    }
+    std::FILE* file = std::fopen(path, "wbx");
+    if (!file) {
+        const int reason = errno;
+        MemFree(data);
+        return reason == EEXIST ? "destination already exists, choose a new filename" : std::strerror(reason);
+    }
+    const size_t written = std::fwrite(data, 1, static_cast<size_t>(size), file);
+    MemFree(data);
+    if (std::fclose(file) != 0 || written != static_cast<size_t>(size)) {
+        fs::remove(target, ec);
+        return "could not write the complete image";
+    }
+    return {};
+}
 
 // Assets live next to the project root; accept running from the root, from
 // build/, or from anywhere via the executable's location.
@@ -544,9 +580,10 @@ int main(int argc, char** argv) {
 
             if (scripted && ++frame >= launch.screenshotFrames) {
                 Image shot = LoadImageFromScreen();
-                bool ok = ExportImage(shot, launch.screenshotPath);
+                const std::string error = saveCapture(shot, launch.screenshotPath);
+                const bool ok = error.empty();
                 UnloadImage(shot);
-                platform::reportCapture(ok, launch.screenshotPath, frame, cpuMs, perfWarmup, wallSamples, scaleSamples);
+                platform::reportCapture(ok, launch.screenshotPath, frame, cpuMs, perfWarmup, wallSamples, scaleSamples, error);
                 captureSaved = ok;
                 break;
             }

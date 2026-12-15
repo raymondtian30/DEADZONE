@@ -195,13 +195,15 @@ bool Game::stageGoalMet(int stage) const {
         case objective::Goal::Hvt:
             return stageOfficer(stage) == nullptr;   // killed, or arrested after he gave up
         case objective::Goal::Data:
-        case objective::Goal::Destroy:
+        case objective::Goal::Destroy: {
+            bool found = false;
             for (const Objective& o : objectives_) {
-                if (o.primary && o.stage == stage) {
-                    return o.done;
-                }
+                if (!o.primary || o.stage != stage) continue;
+                if (!o.done) return false;
+                found = true;
             }
-            return false;
+            return found;
+        }
         default:
             return false;
     }

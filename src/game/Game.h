@@ -251,7 +251,7 @@ public:
     int subStep_ = 0;
     bool lastSubStep_ = true;
     double frameTime_ = -1;     // < 0: not inside advance
-    bool freshLevel_ = false;   // a level was just built: its first frame does not run the time it took to build
+    bool freshLevel_ = false;   // set on level load and cleared by the first advance
     bool levelPlayed_ = false;  // the level in hand has run a frame of play since it was built
     void render(Canvas& g);
     void drawHUD(Canvas& g, bool sharedDepth = false);
