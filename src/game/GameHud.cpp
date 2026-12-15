@@ -289,6 +289,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     if (classic) {
         drawObjective(g);   // realistic: on the GPS (M)
         drawLastEnemies(g);
+        drawOffscreenDetection(g);   // #860
         drawExtractionMarker(g);   // realistic: a waypoint on the GPS
     }
     if (player.healT > 0 || medEquipped) {
