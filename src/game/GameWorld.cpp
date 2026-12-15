@@ -601,7 +601,7 @@ void Game::rebuildDoorCache() {
 // Index of the lowest-numbered wall at least minHeight tall containing the
 // point, or -1.
 int Game::wallAt(double px, double py, double minHeight) const {
-    int k = cellY(py) * gridW + cellX(px);
+    const size_t k = raymath::gridIndex(cellX(px), cellY(py), gridW);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         int i = gridItems[j];
         if (wallHeight[i] < minHeight || (wallTint[i] & (kTintStep | kTintVoid))) {
@@ -622,7 +622,7 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow, bool slopesOpen) co
     int ry1 = r.y + r.height;
     for (int cy = cellY(r.y); cy <= cellY(ry1); cy++) {
         for (int cx = cellX(r.x); cx <= cellX(rx1); cx++) {
-            int k = cy * gridW + cx;
+            const size_t k = raymath::gridIndex(cx, cy, gridW);
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 int i = gridItems[j];
                 if ((wallHeight[i] < ignoreBelow && wallMat[i] != WallMat::Water) || (wallTint[i] & kTintStep)
@@ -647,7 +647,7 @@ double Game::slopeHeightAt(double x, double y) const {
     if (gridStart.empty() || x <= 0 || y <= 0 || x >= mapW || y >= mapH) {
         return 0;
     }
-    const int k = cellY(y) * gridW + cellX(x);
+    const size_t k = raymath::gridIndex(cellX(x), cellY(y), gridW);
     double top = 0;
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         const int i = gridItems[j];
@@ -796,7 +796,7 @@ double Game::supportAt(double x, double y, double margin) const {
     double top = 0;
     for (int cy = cellY(ry0); cy <= cellY(ry1); cy++) {
         for (int cx = cellX(rx0); cx <= cellX(rx1); cx++) {
-            const int k = cy * gridW + cx;
+            const size_t k = raymath::gridIndex(cx, cy, gridW);
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 const int i = gridItems[j];
                 const double h = wallHeight[i];
@@ -988,8 +988,8 @@ void Game::occluders(double x1, double y1, double x2, double y2, int& wallsCross
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
-            if (wallHeight[i] < 0.7f) {
-                continue;  // low cover barely muffles anything
+            if (wallHeight[i] < 0.7f || isSlope(static_cast<size_t>(i))) {
+                continue;  // Nested hill rings describe terrain, not separate sound barriers.
             }
             if (std::find(seen, seen + std::min(wallsCrossed, 8), i) != seen + std::min(wallsCrossed, 8)) {
                 continue;

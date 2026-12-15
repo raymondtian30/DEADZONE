@@ -466,11 +466,21 @@ void Game::simulateOtherFloors(double dt) {
         groundSwap = true;
         offFloorSim = true;
         std::swap(squadT, offSquadT[li]);
+        // A background floor has its own search allowance. Do not replenish
+        // the active floor's budget halfway through a sub-stepped frame.
+        const int savedPaths = pathBudget, savedLong = longPathBudget;
+        const double gate = longGate_;
         pathBudget = bal::PATHS_PER_FRAME;
         longPathBudget = 1;
-        const double gate = longGate_;
-        longGate_ = 0;   // (its own floor's waiters: first come)
+        longGate_ = 0;
+        for (const Enemy& e : enemies) {
+            if (!e.dead && e.hasGoal && e.needLong && e.stun <= 0) {
+                longGate_ = std::max(longGate_, e.longWait);
+            }
+        }
         simulateEnemies(t);
+        pathBudget = savedPaths;
+        longPathBudget = savedLong;
         longGate_ = gate;
         // A door a soldier up there has started opening swings open on his floor too (the per-frame door update
         // only runs for the floor you are on, so he would wait at it for ever).
