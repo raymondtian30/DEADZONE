@@ -387,9 +387,14 @@ void Game::shootOne() {
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel);
     // Rapid aimed follow-ups with a marksman rifle retain more of the accumulated spread.
     const int gun = player.slotWeapon[player.weapon];
-    if (gun == loadout::M110 || gun == loadout::SVD || gun == loadout::MK14) {
-        shotSpread *= 1.0 + ads01 * bloom;
-    }
+    const double marksmanK = gun == loadout::M110 || gun == loadout::SVD || gun == loadout::MK14 ? 1.0 + ads01 * bloom : 1.0;
+    shotSpread *= marksmanK;
+    // #754: a single round's vertical spread takes the same bloom, sniper hip penalty, laser, suppressor, suppression
+    // and marksman terms as its horizontal spread (it used to take only the movement penalty, so bloom and
+    // suppression widened shots sideways only). Its base stays the flatter BULLET_VERTICAL_SPREAD. (Taken before this
+    // shot adds its bloom, as shotSpread is.)
+    const double vertSingle = (std::min(BULLET_VERTICAL_SPREAD, wd.spread) * (1.0 + bloom) + movePenalty * 0.8 + hipPenalty)
+            * hipK * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel) * marksmanK;
     // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
     if (wd.pellets <= 1) {
         bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
@@ -423,7 +428,6 @@ void Game::shootOne() {
             baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
         }
     }
-    const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
     const double eyeLift = eyeFrac() - standEyeFrac();
     double muzzleH = (player.crouched ? 0.41 : 0.47) + eyeLift;   // jumps and stairs lift the gun with the eye
     // Looking steeply up or down the round meets floor or ceiling long before it could climb to the crosshair line:
@@ -465,7 +469,7 @@ void Game::shootOne() {
         // (Steep, it started mostly on the line already: what is left is small, and it is all closed.)
         bullet.vConv = (0.52 + eyeLift + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
-        double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
+        const double vert = wd.pellets > 1 ? shotSpread : vertSingle;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
         // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
         bullet.verticalSpread = jitter() * vert * adsTighten * (300.0 / focal());
