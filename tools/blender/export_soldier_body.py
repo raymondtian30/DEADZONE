@@ -110,14 +110,10 @@ def box(lo, hi, color, bone, mat=0.0, region=4):
     for a,b,c,d,n in faces:
         for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),mat+128*region,[bone,0,0,0],[1,0,0,0])
 
-box((-.19,-.14,1.00),(.19,.14,1.28),(61,67,49,255),1,region=2)
-box((-.16,-.165,1.02),(.16,-.138,1.24),(81,83,60,255),1,region=2)
-box((-.22,.135,1.02),(.22,.21,1.28),(54,59,44,255),1,region=4)
-for x in (-.105,0,.105):
-    box((x-.044,-.205,.98),(x+.044,-.164,1.075),(66,71,51,255),1)
-for x in (-.13,.13):
-    box((x-.04,-.13,.78),(x+.04,-.02,.88),(45,49,38,255),9 if x>0 else 12)
-    box((x-.045,-.15,.37),(x+.045,-.02,.45),(44,48,39,255),10 if x>0 else 13)
+# Use the same bind-space builder for full exports and equipment-only updates.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from soldier_equipment import equipment
+verts.extend(equipment())
 box((-.09,-.095,1.57),(.09,.075,1.655),(65,69,51,255),2,region=3)
 box((-.098,-.125,1.565),(.098,-.095,1.59),(48,51,40,255),2,region=3)
 

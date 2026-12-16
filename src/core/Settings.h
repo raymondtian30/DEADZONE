@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "core/Balance.h"
 #include "core/Lens.h"
 #include "core/Mix.h"
 #include "core/Rgba.h"
@@ -77,6 +78,10 @@ struct Settings {
     double aimSens = 1.0;       // extra multiplier while aiming down sights
     double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
     double padSens = 1.0;       // controller right-stick look speed (core/Gamepad.h, #107), kSensMin..kSensMax
+    double padDeadzone = bal::PAD_LOOK_DEAD;
+    double padMoveDeadzone = bal::PAD_MOVE_DEAD;
+    double padCurve = bal::PAD_LOOK_CURVE;
+    bool padInvertY = false;
     bool invertY = false;
     int crouchMode = MODE_HOLD;  // HoldMode (#74)
     int sprintMode = MODE_HOLD;

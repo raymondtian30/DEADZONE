@@ -438,6 +438,7 @@ void Game::shootOne() {
     // a few units away, so a fixed 700 would leave the round far under the crosshair when it hits.
     const double convergeDist = std::max(20.0, std::min(700.0, std::hypot(aimHit.x - bx0, aimHit.y - by0)));
 
+    auto feedback = wd.pellets > 1 ? std::make_shared<Bullet::Feedback>() : nullptr;
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
         // Pellets scatter in a cone; single rounds jitter inside the spread.
         double angle = baseAim + jitter() * shotSpread;
@@ -445,6 +446,7 @@ void Game::shootOne() {
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
         Bullet bullet(bx0, by0, angle);
+        bullet.feedback = feedback;
         bullet.damage = wd.damage * (suppressedNow() ? bal::SUPPRESSOR_DAMAGE : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
@@ -666,13 +668,13 @@ void Game::useMedkit() {
 }
 
 // Treatment takes a few seconds, slowly, with the gun down. Taking hits does not stop it: the full amount is
-// added on top of whatever health is left when it ends. Swinging a blade breaks it off (on death the update
-// stops running, and respawning clears it).
+// added on top of whatever health is left when it ends. Swinging a blade breaks it off; death clears it (updateGame,
+// which stops running this once he is dead).
 void Game::updateHeal(double dt) {
     if (player.healT <= 0) {
         return;
     }
-    if (player.meleeT > 0 || player.health <= 0) {
+    if (player.meleeT > 0) {   // (death clears healT in updateGame, which stops calling this, #753)
         player.healT = 0;
         shootMsg("TREATMENT INTERRUPTED");
         return;
@@ -1268,13 +1270,12 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             const bool head = rel > 0.74;
             createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
             shotsHit++;
-            hitMarkerT = 0.22;
-            hitMarkerKill = false;
             Transit& tr = transits[ti];
             tr.enemy.health -= bullet.damage * enemyHitMult(tr.enemy, head);
             flinchEnemy(tr.enemy, bullet.damage, bullet.px - walker.x, bullet.py - walker.y);
             tr.enemy.flash = 0.12;
-            if (tr.enemy.health <= 0) {
+            const bool killed = tr.enemy.health <= 0;
+            if (killed) {
                 // Down on the flight: he falls where he was, on this floor.
                 Enemy body = tr.enemy;
                 body.x = walker.x;
@@ -1283,9 +1284,8 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(ti));
                 enemies.push_back(body);
                 killEnemy(enemies.back(), head);
-                hitMarkerKill = true;
             }
-            hitSound(head, hitMarkerKill);
+            confirmHit(bullet, head, killed);
             return true;
         }
     }
@@ -1415,6 +1415,8 @@ void Game::updateGame(double dt) {
         if (player.reloading) {
             cancelReload();   // a dead man's reload stops, and its clip with it (#96)
         }
+        // #753: treatment stops on death (updateHeal no longer runs once he is dead, so its check never saw it).
+        player.healT = 0;
         // Drop look input gathered while dead so the camera doesn't whip
         // around after a respawn (N).
         pendingLook = 0;
@@ -3267,9 +3269,8 @@ void Game::updateProjectiles(double dt) {
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
-                    hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT * (heli_.ropers[static_cast<size_t>(roper)].type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0) : 1.0), head);
-                    hitSound(head, hitMarkerKill);
-                    hitMarkerT = 0.22;
+                    const bool killed = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT * (heli_.ropers[static_cast<size_t>(roper)].type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0) : 1.0), head);
+                    confirmHit(bullet, head, killed);
                     shotsHit++;
                     continue;
                 }
@@ -3279,9 +3280,7 @@ void Game::updateProjectiles(double dt) {
             const double hz = sky0 + (bullet.skyH - sky0) * std::max(0.0, along);
             if (along >= 0 && (hz > 1.05 || los(bullet.px, bullet.py, hx, hy, std::max(0.05, std::min(0.95, hz))))) {
                 damageHeli(bullet.damage);
-                hitMarkerT = 0.22;
-                hitMarkerKill = !heli_.flying();
-                hitSound(false, hitMarkerKill);
+                confirmHit(bullet, false, !heli_.flying());
                 shotsHit++;
                 Particle spark(hx, hy, (rand.nextDouble() - 0.5) * 120, (rand.nextDouble() - 0.5) * 120, 0.25,
                                RGBA(255, 220, 150), 3);
@@ -3397,6 +3396,11 @@ void Game::updateProjectiles(double dt) {
             const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
                     / std::max(1.0, bullet.speed);
             const double legLen = std::hypot(probe.x - probe.px, probe.y - probe.py);
+            // #738: of every soldier this leg passes through, the one nearest along it takes the round (a leg is up to
+            // 320 units, and the first in `enemies` order used to take it, even standing behind another).
+            Enemy* nearest = nullptr;
+            double nearestT = 1e18, nearestH = 0;
+            bool nearestHead = false;
             for (Enemy& enemy : enemies) {
                 if (enemy.dead) {
                     continue;
@@ -3416,18 +3420,24 @@ void Game::updateProjectiles(double dt) {
                 if (std::fabs(hAt - ez - 0.52 * tall) < 0.30 * tall
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
-                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
-                    createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
-                    damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
-                    shotsHit++;
-                    hitMarkerT = 0.22;
-                    hitMarkerKill = enemy.dead;
-                    hitSound(head, hitMarkerKill);
-                    hit = true;
-                    break;
+                    const Vec2 c = enemy.peekFrom(enemy.coverLean);
+                    const double along = (c.x - probe.px) * (probe.x - probe.px) + (c.y - probe.py) * (probe.y - probe.py);
+                    if (along < nearestT) {
+                        nearestT = along;
+                        nearest = &enemy;
+                        nearestH = hAt;
+                        nearestHead = headshotY(bulletScreenY, enemyDistance, -ez, tall);
+                    }
                 }
             }
-            if (hit) {
+            if (nearest != nullptr) {
+                Enemy& enemy = *nearest;
+                const bool head = nearestHead;
+                createHitParticles(enemy.x, enemy.y, nearestH);   // (no wall flash or ring on a body, #123)
+                damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
+                shotsHit++;
+                confirmHit(bullet, head, enemy.dead);
+                hit = true;
                 break;
             }
         }
