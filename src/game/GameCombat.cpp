@@ -2802,7 +2802,10 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         double d = std::hypot(e.x - x, e.y - y);
         if (d < radius && los(x, y, e.x, e.y)) {
             if (!e.dead) {
-                damageEnemy(e, damage * (1 - d / radius) + 15, player.x, player.y);
+                // #739: hurt from the blast itself (his flinch and blood go away from it, and what he learns is
+                // where it went off), not from wherever the player stands: a grenade thrown from out of sight, or a
+                // blast the player had nothing to do with, used to tell him the player's position.
+                damageEnemy(e, damage * (1 - d / radius) + 15, x, y);
             }
             if (e.dead && e.rag.active) {
                 // Thrown away from the blast (a body already lying there too), harder the nearer it was.
