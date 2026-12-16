@@ -127,7 +127,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
         }
         if (x <= c0) {   // boot deck, rounded over the tail
             const float k = -L + kRound;
-            if (x >= k) return belt - 2 - (c0 - x) / std::max(1.0f, c0 - k);
+            if (x >= k) return belt - 1 - 2 * (c0 - x) / std::max(1.0f, c0 - k);
             const float d = std::min(kRound, k - x);
             return belt - 3 - kRound + std::sqrt(kRound * kRound - d * d);
         }
@@ -251,9 +251,14 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
     const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
+    // The shell ends at belt - 1. A recessed rubber gasket bridges it to
+    // the panes so the glass bottom never shares the paint's depth plane.
+    const float glassBase = belt + 0.5f;
+    const float trim = W - inset + 0.9f;
+    m.box(c0 - 0.6f, -trim, belt - 2, c1 + 0.6f, trim, glassBase + 0.45f, 0x191d20, kRubber, 0, false);
     // Both styles keep the cabin footprint. The hatch has a steeper back and a longer roof.
     const float rear = c0 + rake * (hatchback ? 0.16f : 0.7f);
-    const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
+    const float glass[8][3] = {{c0, -W + inset, glassBase}, {c1, -W + inset, glassBase}, {c1, W - inset, glassBase}, {c0, W - inset, glassBase},
                                {rear, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
                                {c1 - rake, W - inset - 4, roof}, {rear, W - inset - 4, roof}};
     if (glassOut) {
@@ -1201,14 +1206,37 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
             if (std::hypot(b.x - e.x, b.y - e.y) > 4200 + b.r) {
                 continue;
             }
-            // Layers, thinner and smaller as they rise, each drifting its rim on its own.
-            static const float kZ[4] = {3, 14, 28, 44};
-            static const float kR[4] = {1.0f, 0.92f, 0.78f, 0.58f};
-            static const uint8_t kA[4] = {95, 78, 60, 40};
-            for (int k = 0; k < 4; k++) {
-                const float drift = std::sin(t * 0.07f + static_cast<float>(i) * 1.7f + static_cast<float>(k)) * 18.0f;
-                m.veilDisc(static_cast<float>(b.x) + drift, static_cast<float>(b.y) - drift * 0.6f, kZ[k],
-                           static_cast<float>(b.r) * kR[k], 20, rgb, kA[k], 0.12f, t * 0.05f + static_cast<float>(i * 3 + k));
+            // Slice along view depth instead of stacking horizontal planes.
+            // Each slice fades continuously up the silhouette and at both
+            // sides. Depth testing still keeps mist behind solid objects.
+            const float phase = t * .07f + static_cast<float>(i) * 1.7f;
+            const float drift = std::sin(phase) * 18.f;
+            const float cx = static_cast<float>(b.x) + drift, cy = static_cast<float>(b.y) - drift * .6f;
+            const float r = static_cast<float>(b.r);
+            const float dx = std::cos(player.angle), dy = std::sin(player.angle);
+            constexpr int slices = 20, columns = 12, rows = 5;
+            for (int k = 0; k < slices; ++k) {
+                const float depth = 1.f - (2.f*k + 1.f) / slices;
+                const float width = std::sqrt(1.f - depth*depth);
+                const uint32_t base = static_cast<uint32_t>(m.v.size());
+                for (int j = 0; j <= columns; ++j) {
+                    const float side = width * (2.f*j / columns - 1.f);
+                    const float x = cx + r*(depth*dx - side*dy);
+                    const float y = cy + r*(depth*dy + side*dx);
+                    const float edge = std::max(0.f, 1.f - depth*depth - side*side);
+                    const float height = (55.f + 5.f*std::sin(.015f*x + phase)*std::cos(.017f*y)) * (.55f + .45f*edge);
+                    for (int h = 0; h <= rows; ++h) {
+                        const float u = float(h)/rows;
+                        const float fade = 1.f - u*u*(3.f - 2.f*u);
+                        const auto alpha = static_cast<uint8_t>(std::lround(24.f * edge * fade));
+                        m.v.push_back({x, y, u*height, -dx, -dy, 0, uint8_t(rgb >> 16), uint8_t(rgb >> 8),
+                                       uint8_t(rgb), alpha, float(w3d::kPlastic), 0});
+                        if (j && h) {
+                            const uint32_t d = base + j*(rows+1) + h, a = d - rows - 2;
+                            m.idx.insert(m.idx.end(), {a, a+1, d, a, d, d-1});
+                        }
+                    }
+                }
             }
         }
     }
