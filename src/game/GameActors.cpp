@@ -1183,11 +1183,18 @@ void Game::radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude) {
 }
 
 void Game::updateRadio(double dt) {
-    for (RadioMsg& m : radioQueue) {
-        m.delay -= dt;
-        if (m.delay > 0) {
+    // #771: by index over the calls queued before this step, each copied out. Delivering one can raise a soldier,
+    // whose report (onEnemyStateRaised -> radioReport -> radioCall) appends to radioQueue: that reallocated the
+    // vector under the range-for. New calls wait for the next step, and are not swept out unheard below.
+    const size_t pending = radioQueue.size();
+    std::vector<char> delivered(pending, 0);
+    for (size_t i = 0; i < pending; i++) {
+        radioQueue[i].delay -= dt;
+        if (radioQueue[i].delay > 0) {
             continue;
         }
+        delivered[i] = 1;
+        const RadioMsg m = radioQueue[i];
         Enemy* e = enemyById(m.to);
         if (e == nullptr || e->surrendered || dormant(*e)) {
             continue;
@@ -1218,9 +1225,18 @@ void Game::updateRadio(double dt) {
             e->thinkT = 0;
         }
     }
-    radioQueue.erase(std::remove_if(radioQueue.begin(), radioQueue.end(),
-                                    [](const RadioMsg& m) { return m.delay <= 0; }),
-                     radioQueue.end());
+    // Drop the calls handled this step (only among those that were queued before it).
+    size_t keep = 0;
+    for (size_t i = 0; i < radioQueue.size(); i++) {
+        if (i < pending && delivered[i]) {
+            continue;
+        }
+        if (keep != i) {
+            radioQueue[keep] = std::move(radioQueue[i]);
+        }
+        keep++;
+    }
+    radioQueue.resize(keep);
 }
 
 // ============================================================
