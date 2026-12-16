@@ -11952,7 +11952,8 @@ TEST(mpfb_face_is_used_for_near_soldiers_and_far_soldiers_remain_lightweight) {
     setSoldierModelDir("assets");
     const size_t near = buildSoldierModel(pose, look, 1).polys.size();
     const size_t far = buildSoldierModel(pose, look, 0).polys.size();
-    CHECK_MSG(near > fallback + 500, "MPFB face contributes %zu polygons", near - fallback);
+    // (The fallback head has a fuller jaw and nose since #943, so the margin is smaller than it was.)
+    CHECK_MSG(near > fallback + 200, "MPFB face contributes %zu polygons", near - fallback);
     CHECK(far < near);
 }
 
