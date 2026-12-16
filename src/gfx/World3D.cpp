@@ -728,6 +728,8 @@ M4 fromRows(const float r[4][4]) {
 // ------------------------------------------------------------ GL state saved around a frame
 
 struct SavedState {
+    GLint depthFunc = GL_LESS, srcRgb = GL_ONE, dstRgb = GL_ZERO, srcAlpha = GL_ONE, dstAlpha = GL_ZERO;
+    GLfloat clearColor[4]{};
     GLint drawFbo = 0, readFbo = 0, viewport[4] = {0, 0, 0, 0}, program = 0, vao = 0, activeTex = 0, tex0 = 0;
     GLboolean depthTest = 0, cull = 0, blend = 0, scissor = 0, depthMask = 1;
     void save() {
@@ -744,6 +746,12 @@ struct SavedState {
         blend = glIsEnabled(GL_BLEND);
         scissor = glIsEnabled(GL_SCISSOR_TEST);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+        glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &srcRgb);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dstRgb);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &srcAlpha);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &dstAlpha);
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
     }
     void restore() const {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
@@ -765,6 +773,10 @@ struct SavedState {
         blend ? glEnable(GL_BLEND) : glDisable(GL_BLEND);
         scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
         glDepthMask(depthMask);
+        glDepthFunc(static_cast<GLenum>(depthFunc));
+        glBlendFuncSeparate(static_cast<GLenum>(srcRgb), static_cast<GLenum>(dstRgb),
+                            static_cast<GLenum>(srcAlpha), static_cast<GLenum>(dstAlpha));
+        glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
 };
