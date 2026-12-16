@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
-#include <cstdlib>
+#include <charconv>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -265,9 +265,15 @@ bool Settings::load(const std::string& path) {
         else if (key == "hud") hud = toIntClamped(v, 0, HUD_COUNT - 1);
         else if (key == "colorblind") colorblind = toIntClamped(v, 0, CB_COUNT - 1);
         else if (key.compare(0, 4, "key_") == 0) {
-            const int a = std::atoi(key.c_str() + 4);
+            // Require a complete unsigned decimal index. An empty suffix,
+            // trailing junk or overflow must never alias a real action.
+            unsigned index = 0;
+            const char* end = key.data() + key.size();
+            const auto parsed = std::from_chars(key.data() + 4, end, index);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || index >= ACTION_COUNT) continue;
+            const int a = static_cast<int>(index);
             // Files from before the current version used another action list: their keys are not carried over.
-            if (version >= kKeysKeptSince && a >= 0 && a < ACTION_COUNT && v >= 0) {
+            if (version >= kKeysKeptSince && v >= 0) {
                 keys[a] = toIntClamped(v, kKeyNone, INT_MAX);
                 inFile[a] = true;
             }
