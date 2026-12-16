@@ -419,10 +419,13 @@ void Game::drawStatusCard(Canvas& g) {
         g.drawString(wbuf, cardX + cardW - 14 - g.stringWidth(wbuf), cardY + 20);
     }
 
-    int pips = std::min(magSizeNow, 30);
+    const int pips = std::clamp(magSizeNow, 0, 30);
+    // Keep the last round visible and cap the chambered extra at a full strip.
+    const int litPips = magNow <= 0 || pips == 0 ? 0
+        : std::max(1, std::min(magNow, magSizeNow) * pips / magSizeNow);
     int pipW = std::max(3, (cardW - 28) / std::max(1, pips));
     for (int i = 0; i < pips; i++) {
-        g.setColor(i < magNow ? pal::Yellow : RGBA(255, 255, 255, 40));
+        g.setColor(i < litPips ? pal::Yellow : RGBA(255, 255, 255, 40));
         g.fillRect(cardX + 14 + i * pipW, cardY + 72, pipW - 2, 6);
     }
 
