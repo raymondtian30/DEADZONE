@@ -1269,7 +1269,6 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             }
             const bool head = rel > 0.74;
             createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
-            shotsHit++;
             Transit& tr = transits[ti];
             tr.enemy.health -= bullet.damage * enemyHitMult(tr.enemy, head);
             flinchEnemy(tr.enemy, bullet.damage, bullet.px - walker.x, bullet.py - walker.y);
@@ -3271,7 +3270,6 @@ void Game::updateProjectiles(double dt) {
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
                     const bool killed = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT * (heli_.ropers[static_cast<size_t>(roper)].type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0) : 1.0), head);
                     confirmHit(bullet, head, killed);
-                    shotsHit++;
                     continue;
                 }
             }
@@ -3281,7 +3279,6 @@ void Game::updateProjectiles(double dt) {
             if (along >= 0 && (hz > 1.05 || los(bullet.px, bullet.py, hx, hy, std::max(0.05, std::min(0.95, hz))))) {
                 damageHeli(bullet.damage);
                 confirmHit(bullet, false, !heli_.flying());
-                shotsHit++;
                 Particle spark(hx, hy, (rand.nextDouble() - 0.5) * 120, (rand.nextDouble() - 0.5) * 120, 0.25,
                                RGBA(255, 220, 150), 3);
                 spark.height01 = hz;
@@ -3435,7 +3432,6 @@ void Game::updateProjectiles(double dt) {
                 const bool head = nearestHead;
                 createHitParticles(enemy.x, enemy.y, nearestH);   // (no wall flash or ring on a body, #123)
                 damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
-                shotsHit++;
                 confirmHit(bullet, head, enemy.dead);
                 hit = true;
                 break;
