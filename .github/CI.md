@@ -50,7 +50,19 @@ CI completion and 30-minute scheduled sweeps process eligible PRs oldest first. 
 rechecks the head, target, holds and mergeability immediately before each merge.
 Moving main alone does not invalidate passing PR CI. After a batch, the bot
 dispatches one CI run on main. Integration failures get a shared ci-failure
-issue that closes on recovery. Releases still happen at merge time.
+issue that closes on recovery.
+
+**Every merge that bumps the version is a release.** Branches pick version numbers independently, so a PR's number
+may already be on `main` by the time it merges. The bot then merges `main` into the PR with the README's `version`
+line moved past `main`'s, at the PR's own level (`x.0.0` major, `x.y.0` minor, anything else patch), and merges that
+on the PR's green CI, the same way it resolves a README conflict ([readme_merge.py](readme_merge.py)). A PR that did
+not touch the version line keeps `main`'s and gets no release.
+
+**Robustness.** A push to a PR only marks `waiting on tests`, in its own job outside the merge queue's concurrency
+group, so it never displaces a pending CI-completion run. GitHub keeps only one pending run per group and often
+skips scheduled runs, so each CI-completion run also checks every open PR whose CI went green in the last day. Each
+PR is handled in its own subshell: an error on one PR (an API hiccup, a label or branch call) is a warning and the
+run goes on to the next, instead of stopping every PR after it.
 
 ## CI failure issues
 

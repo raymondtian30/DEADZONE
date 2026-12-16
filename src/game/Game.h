@@ -151,6 +151,7 @@ struct LowHits {
 class Game;
 SoldierLook lookFromProfile(const Profile& p);
 SoldierLook lookForEnemy(const Enemy& enemy);
+void flashSoldier(SoldierLook& look);
 // View-space camera for the gun in hand: a fixed 75 degree lens (GameViewmodel.cpp).
 m3::Camera viewmodelCamera();
 
@@ -512,7 +513,7 @@ public:
     }
     PreviewHandles gunPreview(Canvas* g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
                               double time, bool still, double viewYaw, double viewPitch, double zoom) const;
-    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
+    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double yaw) const;
     void toggleNvg();
     // T: the ammo check (realistic UI system 4). The gun comes round, the support hand slides the magazine part way
     // out so its witness holes and top round show, then a glance down at the pouches on the rig. No numbers.
@@ -837,9 +838,11 @@ private:
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
     bool playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
-    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0);
+    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0, bool playerReport = false);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
+    void confirmHit(const Bullet& bullet, bool head, bool kill);
+    void killChirp();
     void hitSound(bool head = false, bool kill = false);   // also sets hitMarkerHead
     static double hitSoundPitch(bool head, double jitter01);
     void enemyShotSound(const Enemy& enemy);
@@ -1306,6 +1309,8 @@ private:
     bool grenadeBlocked(double x, double y, double h) const;    // a throw at this spot and height hits something
     double grenadeFloor(double x, double y, double h) const;    // what it lands on: the ground or a large prop's top
     bool grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const;   // a throw at a window pane: through it
+    enum class InteractPress { None, Intel, Pickup };
+    InteractPress interactPress() const;
     int nearestItemDrop() const;       // the dropped item within reach of the player, or -1
     void pickUpItem();                 // F: take it back into the backpack
     static std::string itemDropName(const ItemDrop& it);
@@ -2047,7 +2052,7 @@ private:
     // housing hides the world, and so the marks, beyond it.
     static constexpr double kScopeOcularRadius = 170;
     // C10b: every look a soldier of this game can wear (the enemies on all floors, and each type and variant a
-    // reinforcement can bring), each also with the skin white of a hit flash; handed to the sink once per level.
+    // reinforcement can bring), each also with the brighter hit flash colours; handed to the sink once per level.
     std::vector<w3d::SkinAppearance> soldierLooks() const;
     int soldierWarmLevel_ = -1;
     const void* soldierWarmSink_ = nullptr;

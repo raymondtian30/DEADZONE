@@ -9,6 +9,9 @@ namespace rag { struct P3; }
 
 namespace soldiergpu {
 
+// The same animated attachment frame drives the prop and both wrists.
+m3::Xform carryFrame(const SoldierPose& pose);
+
 // Turn an animated soldier model (model axes: right/up/forward) into world-space GPU triangles.
 void append(w3d::MeshData& dst, const m3::Model& model, float x, float y, float floorZ,
             float facing, float height);

@@ -87,7 +87,8 @@ struct PointLight {
     float floorZ = 0;   // base of the storey containing this light
 };
 
-constexpr int kSoldierBones = 15;
+constexpr int kBindBones = 15; // MHSK v1
+constexpr int kSoldierBones = kBindBones + 4; // two finger joints per hand
 struct SkinStyle {
     int helmet = 0, face = 0, pack = 0, nvg = 0;
     bool down = false;
