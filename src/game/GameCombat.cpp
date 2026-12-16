@@ -3396,6 +3396,11 @@ void Game::updateProjectiles(double dt) {
             const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
                     / std::max(1.0, bullet.speed);
             const double legLen = std::hypot(probe.x - probe.px, probe.y - probe.py);
+            // #738: of every soldier this leg passes through, the one nearest along it takes the round (a leg is up to
+            // 320 units, and the first in `enemies` order used to take it, even standing behind another).
+            Enemy* nearest = nullptr;
+            double nearestT = 1e18, nearestH = 0;
+            bool nearestHead = false;
             for (Enemy& enemy : enemies) {
                 if (enemy.dead) {
                     continue;
@@ -3415,16 +3420,24 @@ void Game::updateProjectiles(double dt) {
                 if (std::fabs(hAt - ez - 0.52 * tall) < 0.30 * tall
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
-                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
-                    createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
-                    damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
-                    shotsHit++;
-                    confirmHit(bullet, head, enemy.dead);
-                    hit = true;
-                    break;
+                    const Vec2 c = enemy.peekFrom(enemy.coverLean);
+                    const double along = (c.x - probe.px) * (probe.x - probe.px) + (c.y - probe.py) * (probe.y - probe.py);
+                    if (along < nearestT) {
+                        nearestT = along;
+                        nearest = &enemy;
+                        nearestH = hAt;
+                        nearestHead = headshotY(bulletScreenY, enemyDistance, -ez, tall);
+                    }
                 }
             }
-            if (hit) {
+            if (nearest != nullptr) {
+                Enemy& enemy = *nearest;
+                const bool head = nearestHead;
+                createHitParticles(enemy.x, enemy.y, nearestH);   // (no wall flash or ring on a body, #123)
+                damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
+                shotsHit++;
+                confirmHit(bullet, head, enemy.dead);
+                hit = true;
                 break;
             }
         }
