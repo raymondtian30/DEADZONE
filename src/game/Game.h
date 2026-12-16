@@ -444,7 +444,7 @@ public:
     // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
     enum class UiSound { Hover, Click, Tab, Buy };
     void uiSound(UiSound s);
-    void previewChannel(int ch);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
+    void previewChannel(settings::VolumePreview preview);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
     // The music for the screen on show (#174): the platform layer calls it every frame, paused or not.
     void applyMusic(music::Mode mode);
     int musicLevel() const { return music_.level; }   // music::Level of the mission score

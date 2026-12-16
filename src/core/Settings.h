@@ -145,6 +145,20 @@ struct Settings {
 // volume changed: MASTER plays a UI click, RAIN AND THUNDER a thunder clap (ambience).
 int volumePreviewChannel(const Settings& before, const Settings& after);
 
+// Remember which slider moved until the drag ends. Weather shares the ambience bus.
+struct VolumePreview {
+    int channel = -1;
+    bool weather = false;
+
+    void observe(const Settings& before, const Settings& after) {
+        const int changed = volumePreviewChannel(before, after);
+        if (changed >= 0) {
+            channel = changed;
+            weather = before.weatherVolume != after.weatherVolume;
+        }
+    }
+};
+
 // ~/.fpsgame_settings.txt (falls back to the working directory).
 std::string defaultSettingsPath();
 
