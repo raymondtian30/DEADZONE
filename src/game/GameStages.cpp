@@ -306,7 +306,11 @@ void Game::updateStages(double dt) {
     bannerT = std::max(0.0, bannerT - dt);
     for (size_t i = 0; i < stages.size(); i++) {
         // Its garrison gone, or its goal done (#97): either opens the gate.
-        if (!stageDone[i] && ((stageStart[i] > 0 && stageEnemiesLeft(static_cast<int>(i)) == 0) || stageGoalMet(static_cast<int>(i)))) {
+        // #773: a stage that started with no garrison (garrisonCount rounded it to 0) is cleared once nobody is in it,
+        // instead of never: its gate stayed sealed for good. With enemies switched off (the test and screenshot
+        // harnesses only) the gates stay as they are, sealed until a goal or a test opens them.
+        const bool garrisoned = stageStart[i] > 0 || options.enemies;
+        if (!stageDone[i] && ((garrisoned && stageEnemiesLeft(static_cast<int>(i)) == 0) || stageGoalMet(static_cast<int>(i)))) {
             completeStage(static_cast<int>(i));
         }
     }

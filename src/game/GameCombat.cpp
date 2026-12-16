@@ -681,13 +681,13 @@ void Game::useMedkit() {
 }
 
 // Treatment takes a few seconds, slowly, with the gun down. Taking hits does not stop it: the full amount is
-// added on top of whatever health is left when it ends. Swinging a blade breaks it off (on death the update
-// stops running, and respawning clears it).
+// added on top of whatever health is left when it ends. Swinging a blade breaks it off; death clears it (updateGame,
+// which stops running this once he is dead).
 void Game::updateHeal(double dt) {
     if (player.healT <= 0) {
         return;
     }
-    if (player.meleeT > 0 || player.health <= 0) {
+    if (player.meleeT > 0) {   // (death clears healT in updateGame, which stops calling this, #753)
         player.healT = 0;
         shootMsg("TREATMENT INTERRUPTED");
         return;
@@ -1446,6 +1446,8 @@ void Game::updateGame(double dt) {
         if (player.reloading) {
             cancelReload();   // a dead man's reload stops, and its clip with it (#96)
         }
+        // #753: treatment stops on death (updateHeal no longer runs once he is dead, so its check never saw it).
+        player.healT = 0;
         // Drop look input gathered while dead so the camera doesn't whip
         // around after a respawn (N).
         pendingLook = 0;

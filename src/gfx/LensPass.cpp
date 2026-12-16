@@ -132,9 +132,18 @@ void main() {
     float fr = uAberr * dot(q, q);
     vec2 uvR = 0.5 + (uvG - 0.5) * (1.0 + fr);
     vec2 uvB = 0.5 + (uvG - 0.5) * (1.0 - fr);
-    vec3 col = vec3(textureLod(texture0, clamp(uvR, 0.0, 1.0), 0.0).r,
-                    textureLod(texture0, clamp(uvG, 0.0, 1.0), 0.0).g,
-                    textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).b);
+    vec3 tapR = textureLod(texture0, clamp(uvR, 0.0, 1.0), 0.0).rgb;
+    vec3 tapG = textureLod(texture0, clamp(uvG, 0.0, 1.0), 0.0).rgb;
+    vec3 tapB = textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).rgb;
+    // A small light on a dark field can land in just one radial tap.
+    // Restore the centre sample at both the point and its displaced ghosts.
+    vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+    vec3 levels = vec3(dot(tapR, lumaWeights), dot(tapG, lumaWeights), dot(tapB, lumaWeights));
+    float peak = max(levels.x, max(levels.y, levels.z));
+    float floorL = min(levels.x, min(levels.y, levels.z));
+    float midL = levels.x + levels.y + levels.z - peak - floorL;
+    float pointMask = (1.0 - smoothstep(0.12, 0.30, midL)) * smoothstep(0.025, 0.14, peak - midL);
+    vec3 col = mix(vec3(tapR.r, tapG.g, tapB.b), tapG, pointMask);
 
     // Hurt: the picture goes soft, more toward the edges (and everywhere for a moment after a hit).
     // (Under night vision measured in the tube's round view, so tunnel vision and blur close in evenly.)

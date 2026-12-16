@@ -87,7 +87,8 @@ struct PointLight {
     float floorZ = 0;   // base of the storey containing this light
 };
 
-constexpr int kSoldierBones = 15;
+constexpr int kBindBones = 15; // MHSK v1
+constexpr int kSoldierBones = kBindBones + 4; // two finger joints per hand
 struct SkinActor {
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
