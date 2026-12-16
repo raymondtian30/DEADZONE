@@ -205,6 +205,8 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
         screen_ = std::make_unique<ScreenTexture>();
     }
     ScreenTexture& s = *screen_;
+    // Finish quads sampling the previous pixels before replacing or updating the texture.
+    if (s.tex.id != 0) rlDrawRenderBatchActive();
     if (s.w != w || s.h != h) {
         if (s.tex.id != 0) {
             UnloadTexture(s.tex);
