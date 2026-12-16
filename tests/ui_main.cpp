@@ -354,7 +354,7 @@ TEST(every_keybind_fits_on_the_keybinds_page) {
     for (int r = 0; r < SettingsMenu::rowCount(); r++) {
         CHECK(SettingsMenu::pageOfRow(r) >= 0 && SettingsMenu::pageOfRow(r) < SettingsMenu::pageCount());
     }
-    CHECK(SettingsMenu::pageCount() == 2 && SettingsMenu::pageOfRow(0) == 0);
+    CHECK(SettingsMenu::pageCount() == 3 && SettingsMenu::pageOfRow(0) == 0);   // GAME, AUDIO, CONTROLLER
     {
         SettingsMenu m;
         m.openPage(1);

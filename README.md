@@ -459,7 +459,7 @@ Mouse look responds immediately by default. Enable **Mouse Smoothing** under Con
 
 Menu and HUD panels use a thin top highlight so the backdrop stays even behind previews and text.
 
-Open **Settings** from the start menu or the pause menu. The settings come on two pages, GAME (controls and comfort) and AUDIO: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
+Open **Settings** from the start menu or the pause menu. The settings come on three pages, GAME (controls and comfort), AUDIO and CONTROLLER: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
 
 | Setting | What it does |
 |---|---|
@@ -747,7 +747,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.109.8
+version 12.109.12
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
