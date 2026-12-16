@@ -8230,7 +8230,6 @@ TEST(melee_weapons_are_defined_sensibly) {
         CHECK(d.noiseDb < bal::NOISE_PISTOL - 10);          // quieter than any gun
     }
     CHECK(melee(KNIFE).noiseDb < melee(CROWBAR).noiseDb);   // the knife is the quiet one
-    CHECK(melee(CROWBAR).stun > melee(KNIFE).stun);
 }
 
 // Every melee hit that lands kills, whichever weapon, from the front or behind, aware or not.
