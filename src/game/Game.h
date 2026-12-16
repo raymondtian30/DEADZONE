@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <mutex>
 #include <unordered_map>
@@ -1123,6 +1124,7 @@ private:
     bool headLeansOut() const { return std::fabs(leanReach()) > bal::LEAN_EXPOSED; }
     Vec2 leanHead() const { return {player.x + leanEyeX(), player.y + leanEyeY()}; }
     double leanEyeY() const;
+    std::optional<Vec2> sceneEye_;   // shared by projections only while drawing the scene
     Vec2 eye() const;
     double thirdPersonShoulder() const;
     double viewFov() const;
