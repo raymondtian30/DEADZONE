@@ -984,19 +984,18 @@ void Game::toggleFlashlight() {
 }
 
 void Game::startReload() {
-    inspectT = -1;
-    ammoCheckT = -1;
-    if (player.holstered || player.healT > 0 || player.loadT > 0) {
-        return;
-    }
-    unequipUtility();
-    const loadout::WeaponDef& wd = wdef();
-    if (player.reloading) {
+    // #752: the early-outs come first. R with a full magazine (or nothing to load) used to put away the grenade or
+    // medkit in hand and break off an inspection or ammo check before finding there was nothing to do.
+    if (player.holstered || player.healT > 0 || player.loadT > 0 || player.reloading) {
         return;
     }
     if (player.mag[player.weapon] >= magCapacityNow() || player.reserve[player.weapon] <= 0) {
         return;
     }
+    inspectT = -1;
+    ammoCheckT = -1;
+    unequipUtility();
+    const loadout::WeaponDef& wd = wdef();
     playerNoise(bal::NOISE_RELOAD, sound::Category::Reload, "RELOADING");
     const loadout::ShellPlan sp = shellPlan();   // (from the gun's state, before the reload is marked as running)
     player.reloading = true;
