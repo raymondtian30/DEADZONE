@@ -1345,18 +1345,6 @@ void Game::leaveStreak(const Bullet& b) {
     }
 }
 
-// Screen position of the barrel tip of the viewmodel (where tracers start).
-Vec2 Game::barrelToScreen() const {
-    const gunmodel::Result gun = gunmodel::build(viewmodelParams());
-    const m3::Xform xf = viewmodelPose(gun);
-    m3::Camera cam;
-    cam.f = WIDTH * 0.5 / std::tan(toRadians(75.0) * 0.5);
-    cam.cx = WIDTH / 2.0;
-    cam.cy = HEIGHT / 2.0;
-    const m3::V3 tip = m3::project(xf.apply(gun.muzzle), cam);
-    return {tip.x, tip.y};
-}
-
 // ============================================================
 // UPDATE
 // ============================================================

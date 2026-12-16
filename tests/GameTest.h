@@ -485,7 +485,6 @@ struct GameTest {
     void setFlashLevel(double v) { game.flashLevel = v; }
     double flashVisual() { return game.flashVisual(); }
     double ambientNow() { return game.ambientNow(); }
-    Vec2 barrelToScreen() { return game.barrelToScreen(); }
     Vec2 barrelWorld() { return game.barrelWorld(); }
     void sweep(Bullet& b, BulletPath& p) { game.sweepBullet(b, p); }
     void sweepFrom(Bullet& b, BulletPath& p, double h0) { game.sweepBullet(b, p, h0); }
