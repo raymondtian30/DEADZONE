@@ -2179,10 +2179,10 @@ void Game::fillWorldView(w3d::View& v) const {
             toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
 
-        // Base score: distance minus radius (same as before)
+        // Weight distance before subtracting radius so a penalty cannot boost nearby lights.
         const double dx = l.x - v.ex;
         const double dy = l.y - v.ey;
-        double score = std::hypot(dx, dy) - l.radius;
+        double score = std::hypot(dx, dy);
 
         // Weight down lights behind the camera (> 90 degrees off view direction)
         const double toLight = std::atan2(dy, dx);
@@ -2198,7 +2198,7 @@ void Game::fillWorldView(w3d::View& v) const {
 
         p.z += dz;
         p.floorZ = dz;
-        candidates.push_back({score, p, index, 1.0f});
+        candidates.push_back({score - l.radius, p, index, 1.0f});
     };
     for (size_t i = 0; i < lights.size(); ++i) {
         addLamp(lights[i], static_cast<int>(i), 0.0f);
