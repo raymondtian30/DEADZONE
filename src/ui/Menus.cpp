@@ -1043,8 +1043,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                 hoverConfirm_ = buy ? 1 : 2;
             }
         }
-        const bool esc = !testMouse_ && IsKeyPressed(KEY_ESCAPE);
-        if (esc || rmbPressed() || (lmbPressed() && hoverConfirm_ == 2)) {
+        if (rmbPressed() || (lmbPressed() && hoverConfirm_ == 2)) {
             cancelHeld();
             return MenuAction::None;
         }
@@ -1086,10 +1085,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             if (inside(mx, my, railMenuX_, railMenuY_ + 24 + i * kRailRowH, kRailMenuW, kRailRowH)) {
                 hoverRailEntry_ = static_cast<int>(i);
             }
-        }
-        if (!testMouse_ && IsKeyPressed(KEY_ESCAPE)) {
-            railMenu_ = -1;
-            return MenuAction::None;
         }
         if (lmbPressed()) {
             const int spot = railMenu_;
