@@ -85,6 +85,12 @@ repository that GitHub lists as resolved by the PR (use `Fixes #123`), plus the
 PR's own automated CI failure report. A mention like `Related to #123` leaves
 the issue open for further work.
 
+When a merged PR closes another PR's `ci-failure` report this way (`Fixes #<report>`),
+the bot also merges main into that other PR and dispatches a "Merge check" CI run on the
+result. If it passes, Auto-merge merges that PR too; if it fails, the tracker reopens its
+report. Drafts, `in progress` PRs, forks and branches that conflict with main are left for
+a manual push.
+
 The `pr open` label stays on an open issue while any open PR links it for
 closure or has a line starting with `Issue #123` or `Addresses #123`. These
 descriptive references set the label without closing a partially resolved issue.
