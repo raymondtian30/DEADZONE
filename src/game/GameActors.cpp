@@ -1651,14 +1651,14 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
         killFeed.erase(killFeed.begin());
     }
     enemyCry(enemy, sfx.death, true, 0.9, 1400, 0.95 + fxRand.nextDouble() * 0.1);
-    emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
+    emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::DeathCry, enemy.id);
 
-    // Anyone right next to the victim (whatever killed him, seen or not) is alerted at once to the spot.
+    // Only nearby witnesses get the exact location. Others may hear the cry through the sound model.
     for (Enemy& o : enemies) {
         if (o.dead || o.surrendered || &o == &enemy || std::hypot(o.x - enemy.x, o.y - enemy.y) >= bal::DEATH_ALERT_RADIUS) {
             continue;
         }
-        if (!dormant(o)) {
+        if (!dormant(o) && o.blindT <= 0 && sightLos(o.x, o.y, enemy.x, enemy.y)) {
             const AwareState before = o.aw.state;
             o.aw.alarm();
             o.hasHeard = true;
