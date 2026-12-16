@@ -283,7 +283,19 @@ public:
     bool heldItem(HeldItem& out) const;
     // The light the player stands in (#210): sun colour and shadow, nearby lamps, flashlight and the sky or room
     // ambient, as the key direction in the viewmodel's view space. Colours carry the level (brightness stays 1).
-    heldgun::Light heldLight() const;
+    heldgun::Light heldLight() const;   // (cached for the frame, #757)
+    heldgun::Light computeHeldLight() const;
+    struct HeldLightKey {
+        double t, x, y, angle, pitch;
+        int level;
+        bool torch;
+        bool operator==(const HeldLightKey& o) const {
+            return t == o.t && x == o.x && y == o.y && angle == o.angle && pitch == o.pitch && level == o.level && torch == o.torch;
+        }
+    };
+    mutable HeldLightKey heldLightKey_{};
+    mutable heldgun::Light heldLightCache_{};
+    mutable bool heldLightCached_ = false;
     // One brightness (0.25..1.1) for a flat item held in view, such as a grenade in the throwing hand: the held
     // light's ambient and key averaged, so it is dark at night and in a dead room, and lifted by the flashlight.
     double heldItemLit() const;

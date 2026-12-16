@@ -276,7 +276,20 @@ double Game::heldItemLit() const {
     return std::clamp(sum / 3.0, 0.25, 1.1);
 }
 
+// #757: the light walks every lamp with a sight check, and it was worked out again for every grenade sprite and the
+// viewmodel in a frame. Within a frame it cannot change: keep the last answer while the clock, the player's place
+// and view, the floor and the flashlight are the same.
 heldgun::Light Game::heldLight() const {
+    const HeldLightKey key{timeNow, player.x, player.y, player.angle, player.pitch, curLevel, flashlightOn()};
+    if (!heldLightCached_ || !(key == heldLightKey_)) {
+        heldLightCache_ = computeHeldLight();
+        heldLightKey_ = key;
+        heldLightCached_ = true;
+    }
+    return heldLightCache_;
+}
+
+heldgun::Light Game::computeHeldLight() const {
     heldgun::Light L;
     const env::Look& E = envLook;
     const double amb = ambientNow();
