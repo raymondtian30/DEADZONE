@@ -1,5 +1,6 @@
 #include "SdlInput.h"
 #include "core/Balance.h"
+#include "core/Gamepad.h"
 #include "core/HeldInput.h"
 
 #include <algorithm>
@@ -238,6 +239,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
     lastPoll_ = now;
     controllerState_.connected = controller_ && focused_;
     auto& reader = pad::reader();
+    reader.configureSticks(bindings);
     reader.next(controllerState_, dt, bindings.padKeys);
     for (int a = 0; a < settings::ACTION_COUNT; ++a) {
         frame.pressed[a] |= reader.actionPressed(a);

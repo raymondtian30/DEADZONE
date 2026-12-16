@@ -189,6 +189,8 @@ private:
     int weatherSel_ = env::WEATHER_COUNT;
     int hoverPill_ = -1;                      // 0..3 time, 10..14 weather
     int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg, 300+ look options
+    double charYaw_ = 0, charZoom_ = 1, charPanX_ = 0, charPanY_ = 0;
+    bool charTurning_ = false, charPanning_ = false;
     int charPage_ = 0;            // 0 gear (uniform, helmet, night vision), 1 look (skin, face, vest, gloves, pack)
     int hoverCharTab_ = -1;
     double listScroll_[3] = {0, 0, 0};   // pixels each gun list is scrolled down

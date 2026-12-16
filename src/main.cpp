@@ -232,6 +232,15 @@ int main(int argc, char** argv) {
             }
         };
         auto enterMenu = [&](Screen s) {
+            if (screen == Screen::Playing) {
+                // #808: leaving play for any menu (pause, inventory, debrief, focus loss) lets go of everything held.
+                // The button's release happens in the menu, where bindReleased never reaches the game, so a grenade
+                // held ready stayed "aiming" with its fuse running. A cooked grenade is thrown, as on release.
+                if (s != Screen::Debrief) {
+                    game.releaseTrigger();   // (the round is over at the debrief: nothing is thrown after it)
+                }
+                game.setInput(InputState());
+            }
             screen = s;
             EnableCursor();
         };
@@ -264,6 +273,7 @@ int main(int argc, char** argv) {
                     : std::min(scripted ? 0.05 : bal::MAX_FRAME_TIME, static_cast<double>(GetFrameTime()));
             menuTime += dt;
             pad::Reader& gamepad = pad::reader();
+            gamepad.configureSticks(game.settings());
             gamepad.next(scripted ? pad::State() : readGamepad(), dt, game.settings().padKeys);
             if (!scripted && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
                 gamepad.keyboardMouseUsed();   // (prompts in controller glyphs can follow this, #63)
@@ -312,9 +322,7 @@ int main(int argc, char** argv) {
                     if (!scripted && platform::pausesForFocus(screen, IsWindowFocused(), IsWindowMinimized())) {
                         // Alt-tab or minimise: let go of everything held (a cooked grenade is thrown, as on release)
                         // and pause (#83). enterPlay drops the first mouse delta on RESUME.
-                        game.releaseTrigger();
-                        game.setInput(InputState());
-                        enterMenu(Screen::Paused);
+                        enterMenu(Screen::Paused);   // (enterMenu releases the trigger and clears the input, #808)
                         break;
                     }
                     if (!scripted && (IsKeyPressed(KEY_ESCAPE) || gamepad.pausePressed())) {
@@ -322,7 +330,6 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (!scripted && (bindPressed(game.settings().keys[settings::ACT_INVENTORY]) || gamepad.actionPressed(settings::ACT_INVENTORY)) && !game.playerDead()) {
-                        game.setInput(InputState());
                         bag = game.backpackBag();
                         inventoryScreen.reset();
                         enterMenu(Screen::Inventory);
