@@ -2194,6 +2194,9 @@ private:
     // Everything that belongs to one floor of the map. The floor being played lives directly in the
     // members above; the others sit in a LevelData until the player takes the stairs.
     struct LevelData {
+        // #760: radio calls made by soldiers on this floor while it runs in the background (simulateOtherFloors),
+        // kept for its next turn instead of being overwritten by the played floor's queue.
+        std::vector<RadioMsg> radio;
         std::string name;
         int kind = 0;                          // 0 ground, +1 upper floor, -1 basement
         IRect footprint;
