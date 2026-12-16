@@ -384,7 +384,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 | Smoke grenade | Pops about 1.4 s after the throw into a thick grey cloud (about 4.4 m across) that hangs for 15 seconds and thins away at the end. **Soldiers cannot see through it** (or out of it): their sight of you, of a last known position, of each other and of a grenade is cut by enough smoke along the line, while a line that only grazes the edge still sees. You see it as soft rolling puffs, and from inside it the screen is grey. Soldiers hear the pop. `bal::SMOKE_*`, maths in [src/core/Smoke.h](src/core/Smoke.h); `--smoke D` puts a cloud D units ahead for screenshots |
 | Breach charge | Rank 10. Not thrown: face a closed door within reach (not a sealed stage gate), hold click and release to **stick the charge on it**; nothing is spent when there is no door. After a **3.5 s** fuse it blows the **door off at once**, and every soldier with a clear line to the doorway within about 2.6 m is hurt (up to 60 at the door, less with distance), blinded and **stunned for up to 4 s**, worst right behind it. The bang is **178 dB**, the loudest sound in the game, and pulls soldiers from far off (alert radius 26 m). You are hurt too if you stay in the line: step back. A model in `assets/models/grenades/breach/` (made by `tools/modelgen/assets/grenades/breach.py`). `bal::BREACH_*`. Interior walls are not breachable yet |
 
-**Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), or **shift-click** it to put it on the first empty belt slot (with the belt full it says so and nothing moves), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
+**Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). PACK FULL means another item needs a free backpack slot. AT LIMIT means you already have the maximum for that type. The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), or **shift-click** it to put it on the first empty belt slot (with the belt full it says so and nothing moves), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
 
 **Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low. Looking up or down, a round also closes on the crosshair line where that line is at the muzzle (the gun is a little ahead of your eye), so a shot up at an upper window from the street lands where you aimed instead of a hand's width low, on the sill.
 ## Being hurt
@@ -489,6 +489,7 @@ Open **Settings** from the start menu or the pause menu. The settings come on tw
 
 The defaults are the original behaviour; **Reset defaults** restores them.
 
+- **Character preview** — Right-drag to rotate, middle-drag to pan and scroll over a detail to zoom. The view stays put across outfit changes. RESET VIEW returns to the full figure.
 - **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
 - **Look** (free, the LOOK page of the Character tab): six skin tones, face gear (balaclava, scarf, sunglasses or face paint), the plate carrier's colour (follows the uniform, or black, coyote, olive, navy), glove colour (shown on your hands in first person) and the backpack (assault pack, radio pack with antenna, low profile or none). All saved in your profile.
 - **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
@@ -742,7 +743,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.109.1
+version 12.109.16
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
