@@ -1845,6 +1845,7 @@ private:
     double strafeRoll = 0;                  // the gun tilting as you step sideways (rad)
     double swayY = 0;
     double timeNow = 0;
+    double backdropYaw_ = 0;
     double slideKick = 0;
     brass::Pool brass_;                      // spent cases in the air, in view space (#152)
     double brassYaw_ = 0, brassPitch_ = 0;   // the view they were last stepped in

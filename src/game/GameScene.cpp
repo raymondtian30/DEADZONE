@@ -124,11 +124,15 @@ void Game::drawNvgOverlay(Canvas& g) const {
 void Game::renderBackdrop(Canvas& g, double dt) {
     timeNow += dt;
     updateEnvironment(dt);
-    player.angle += dt * 0.07;
+    const double realAngle = player.angle, realPitch = player.pitch;
+    backdropYaw_ = normAng(backdropYaw_ + dt * 0.07);
+    player.angle = realAngle + backdropYaw_;
     player.pitch = 0.02;
     renderScene(g);
     applyVignette(g);
     drawWeather(g);
+    player.angle = realAngle;
+    player.pitch = realPitch;
 }
 
 // ============================================================
