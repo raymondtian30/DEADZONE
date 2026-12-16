@@ -379,6 +379,11 @@ public:
         std::vector<Roper> ropers;
         bool active() const { return phase == Phase::Waiting || phase == Phase::Inbound || phase == Phase::Hover; }
         bool flying() const { return phase == Phase::Inbound || phase == Phase::Hover || phase == Phase::Leaving; }
+        // In use: none may be called in its place (#769: a burning wreck counts, so a new heli no longer makes it vanish
+        // mid-fight; once its fire is out the slot is free again).
+        bool busy() const {
+            return active() || phase == Phase::Leaving || phase == Phase::Falling || (phase == Phase::Wreck && burnT > 0);
+        }
     };
     // ---- the called extraction (GameHeli.cpp) ----
     // Once every section is clear, the radio key calls a friendly helicopter: after EXTRACT_DELAY it flies in and
