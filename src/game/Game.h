@@ -1931,6 +1931,7 @@ private:
     // Sniper scope: sway and holding your breath (Shift) to steady it.
     double breathLeft = 3.0;
     bool breathHeld = false;
+    bool breathSpent = false;   // #741: ran out holding it: no hold again until the key is released
     double scopeSwayX = 0, scopeSwayY = 0;
     int scopeStep = 0;   // variable scope: 0 highest magnification, 1 and 2 progressively lower
     SmoothGovernor smoothGov_;   // edge smoothing of the GPU world (core/Smoothing.h)
