@@ -3179,15 +3179,15 @@ MenuAction SettingsMenu::update(Settings& s) {
         }
     }
 
-    const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens || before.padSens != s.padSens ||
-                         before.padDeadzone != s.padDeadzone || before.padMoveDeadzone != s.padMoveDeadzone ||
-                         before.padCurve != s.padCurve || before.padInvertY != s.padInvertY ||
-                         before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
-                         before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
-                         before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
-                         before.smoothing != s.smoothing || before.lens != s.lens ||
-                         before.hud != s.hud || before.colorblind != s.colorblind;
-    return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
+    // Compare the same values the rows display, including other pages
+    // affected by RESET DEFAULTS. A drag release still requests a save.
+    for (int row = 0; row < R_COUNT; ++row) {
+        const bool changed = kRows[row].kind == RowKind::Slider
+            ? sliderRef(before, row) != sliderRef(s, row)
+            : choiceValue(before, row) != choiceValue(s, row);
+        if (changed) return MenuAction::SettingsChanged;
+    }
+    return released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
 void SettingsMenu::draw(Canvas& g, const Settings& s) const {
