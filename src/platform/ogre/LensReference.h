@@ -40,9 +40,15 @@ inline void pixel(const platform::Image& in, const lens::Params& p, float aspect
     const float fr = p.aberration * (qx * qx + qy * qy);
     const float rx = 0.5f + (gx - 0.5f) * (1 + fr), ry = 0.5f + (gy - 0.5f) * (1 + fr);
     const float bx = 0.5f + (gx - 0.5f) * (1 - fr), by = 0.5f + (gy - 0.5f) * (1 - fr);
-    out[0] = sample(in, std::clamp(rx, 0.0f, 1.0f), 1 - std::clamp(ry, 0.0f, 1.0f), 0);
-    out[1] = sample(in, std::clamp(gx, 0.0f, 1.0f), 1 - std::clamp(gy, 0.0f, 1.0f), 1);
-    out[2] = sample(in, std::clamp(bx, 0.0f, 1.0f), 1 - std::clamp(by, 0.0f, 1.0f), 2);
+    float taps[3][3], levels[3];
+    const float xs[] = {rx, gx, bx}, ys[] = {ry, gy, by};
+    for (int i = 0; i < 3; ++i) {
+        for (int c = 0; c < 3; ++c) taps[i][c] = sample(in, xs[i], 1 - ys[i], c);
+        levels[i] = .2126f*taps[i][0] + .7152f*taps[i][1] + .0722f*taps[i][2];
+    }
+    std::sort(levels, levels + 3);
+    const float point = (1 - smoothstep(.12f, .30f, levels[1])) * smoothstep(.025f, .14f, levels[2] - levels[1]);
+    for (int c = 0; c < 3; ++c) out[c] = taps[c][c] + (taps[1][c] - taps[c][c]) * point;
     const float r = std::sqrt((u * 2 - 1) * (u * 2 - 1) + (v * 2 - 1) * (v * 2 - 1));
     // F05b: the hurt look's per-pixel terms (no blur or drops here): desaturation, dimming, tunnel vision.
     const float lum = 0.2126f * out[0] + 0.7152f * out[1] + 0.0722f * out[2];
