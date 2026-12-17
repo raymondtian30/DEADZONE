@@ -258,12 +258,17 @@ const gunmodel::Result& Game::heldGun() const {
 // and the baked sun shadow, the coloured lamps in line of sight, the flashlight, and the sky or room ambient
 // (dimmed by broken ceiling lights). Colours are normalised so a clear day in open sun comes out near white
 // (the old fixed light); dusk is warm, night and a dead room are dark. Computed once per call.
-double Game::thrownGrenadeLit(double x, double y) const {
+double Game::flashlightAt(double x, double y, double height) const {
+    const Vec2 e = eye();
+    const double dx = x - e.x, dy = y - e.y, dz = (height - eyeFrac()) * WALL_WORLD_HEIGHT;
+    const double d = std::max(0.001, std::hypot(dx, dy, dz));
+    const double forward = dx * std::cos(player.angle) + dy * std::sin(player.angle);
+    return flashlight::beam((forward * std::cos(player.pitch) + dz * std::sin(player.pitch)) / d, d);
+}
+
+double Game::thrownGrenadeLit(double x, double y, double height) const {
     double lit = 0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(x, y));
-    if (flashlightOn()) {
-        const double rel = normAng(std::atan2(y - player.y, x - player.x) - player.angle);
-        lit *= 1.0 + 0.7 * flashlightBoost(rel, std::hypot(x - player.x, y - player.y));
-    }
+    if (flashlightOn()) lit += flashlightAt(x, y, height);
     return std::min(1.1, lit);   // rasterGrenade takes up to 1.1
 }
 
@@ -276,12 +281,21 @@ double Game::heldItemLit() const {
     return std::clamp(sum / 3.0, 0.25, 1.1);
 }
 
-heldgun::Light Game::heldLight() const {
+heldgun::Light Game::heldLight(m3::V3 sample) const {
+    const double d = std::max(0.001, m3::length(sample));
+    const double beam = flashlightOn() ? flashlight::beam(sample.z / d, d * WALL_WORLD_HEIGHT * 0.52 / 1.66) : 0;
+    return sceneLight(player.x, player.y, beam, true);
+}
+
+// The light on a small object at (x, y) on this floor, in the viewer's view space (heldLightM3 turns it into a model
+// light): the held gun uses the player's own spot; a thrown or dropped grenade its own (#534). flash: how much of
+// the flashlight reaches it (0..1); muzzle: this frame's muzzle flash counts (only for what is in hand).
+heldgun::Light Game::sceneLight(double x, double y, double flash, bool muzzleOn) const {
     heldgun::Light L;
     const env::Look& E = envLook;
     const double amb = ambientNow();
     const double tr = E.tintR, tg = E.tintG, tb = E.tintB;
-    const bool out = outdoor(zoneAt(player.x, player.y));
+    const bool out = outdoor(zoneAt(x, y));
     double key[3] = {0, 0, 0};
     double amC[3];
     m3::V3 wdir{0, 0, 0};   // towards the strongest key, world (x, y) plus up
@@ -296,7 +310,7 @@ heldgun::Light Game::heldLight() const {
             // Open ground bakes ~1; a building's shadow takes 0.5 * strength off, corners a little.
             const double lo = 1.0 - 0.5 * E.sunStrength;
             const double hi = std::min(lo + 0.25, 0.97);
-            const double t = std::clamp((shadeAt(player.x, player.y) - lo) / std::max(0.01, hi - lo), 0.0, 1.0);
+            const double t = std::clamp((shadeAt(x, y) - lo) / std::max(0.01, hi - lo), 0.0, 1.0);
             const double vis = t * t * (3 - 2 * t);
             const double sun = amb * E.sunStrength;   // fillWorldView's sunCol / 0.95
             const double sc[3] = {sun * tr * 1.05, sun * tg * 0.98, sun * tb * 0.88};
@@ -308,10 +322,10 @@ heldgun::Light Game::heldLight() const {
             wdir = {std::cos(E.sunAz) * ce, std::sin(E.sunAz) * ce, std::sin(E.sunElev)};
         }
     } else {
-        const double in = lightAt(zoneAt(player.x, player.y));   // ambIn / 0.62 (basements and warehouses dimmer)
+        const double in = lightAt(zoneAt(x, y));   // ambIn / 0.62 (basements and warehouses dimmer)
         // Broken ceiling lights: the room goes dark (not lightAt's 0.55 floor). By day some light leaks in.
         double lit = 1.0;
-        const int cx = cellX(player.x), cy = cellY(player.y);
+        const int cx = cellX(x), cy = cellY(y);
         if (!darkGrid.empty() && !lightNominal.empty() && cx >= 0 && cy >= 0 && cx < gridW && cy < gridH) {
             const size_t k = static_cast<size_t>(cy) * gridW + cx;
             const double nom = lightNominal[k] / 255.0;
@@ -327,16 +341,16 @@ heldgun::Light Game::heldLight() const {
     // (Lightning is already in ambientNow, which both the sky and the room ambient use.)
 
     // Lamps in line of sight.
-    const double roomLight = lightAt(zoneAt(player.x, player.y));
+    const double roomLight = lightAt(zoneAt(x, y));
     for (const LightFixture& l : lights) {
         if (l.broken || (l.street && !E.lampsOn)) {
             continue;
         }
-        const double d = std::hypot(l.x - player.x, l.y - player.y);
+        const double d = std::hypot(l.x - x, l.y - y);
         if (d >= l.radius) {
             continue;
         }
-        if (d > cfg::GRID_CELL && !los(l.x, l.y, player.x, player.y, 0.7)) {
+        if (d > cfg::GRID_CELL && !los(l.x, l.y, x, y, 0.7)) {
             continue;
         }
         const double w = std::min(1.0, 1.4 * (1.0 - d / l.radius));
@@ -357,26 +371,27 @@ heldgun::Light Game::heldLight() const {
         const double strength = std::max({c[0], c[1], c[2]}) * w;
         if (strength > best) {
             best = strength;
-            const double hx = l.x - player.x, hy = l.y - player.y;
+            const double hx = l.x - x, hy = l.y - y;
             const double h = std::max(1.0, std::hypot(hx, hy));
             wdir = {hx / h * 0.6, hy / h * 0.6, up};
         }
     }
 
-    // Flashlight: a modest white key from the viewer.
+    // Viewmodel positions are in metres. Sample the beam at the posed item before surface shading.
     bool flashKey = false;
-    if (flashlightOn()) {
-        for (int i = 0; i < 3; i++) {
-            key[i] += 0.45;
-        }
-        if (0.45 > best) {
-            best = 0.45;
+    if (flash > 0) {
+        const double beam = flash;
+        key[0] += beam;
+        key[1] += beam * 0.97;
+        key[2] += beam * 0.90;
+        if (beam > best) {
+            best = beam;
             flashKey = true;
         }
     }
 
     // The muzzle flash lights the hands and gun for its frame (#162), warm and from in front.
-    if (muzzle > 0) {
+    if (muzzleOn && muzzle > 0) {
         const double f = muzzleflash::lightBoost(flashShape()) * std::min(1.0, muzzle / 0.045);
         const double warm[3] = {1.0, 0.75, 0.45};
         for (int i = 0; i < 3; i++) {
@@ -435,7 +450,7 @@ Game::ViewmodelSetup Game::viewmodelSetup() const {
     vs.gun = heldGun_;
     vs.xf = viewmodelPose(*vs.gun);
     vs.cam = viewmodelCamera();
-    vs.light = heldLightM3(heldLight());
+    vs.light = heldLightM3(heldLight(vs.xf.apply(vs.gun->muzzle)));
     return vs;
 }
 
@@ -446,7 +461,6 @@ bool Game::heldItem(HeldItem& out) const {
         return false;
     }
     if (player.meleeT > 0 || meleeEquipped) {
-        const heldgun::Light light = heldLight();
         double t = meleeProgress();
         if (t < 0) {
             if (!meleeEquipped) return false;
@@ -457,13 +471,14 @@ bool Game::heldItem(HeldItem& out) const {
                           std::min(255, u.uniformDark.b + 18));
         const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b};
         if (meleeMeshKey_.size() != sizeof key || std::memcmp(meleeMeshKey_.data(), key, sizeof key) != 0) {
-            meleeMesh_ = heldgun::build(gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve), false);
+            meleeModel_ = gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve);
+            meleeMesh_ = heldgun::build(meleeModel_, false);
             meleeMeshKey_.assign(key, key + sizeof key);
         }
         out.mesh = &meleeMesh_;
         out.xf = gunmodel::meleePose(t);
         out.lens = viewmodelCamera();
-        out.light = light;
+        out.light = heldLight(out.xf.t);
         return true;
     }
     const ViewmodelSetup vs = viewmodelSetup();
@@ -525,10 +540,8 @@ bool Game::heldItemCovers(double x, double y) const {
         HeldItem held;
         if (heldItem(held)) {
             const bool blade = player.meleeT > 0 || meleeEquipped;
-            const m3::Model blademodel = blade ? gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), RGBA(70, 82, 64))
-                                               : m3::Model();
             m3::Light light;   // coverage only: plain shading, no supersampling
-            heldCoverAny_ = m3::rasterize(blade ? blademodel : heldGun().model, held.xf, held.lens, light, WIDTH, HEIGHT,
+            heldCoverAny_ = m3::rasterize(blade ? meleeModel_ : heldGun().model, held.xf, held.lens, light, WIDTH, HEIGHT,
                                           nullptr, 1.0, heldCover_, m3::RasterClip());
         }
     }
@@ -536,4 +549,11 @@ bool Game::heldItemCovers(double x, double y) const {
     const int px = static_cast<int>(x) - heldCover_.x0, py = static_cast<int>(y) - heldCover_.y0;
     if (px < 0 || py < 0 || px >= heldCover_.w || py >= heldCover_.h) return false;
     return (heldCover_.rgba[static_cast<size_t>(py) * heldCover_.w + px] >> 24) >= 128;
+}
+
+// Whether the laser's beam is drawn this frame: a visible laser, switched on, from the hip (the infrared one only
+// through night vision).
+bool Game::laserBeamShown() const {
+    const int laser = wdef().laser;
+    return laser > 0 && laser < 4 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0));
 }
