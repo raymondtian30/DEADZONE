@@ -139,6 +139,7 @@ void Game::renderBackdrop(Canvas& g, double dt) {
 
 void Game::renderScene(Canvas& g) {
     canvasGl_ = g.canDrawGl();
+    sceneEye_ = eye();
     const Affine sceneTransform = g.getTransform();
     const Vec2 shift = shakeOffset();
     g.translate(shift.x, shift.y);
@@ -215,6 +216,7 @@ void Game::renderScene(Canvas& g) {
     drawTracers(g);
 
     g.setTransform(sceneTransform);
+    sceneEye_.reset();
 }
 
 // Down the sights the eye holds the middle of the picture sharp and the rest of the view goes soft: the world
