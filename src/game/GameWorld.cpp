@@ -1570,9 +1570,10 @@ double Game::leanEyeY() const {
 // third person. Falls back to the player when the shifted eye would sit
 // inside a wall.
 Vec2 Game::eye() const {
-    const double shoulder = thirdPersonShoulder();
-    const double sideX = std::cos(player.angle + kPi / 2) * shoulder + leanEyeX();
-    const double sideY = std::sin(player.angle + kPi / 2) * shoulder + leanEyeY();
+    if (sceneEye_) return *sceneEye_;
+    const double offset = thirdPersonShoulder() + leanReach() * LEAN_EYE_SHIFT;
+    const double sideX = std::cos(player.angle + kPi / 2) * offset;
+    const double sideY = std::sin(player.angle + kPi / 2) * offset;
     double back = thirdPerson ? 380 : 0;
     // Third person: pull the camera in along the line behind the player
     // until the body is clear of walls (the old fallback put the camera

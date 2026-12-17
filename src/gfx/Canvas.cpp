@@ -34,6 +34,28 @@ struct Canvas::ScreenTexture {
     int filter = -1;
 };
 
+// Colour from the world texture, coverage from the mask (one byte per screen pixel, top-down): see drawGlTextureMasked.
+struct Canvas::MaskShader {
+    Shader shader{};
+    int maskLoc = -1, fullLoc = -1;
+};
+
+namespace {
+const char* kMaskFs = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform sampler2D maskTex;
+uniform vec2 fullSize;
+out vec4 finalColor;
+void main() {
+    vec2 uv = fragTexCoord;
+    float k = texelFetch(maskTex, ivec2(uv.x * fullSize.x, (1.0 - uv.y) * fullSize.y), 0).r;
+    finalColor = vec4(texture(texture0, uv).rgb, k);
+}
+)";
+} // namespace
+
 Canvas::Canvas() = default;
 
 Canvas::~Canvas() = default;
@@ -59,6 +81,16 @@ void Canvas::shutdown() {
         }
         o.reset();
     }
+    for (auto& m : masks_) {
+        if (m && m->tex.id != 0) {
+            UnloadTexture(m->tex);
+        }
+        m.reset();
+    }
+    if (maskShader_) {
+        UnloadShader(maskShader_->shader);
+        maskShader_.reset();
+    }
     screen_.reset();
     if (lens_) {
         lens_->shutdown();
@@ -70,7 +102,7 @@ bool Canvas::beginLens() {
     if (!lens_) {
         lens_ = std::make_unique<LensPass>();
     }
-    return lens_->begin(cfg::WIDTH, cfg::HEIGHT);
+    return lens_->begin(cfg::WIDTH, cfg::HEIGHT, frameTarget_);
 }
 
 void Canvas::endLens(const lens::Params& p) {
@@ -87,6 +119,15 @@ void Canvas::setClip(double x, double y, double w, double h) {
     clipH_ = static_cast<int>(h);
     if (lens_ && lens_->active()) {
         lens_->scissor(clipX_, clipY_, clipW_, clipH_);   // the offscreen picture is window size, not logical size
+        return;
+    }
+    if (frameTarget_) {
+        const float sx = static_cast<float>(frameTarget_->texture.width) / cfg::WIDTH;
+        const float sy = static_cast<float>(frameTarget_->texture.height) / cfg::HEIGHT;
+        rlDrawRenderBatchActive();
+        rlEnableScissorTest();
+        rlScissor(static_cast<int>(clipX_ * sx), static_cast<int>((cfg::HEIGHT - clipY_ - clipH_) * sy),
+                  static_cast<int>(clipW_ * sx), static_cast<int>(clipH_ * sy));
         return;
     }
     BeginScissorMode(clipX_, clipY_, clipW_, clipH_);
@@ -205,6 +246,8 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
         screen_ = std::make_unique<ScreenTexture>();
     }
     ScreenTexture& s = *screen_;
+    // Finish quads sampling the previous pixels before replacing or updating the texture.
+    if (s.tex.id != 0) rlDrawRenderBatchActive();
     if (s.w != w || s.h != h) {
         if (s.tex.id != 0) {
             UnloadTexture(s.tex);
@@ -237,6 +280,98 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
     put(xf_, w, 0);
     rlEnd();
     rlSetTexture(0);
+}
+
+bool Canvas::drawGlTexture(unsigned id, int w, int h, bool smooth) {
+    if (id == 0 || w <= 0 || h <= 0) {
+        return false;
+    }
+    const int filter = smooth ? RL_TEXTURE_FILTER_LINEAR : RL_TEXTURE_FILTER_NEAREST;
+    rlTextureParameters(id, RL_TEXTURE_MIN_FILTER, filter);
+    rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, filter);
+    rlDrawRenderBatchActive();
+    rlDisableColorBlend();   // opaque: the texture's alpha is a ground mask, not coverage
+    rlSetTexture(id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlNormal3f(0, 0, 1);
+    rlTexCoord2f(0, 1);   // (GL rows run bottom-up)
+    put(xf_, 0, 0);
+    rlTexCoord2f(0, 0);
+    put(xf_, 0, h);
+    rlTexCoord2f(1, 0);
+    put(xf_, w, h);
+    rlTexCoord2f(1, 1);
+    put(xf_, w, 0);
+    rlEnd();
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    rlEnableColorBlend();
+    return true;
+}
+
+bool Canvas::canDrawGl() const { return true; }
+
+bool Canvas::drawGlTextureMasked(unsigned id, int fullW, int fullH, int x0, int y0, int w, int h, const uint8_t* mask,
+                                 bool smooth) {
+    if (id == 0 || w <= 0 || h <= 0 || x0 < 0 || y0 < 0 || x0 + w > fullW || y0 + h > fullH) {
+        return false;
+    }
+    if (!maskShader_) {
+        maskShader_ = std::make_unique<MaskShader>();
+        maskShader_->shader = LoadShaderFromMemory(nullptr, kMaskFs);
+        maskShader_->maskLoc = GetShaderLocation(maskShader_->shader, "maskTex");
+        maskShader_->fullLoc = GetShaderLocation(maskShader_->shader, "fullSize");
+    }
+    if (maskShader_->shader.id == 0 || maskShader_->maskLoc < 0) {
+        return false;
+    }
+    std::unique_ptr<ScreenTexture>& slot = masks_[maskNext_];
+    maskNext_ = (maskNext_ + 1) % kOverlayRing;
+    if (!slot) {
+        slot = std::make_unique<ScreenTexture>();
+    }
+    ScreenTexture& m = *slot;
+    if (m.w != fullW || m.h != fullH) {
+        if (m.tex.id != 0) {
+            UnloadTexture(m.tex);
+        }
+        std::vector<uint8_t> blank(static_cast<size_t>(fullW) * fullH, 0);
+        Image img{blank.data(), fullW, fullH, 1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE};
+        m.tex = LoadTextureFromImage(img);
+        SetTextureFilter(m.tex, TEXTURE_FILTER_POINT);
+        m.w = fullW;
+        m.h = fullH;
+    }
+    rlDrawRenderBatchActive();
+    UpdateTextureRec(m.tex, Rectangle{static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(w),
+                                      static_cast<float>(h)},
+                     mask);
+    const int filter = smooth ? RL_TEXTURE_FILTER_LINEAR : RL_TEXTURE_FILTER_NEAREST;
+    rlTextureParameters(id, RL_TEXTURE_MIN_FILTER, filter);
+    rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, filter);
+    const float full[2] = {static_cast<float>(fullW), static_cast<float>(fullH)};
+    BeginShaderMode(maskShader_->shader);
+    SetShaderValue(maskShader_->shader, maskShader_->fullLoc, full, SHADER_UNIFORM_VEC2);
+    SetShaderValueTexture(maskShader_->shader, maskShader_->maskLoc, m.tex);
+    const float u0 = static_cast<float>(x0) / fullW, u1 = static_cast<float>(x0 + w) / fullW;
+    const float v0 = 1.0f - static_cast<float>(y0) / fullH, v1 = 1.0f - static_cast<float>(y0 + h) / fullH;
+    rlSetTexture(id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlNormal3f(0, 0, 1);
+    rlTexCoord2f(u0, v0);
+    put(xf_, x0, y0);
+    rlTexCoord2f(u0, v1);
+    put(xf_, x0, y0 + h);
+    rlTexCoord2f(u1, v1);
+    put(xf_, x0 + w, y0 + h);
+    rlTexCoord2f(u1, v0);
+    put(xf_, x0 + w, y0);
+    rlEnd();
+    rlSetTexture(0);
+    EndShaderMode();
+    return true;
 }
 
 void Canvas::drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH,
