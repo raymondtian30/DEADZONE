@@ -10,6 +10,7 @@
 #include "core/Rgba.h"
 
 class LensPass;
+struct RenderTexture;
 namespace platform { class GlCanvasPass; }
 
 // 2D affine transform with java.awt.geom.AffineTransform conventions:
@@ -86,11 +87,13 @@ public:
     // Uploads a w*h RGBA8 buffer to a reused streaming texture and draws it
     // at (0,0)-(w,h) under the current transform.
     void drawPixels(const uint32_t* rgba, int w, int h, bool smooth);
-    void drawResolvedWorld(unsigned texture, int w, int h, bool smooth);
     // Draws an rw x rh block of RGBA pixels (alpha respected) at (rx, ry) of
     // a fullW x fullH layer, through the current transform. Used to put
     // nearer scenery back over sprites.
     void drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH, bool smooth);
+    // Draws an existing GPU texture (an OpenGL id, w x h, rows bottom-up) opaquely at (0,0)-(w,h) under the current
+    // transform, with no upload. False where the canvas cannot (the Metal one): use drawPixels instead (#205).
+    bool drawGlTexture(unsigned id, int w, int h, bool smooth);
 
     // ---- clipping ----
     // Everything drawn until clearClip() is cut off outside this screen rectangle (no transform applied).
@@ -108,6 +111,8 @@ public:
     // ---- lens (gfx/LensPass.h) ----
     // Everything drawn until endLens() is seen through the lens: it goes to an offscreen picture, and endLens() puts
     // that on the screen through the lens shader. false: the lens is unavailable; draw on, nothing is redirected.
+    // An outer render target for the frame, or nullptr when drawing directly to the window.
+    void setFrameTarget(const RenderTexture* target) { frameTarget_ = target; }
     bool beginLens();
     void endLens(const lens::Params& p);
 
@@ -117,6 +122,7 @@ public:
     void endTriangles();
 
 private:
+    const RenderTexture* frameTarget_ = nullptr;
     struct Pt {
         double x, y;
     };
