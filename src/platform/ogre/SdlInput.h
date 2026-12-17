@@ -12,6 +12,7 @@ class SdlInput final : public WindowInput {
 public:
     explicit SdlInput(SDL_Window* window);
     ~SdlInput() override;
+    bool applyDisplay(const settings::Settings& prefs);
     WindowSize size() const override;
     InputFrame poll(const settings::Settings& bindings) override;
     bool setMouseCapture(bool capture) override;

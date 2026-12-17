@@ -1,3 +1,4 @@
+#include "core/Flashlight.h"
 #include "gfx/World3D.h"
 #include "gfx/SoldierSkin.h"
 #include "gfx/WorldModel.h"
@@ -180,6 +181,7 @@ uniform float uFogMax;
 uniform vec3 uEye;
 uniform vec3 uFwd;
 uniform float uFlash;
+uniform vec4 uBeam;
 uniform float uTime;
 uniform float uRain;
 uniform float uFogGlow;   // 0..1: lamps glow in the air (rain, storm, fog; not clear weather)
@@ -228,7 +230,8 @@ float pNoise(vec2 q) {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
-bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
+// Match the exact RGBA8 tag from FloorPaint.h. Both lookups use unfiltered texels.
+bool isBlood(vec4 c) { return all(equal(ivec4(c * 255.0 + 0.5), ivec4(120, 10, 14, 225))); }
 // The soft paints (stains, scuffs, cracks, grass, gravel, puddles, the dirt track, scorch: w3d::kSoftPaintMaxAlpha)
 // get the same treatment, so none of them shows the grid's squares or a checkerboard.
 bool isSoft(vec4 c) { return c.a > 0.0 && c.a < 215.5 / 255.0; }
@@ -303,7 +306,7 @@ void main() {
     // (Only the leaf cards' own program can discard: in the program everything else uses, a discard anywhere would
     // switch off the GPU's early depth test and hidden-surface removal for the whole map.) Further off the cut is
     // lower, so the leaves' mipmapped coverage does not thin the crown out.
-    if (leafCard && tex.a < mix(0.45, vMat == 20 ? 0.11 : 0.18, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
+    if (leafCard && tex.a < mix(0.45, vMat == 20 ? 0.11 : 0.14, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
 #endif
     vec4 nt = scanned ? vec4(0.5, 0.5, 1.0, 0.3) : texture(uNrm, vec3(uv, float(vMat)));
     vec3 nm = nt.xyz * 2.0 - 1.0;
@@ -348,8 +351,7 @@ void main() {
         vec2 tc = pu * vec2(tsz) - 0.5;
         ivec2 c0 = ivec2(floor(tc));
         vec2 fr = fract(tc);
-        float bl = 0.0, sw = 0.0, cw = 0.0;
-        vec3 bc = vec3(0.0);
+        float sw = 0.0, cw = 0.0;
         vec4 sc = vec4(0.0);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
@@ -359,10 +361,7 @@ void main() {
                 at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + planeH - 1));
                 vec4 q = texelFetch(uPaint, at, 0);
                 float w = (i == 1 ? fr.x : 1.0 - fr.x) * (j == 1 ? fr.y : 1.0 - fr.y);
-                if (isBlood(q)) {
-                    bl += w;
-                    bc += q.rgb * w;
-                } else if (isSoft(q)) {
+                if (isSoft(q) && !isBlood(q)) {
                     sw += w;
                     sc += vec4(q.rgb * q.a, q.a) * w;
                     if (isCrack(q)) cw += w;
@@ -381,10 +380,16 @@ void main() {
             a *= mix(1.0, line * 1.7, cw / sw);
             alb = mix(alb, col * (0.82 + 0.18 * tex.r), clamp(a * m, 0.0, 1.0));
         }
-        if (bl > 0.0) {
-            float rough = pNoise(vPos.xy * 0.07) * 0.55 + pNoise(vPos.xy * 0.23) * 0.3 + pNoise(vPos.xy * 0.61) * 0.15;
-            float m = smoothstep(0.32, 0.62, bl + (rough - 0.5) * 0.85);
-            alb = mix(alb, (bc / bl) * (0.9 + 0.1 * tex.r), m * 0.92);   // (wet: the floor's grain shows through little)
+        if (isBlood(p)) {
+            // Match materialNoise(wx >> 2, wy >> 2) and kPaintBlood in GameFx.
+            uvec2 cell = uvec2(floor(vPos.xy * 0.25));
+            uint h = cell.x * 0x1f1f1f1fu + cell.y * 0x5f356495u;
+            h ^= h >> 16u;
+            h *= 0x45d9f3bu;
+            h ^= h >> 16u;
+            int n = int(h >> 27u);
+            alb = n < 20 ? vec3(84 + 2*n, 8 + n/3, 10 + n/3) / 255.0
+                         : alb * vec3(0.72, 0.66, 0.66);
         }
     }
 
@@ -440,9 +445,9 @@ void main() {
         vec3 d = vPos - uEye;
         float dist = length(d);
         vec3 dn = d / max(dist, 0.001);
-        float cone = smoothstep(0.8776, 0.9872, dot(dn, uFwd));   // cos 0.5 .. cos 0.16: Game::flashlightConeCos (#530)
-        float fall = pow(max(0.0, 1.0 - dist / 1200.0), 1.5);
-        light += vec3(1.0, 0.97, 0.9) * uFlash * 1.5 * cone * fall * max(dot(Np, -dn), 0.25);
+        float cone = smoothstep(uBeam.x, uBeam.y, dot(dn, uFwd));
+        float fall = pow(max(0.0, 1.0 - dist / uBeam.z), uBeam.w);
+        light += vec3(1.0, 0.97, 0.9) * uFlash * cone * fall;
     }
     if (leafCard) {
         // Sunlight through a leaf from behind: it glows yellow-green.
@@ -539,6 +544,23 @@ const char* kSkyVs = R"(#version 330 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
     gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);
+}
+)";
+
+// After the resolve (#205): each pixel's distance along the view axis from the depth buffer, negated where the colour's
+// alpha marks ground, in one float. finish() reads this single buffer instead of colour and depth.
+const char* kDistFs = R"(#version 330 core
+uniform sampler2D uDepth;
+uniform sampler2D uColor;
+uniform float uA;
+uniform float uBz;
+out vec4 frag;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float d = texelFetch(uDepth, p, 0).r;
+    float a = texelFetch(uColor, p, 0).a;
+    float dist = d < 0.99999 ? uBz / ((2.0 * d - 1.0) - uA) : 1e9;
+    frag = vec4(a < 0.5 ? -dist : dist, 0.0, 0.0, 1.0);
 }
 )";
 
@@ -688,6 +710,8 @@ GLuint link(const char* vs, const char* fs) {
     GLuint v = compile(GL_VERTEX_SHADER, vs);
     GLuint f = compile(GL_FRAGMENT_SHADER, fs);
     if (v == 0 || f == 0) {
+        if (v) glDeleteShader(v);
+        if (f) glDeleteShader(f);
         return 0;
     }
     GLuint p = glCreateProgram();
@@ -872,6 +896,7 @@ public:
 
     void submit(const View& view) override;
     bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) override;
+    unsigned colorTexture() const override;
 
 private:
     struct Impl;
@@ -881,12 +906,18 @@ private:
 
 struct Renderer::Impl {
     bool tried = false, ok = false;
-    GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0;
+    GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0, distProg = 0;
+    GLuint distFbo = 0, distTex = 0;   // the distance pass's target (R32F)
     GLuint leafProg = 0, shadowLeafProg = 0;   // the same with the leaf cards' cut-out (GpuMesh leaves)
     GLuint albTex = 0, nrmTex = 0, modelAlbTex = 0;
     size_t modelTexCount = 0;
     GLuint shadowFbo = 0, shadowTex = 0;
-    GLuint hiFbo = 0, hiColor = 0, hiDepth = 0, loFbo = 0, loColor = 0, loDepth = 0;
+    GLuint hiFbo = 0, hiColor = 0, hiDepth = 0;
+    // Two resolve targets used in turn (#205): the canvas still samples last frame's colour texture while this
+    // frame resolves into the other, so the GPU never waits for one to finish with it.
+    GLuint loFbos[2] = {0, 0}, loColors[2] = {0, 0}, loDepths[2] = {0, 0};
+    int lo = 0;   // the target the last submit resolved into
+    GLuint loFbo = 0, loColor = 0;
     int fboW = 0, fboH = 0, fboSS = 0;
     int ss = kSSMax;   // samples per pixel each way (setSupersample)
     GLuint paintTex = 0, zoneTex = 0;
@@ -900,7 +931,7 @@ struct Renderer::Impl {
     SkinMesh skin;
     std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
-    std::vector<float> readDepth;
+    std::vector<float> readDepth;   // (the distance pass's floats)
     // The last submitted frame, read back in finish() once its fence has passed.
     GLsync fence = nullptr;
     GLuint timer = 0;     // --perf GPU timer query
@@ -909,12 +940,39 @@ struct Renderer::Impl {
     int pendW = 0, pendH = 0;
     float pendA = 0, pendBz = 0;
 
+    ~Impl();
     bool init();
     void buildMaterials();
     void uploadModelTextures();
     void ensureTargets(int w, int h);
     GLint loc(GLuint p, const char* n) const { return glGetUniformLocation(p, n); }
 };
+
+Renderer::Impl::~Impl() {
+    // Game goes out of scope before CloseWindow. Initialization may have stopped
+    // midway, so release every acquired name even if the renderer never became ready.
+    if (!tried || !IsWindowReady()) return;
+    if (fence) glDeleteSync(fence);
+    if (timer) glDeleteQueries(1, &timer);
+    for (GLuint program : {mainProg, skyProg, shadowProg, leafProg, shadowLeafProg}) {
+        if (program) glDeleteProgram(program);
+    }
+    // The array deletion calls ignore zero names.
+    const GLuint framebuffers[] = {shadowFbo, hiFbo, loFbos[0], loFbos[1]};
+    glDeleteFramebuffers(4, framebuffers);
+    const GLuint renderbuffers[] = {hiColor, hiDepth, loDepths[0], loDepths[1]};
+    glDeleteRenderbuffers(4, renderbuffers);
+    const GLuint textures[] = {shadowTex, albTex, nrmTex, modelAlbTex, paintTex, zoneTex, loColors[0], loColors[1]};
+    glDeleteTextures(8, textures);
+    for (const GpuMesh* mesh : {&stat, &dyn, &glass, &leaves, &veil}) {
+        glDeleteVertexArrays(1, &mesh->vao);
+        const GLuint buffers[] = {mesh->vbo, mesh->ebo};
+        glDeleteBuffers(2, buffers);
+    }
+    glDeleteVertexArrays(1, &skin.vao);
+    glDeleteBuffers(1, &skin.vbo);
+    glDeleteVertexArrays(1, &skyVao);
+}
 
 bool Renderer::Impl::init() {
     tried = true;
@@ -930,7 +988,8 @@ bool Renderer::Impl::init() {
     }
     skyProg = link(kSkyVs, kSkyFs.c_str());
     shadowProg = link(kShadowVs, kShadowFs);
-    if (mainProg == 0 || skyProg == 0 || shadowProg == 0) {
+    distProg = link(kSkyVs, kDistFs);
+    if (mainProg == 0 || skyProg == 0 || shadowProg == 0 || distProg == 0) {
         return false;
     }
     glGenVertexArrays(1, &skyVao);
@@ -1100,9 +1159,13 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     }
     if (hiFbo != 0) {
         glDeleteFramebuffers(1, &hiFbo);
-        glDeleteFramebuffers(1, &loFbo);
-        GLuint rbs[4] = {hiColor, hiDepth, loColor, loDepth};
-        glDeleteRenderbuffers(4, rbs);
+        glDeleteFramebuffers(2, loFbos);
+        glDeleteFramebuffers(1, &distFbo);
+        GLuint rbs[2] = {hiColor, hiDepth};
+        glDeleteRenderbuffers(2, rbs);
+        glDeleteTextures(2, loColors);
+        glDeleteTextures(2, loDepths);
+        glDeleteTextures(1, &distTex);
     }
     fboW = w;
     fboH = h;
@@ -1117,16 +1180,41 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     };
     hiColor = makeRb(GL_RGBA8, w * kSS, h * kSS);
     hiDepth = makeRb(GL_DEPTH_COMPONENT24, w * kSS, h * kSS);
-    loColor = makeRb(GL_RGBA8, w, h);
-    loDepth = makeRb(GL_DEPTH_COMPONENT24, w, h);
     glGenFramebuffers(1, &hiFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, hiFbo);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, hiColor);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, hiDepth);
-    glGenFramebuffers(1, &loFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, loFbo);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, loColor);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, loDepth);
+    // The resolved colour is a texture, so the canvas can draw it with no readback and upload (#205).
+    for (int i = 0; i < 2; i++) {
+        glGenTextures(1, &loColors[i]);
+        glBindTexture(GL_TEXTURE_2D, loColors[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenTextures(1, &loDepths[i]);   // a texture, so the distance pass can read it
+        glBindTexture(GL_TEXTURE_2D, loDepths[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glGenFramebuffers(1, &loFbos[i]);
+        glBindFramebuffer(GL_FRAMEBUFFER, loFbos[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, loColors[i], 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, loDepths[i], 0);
+    }
+    glGenTextures(1, &distTex);
+    glBindTexture(GL_TEXTURE_2D, distTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, w, h, 0, GL_RED, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glGenFramebuffers(1, &distFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, distFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, distTex, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    lo = 0;
+    loFbo = loFbos[0];
+    loColor = loColors[0];
 }
 
 Renderer::Renderer() : impl_(new Impl) {}
@@ -1406,10 +1494,10 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uSunDisc"), v.sunDisc ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uStars"), v.stars ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uClouds"), v.clouds);
-        glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
+        glUniform1f(I.loc(p, "uTime"), v.time);
         glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
         glUniform1f(I.loc(p, "uSkyFogDensity"), v.fogPerUnit);
-        glUniform1f(I.loc(p, "uCloudTime"), std::fmod(v.time, 20000.0f));
+        glUniform1f(I.loc(p, "uCloudTime"), v.time);
         const float eyeP[3] = {static_cast<float>(v.ex), static_cast<float>(v.ey), static_cast<float>(v.ez)};
         glUniform3fv(I.loc(p, "uEye"), 1, eyeP);
         glBindVertexArray(I.skyVao);
@@ -1458,9 +1546,10 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uFogMax"), v.fogMax);
         glUniform3fv(I.loc(p, "uEye"), 1, eye);
         glUniform3fv(I.loc(p, "uFwd"), 1, fwd);
-        glUniform1f(I.loc(p, "uFlash"), v.flashlight);
+        glUniform1f(I.loc(p, "uFlash"), v.flashlight * flashlight::intensity);
+        glUniform4f(I.loc(p, "uBeam"), flashlight::edge, flashlight::core, flashlight::reach, flashlight::exponent);
         glUniform1f(I.loc(p, "uWet"), v.wet ? 1.0f : 0.0f);
-        glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
+        glUniform1f(I.loc(p, "uTime"), v.time);
         glUniform1f(I.loc(p, "uRain"), v.rain);
         glUniform1f(I.loc(p, "uFogGlow"), v.fogGlow);
         glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
@@ -1515,9 +1604,31 @@ void Renderer::submit(const View& v) {
 
     // ---- average the big frame down (2x2 per pixel), copy depth, read both back
     glBindFramebuffer(GL_READ_FRAMEBUFFER, I.hiFbo);
+    I.lo ^= 1;   // the other resolve target: the canvas may still be drawing from the last one
+    I.loFbo = I.loFbos[I.lo];
+    I.loColor = I.loColors[I.lo];
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, I.loFbo);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    // Distance (negative on ground) from the resolved depth and colour, read back in finish() as one buffer (#205).
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, I.distFbo);
+    glViewport(0, 0, v.w, v.h);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glUseProgram(I.distProg);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, I.loDepths[I.lo]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, I.loColor);
+    glUniform1i(I.loc(I.distProg, "uDepth"), 1);
+    glUniform1i(I.loc(I.distProg, "uColor"), 2);
+    glUniform1f(I.loc(I.distProg, "uA"), A);
+    glUniform1f(I.loc(I.distProg, "uBz"), Bz);
+    glBindVertexArray(I.skyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glActiveTexture(GL_TEXTURE0);
     // A fence behind the frame: finish() waits on it and only then reads the pixels back. (glReadPixels itself
     // blocks until the GPU is done, even into a pixel buffer on macOS, so it must not be issued here.)
     if (I.fence != nullptr) {
@@ -1536,6 +1647,10 @@ void Renderer::submit(const View& v) {
     I.pendBz = Bz;
 }
 
+unsigned Renderer::colorTexture() const {
+    return impl_ ? impl_->loColor : 0u;
+}
+
 bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
     if (!impl_ || !impl_->pending) {
         return false;
@@ -1543,7 +1658,6 @@ bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
     Impl& I = *impl_;
     I.pending = false;
     const int w = I.pendW, h = I.pendH;
-    const float A = I.pendA, Bz = I.pendBz;
     const size_t count = static_cast<size_t>(w) * h;
     {
         PERF_SCOPE("w3d wait for GPU");
@@ -1563,32 +1677,34 @@ bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
         PERF_SCOPE("w3d glReadPixels");
         GLint readFbo = 0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, I.loFbo);
-        I.readColor.resize(count);
-        I.readDepth.resize(count);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
-        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, I.readColor.data());
-        glReadPixels(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, I.readDepth.data());
+        I.readDepth.resize(count);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, I.distFbo);
+        glReadPixels(0, 0, w, h, GL_RED, GL_FLOAT, I.readDepth.data());
+        if (rgbaOut != nullptr) {   // colour only when the CPU will use it this frame (#205)
+            I.readColor.resize(count);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, I.loFbo);
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, I.readColor.data());
+        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
     }
 
     PERF_SCOPE("w3d flip+depth convert");
-    // GL rows run bottom-up; depth goes back to distance along the view axis.
-    const uint32_t* color = I.readColor.data();
-    const float* depth = I.readDepth.data();
+    // GL rows run bottom-up. The distance pass put the view-axis distance in, negated on ground.
+    const uint32_t* color = rgbaOut != nullptr ? I.readColor.data() : nullptr;
+    const float* dist = I.readDepth.data();
     parallelFor(0, h, [&](int yBegin, int yEnd) {
         for (int y = yBegin; y < yEnd; y++) {
             const size_t src = static_cast<size_t>(h - 1 - y) * w, dst = static_cast<size_t>(y) * w;
             for (int x = 0; x < w; x++) {
-                const uint32_t c = color[src + x];
-                rgbaOut[dst + x] = c | 0xFF000000u;
-                const float d = depth[src + x];
-                const bool solid = d < 0.99999f;
-                const float dist = solid ? Bz / ((2 * d - 1) - A) : 1e9f;
-                const bool groundPx = (c >> 24) < 128;
-                depthOut[dst + x] = groundPx ? 1e9f : dist;
+                if (color != nullptr) {
+                    rgbaOut[dst + x] = color[src + x] | 0xFF000000u;
+                }
+                const float d = dist[src + x];
+                const bool groundPx = d < 0;
+                depthOut[dst + x] = groundPx ? 1e9f : d;
                 if (groundOut) {
-                    groundOut[dst + x] = groundPx ? dist : 1e9f;
+                    groundOut[dst + x] = groundPx ? -d : 1e9f;
                 }
             }
         }
