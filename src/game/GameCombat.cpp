@@ -599,12 +599,10 @@ void Game::strikeMelee() {
     if (best != nullptr) {
         Enemy& e = *best;
         const double ex = e.x, ey = e.y;
-        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524.)
+        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524. #746: so there is no
+        // "survived the hit" case: the stun-and-stop-firing branch that followed could never run, and MeleeDef::stun
+        // is gone with it. md.damage still breaks props and doors.)
         const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
-        if (!killed) {
-            e.stun = std::max(e.stun, md.stun);
-            e.burstLeft = 0;
-        }
         hitMarkerT = 0.22;
         hitMarkerKill = killed;
         hitSound(false, hitMarkerKill);
