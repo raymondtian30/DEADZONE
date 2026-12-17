@@ -686,7 +686,26 @@ void Audio::setRain(bool on, float volume) {
         impl_->rainOn = false;
         return;
     }
+    auto buildRain = [&](const Wave& wave, bool seamless) {
+        impl_->rain[0] = impl_->device.fromWave(wave);
+        if (!IsSoundValid(impl_->rain[0])) return false;
+#ifdef DEADZONE_MINIAUDIO
+        if (seamless) {
+            SetSoundLooping(impl_->rain[0], true);
+            impl_->deviceLoopsRain = true;
+            return true;
+        }
+#else
+        (void)seamless;
+#endif
+        impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
+        if (IsSoundValid(impl_->rain[1])) return true;
+        UnloadSound(impl_->rain[0]);
+        impl_->rain[0] = {};
+        return false;
+    };
     if (!impl_->rainBuilt) {
+        impl_->deviceLoopsRain = false;
         // A recorded loop (assets/sounds/rain_loop.wav, made by tools/fetch_openverse_sounds.py) wins over the synthesised bed.
         const std::string rainFile = impl_->assetsDir + "/sounds/rain_loop.wav";
         if (FileExists(rainFile.c_str())) {
@@ -699,29 +718,25 @@ void Audio::setRain(bool on, float volume) {
 #ifndef DEADZONE_MINIAUDIO
                 WaveFormat(&rw, rw.sampleRate, 16, 1);
 #endif
-                const int rn = static_cast<int>(rw.frameCount);
-                // the file is already a seamless loop (end cross-faded into its start): no fade, no overlap
-                impl_->rainOverlap = 0.0;
-                impl_->rainLen = static_cast<double>(rn) / rw.sampleRate;
-                impl_->rain[0] = impl_->device.fromWave(rw);
-#ifdef DEADZONE_MINIAUDIO
-                SetSoundLooping(impl_->rain[0], true);
-                impl_->deviceLoopsRain = IsSoundValid(impl_->rain[0]);
-#else
-                impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
-#endif
-                impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
+                if (IsWaveValid(rw) && rw.sampleRate > 0 && buildRain(rw, true)) {
+                    // Only a playable recording may replace the synthesized loop timing.
+                    impl_->rainOverlap = 0.0;
+                    impl_->rainLen = static_cast<double>(rw.frameCount) / rw.sampleRate;
+                    impl_->rainBuilt = true;
+                }
             }
             UnloadWave(rw);
         }
     }
     if (!impl_->rainBuilt) {
+        impl_->rainLen = 3.0;
+        impl_->rainOverlap = 0.14;
         const int rate = 22050;
         const int n = static_cast<int>(impl_->rainLen * rate);
         std::vector<int16_t> data(static_cast<size_t>(n));
         Rng rng(4242);
         double lp1 = 0, lp2 = 0;
-        const int fade = static_cast<int>(0.14 * rate);
+        const int fade = static_cast<int>(impl_->rainOverlap * rate);
         for (int i = 0; i < n; i++) {
             double w = rng.nextDouble() * 2.0 - 1.0;
             lp1 += (w - lp1) * 0.42;      // roll off the highest hiss
@@ -744,9 +759,7 @@ void Audio::setRain(bool on, float volume) {
         w.sampleSize = 16;
         w.channels = 1;
         w.data = data.data();
-        impl_->rain[0] = impl_->device.fromWave(w);   // copies the samples
-        impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
-        impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
+        impl_->rainBuilt = buildRain(w, false);
     }
     if (impl_->deviceLoopsRain) {
         SetSoundVolume(impl_->rain[0], impl_->rainVol);

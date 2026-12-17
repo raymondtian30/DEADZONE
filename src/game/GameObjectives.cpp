@@ -99,10 +99,12 @@ void Game::setupObjectives(const MapLayout& layout) {
     }
     const auto first = std::find_if(objectives_.begin(), objectives_.end(), [](const Objective& o) { return !o.primary; });
     if (first != objectives_.end()) {
-        banner = "OPTIONAL OBJECTIVE: " + std::string(objective::name(static_cast<objective::Kind>(first->kind)));
-        bannerRadio = std::string("RADIO: ") + (first->kind == static_cast<int>(objective::Kind::Intel)
-                          ? "INTEL IS SOMEWHERE IN THE FIRST SECTIONS. BRING IT OUT."
-                          : "THERE IS A WEAPONS CACHE ON SITE. BLOW IT.");
+        const bool mixed = std::any_of(first, objectives_.end(), [&](const Objective& o) {
+            return !o.primary && o.kind != first->kind;
+        });
+        banner = mixed ? "OPTIONAL OBJECTIVES: INTEL AND CACHE"
+                       : "OPTIONAL OBJECTIVE: " + std::string(objective::name(static_cast<objective::Kind>(first->kind)));
+        bannerRadio = objectiveSuffix("RADIO: ");
         bannerT = 6.0;
     }
 }
@@ -256,7 +258,7 @@ std::string Game::objectiveHint(const Objective& o, const std::string& key) cons
     return "HOLD " + key + "  PLANT CHARGE";
 }
 
-std::string Game::objectiveSuffix() const {
+std::string Game::objectiveSuffix(const std::string& prefix) const {
     // Intel jobs are grouped (#555): one entry naming the sections still holding intel, one counting what is carried.
     std::vector<int> intelSections;
     int carried = 0;
@@ -300,7 +302,7 @@ std::string Game::objectiveSuffix() const {
     parts.insert(parts.begin(), intel.begin(), intel.end());
     std::string s;
     for (const std::string& p : parts) {
-        s += s.empty() ? "   |   OPTIONAL: " : ", ";
+        s += s.empty() ? prefix : ", ";
         s += p;
     }
     return s;
