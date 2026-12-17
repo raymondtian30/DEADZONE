@@ -7268,6 +7268,42 @@ TEST(a_restart_while_crouched_and_leaning_starts_standing_and_can_jump) {
     CHECK(t.player().jumpV > 0);
 }
 
+// A soldier on the stairs when you change floors still arrives (#512): on the floor you left he joins that floor's
+// stored soldiers, on the floor you reach he joins this one. Nobody is left on the flight for the stage to wait on.
+TEST(a_soldier_mid_flight_when_you_change_floors_still_arrives) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) return;
+    std::unique_ptr<GameTest> t(tp);
+    t->clearAllSoldiers();
+    Rng r(5);
+    Enemy e(up.rect.x + up.rect.width / 2.0, up.rect.y + up.rect.height / 2.0, r);
+    e.id = 9001;
+    e.stage = 0;
+    Transit down{e, 0, 3.0, {e.x, e.y}, {e.x, e.y}, false};   // coming down to the ground floor
+    down.fromLevel = up.toLevel;
+    down.total = down.t;
+    t->transits().push_back(down);
+    e.id = 9002;
+    Transit rising{e, up.toLevel, 3.0, {e.x, e.y}, {e.x, e.y}, false};   // going up to the floor you climb to
+    rising.fromLevel = 0;
+    rising.total = rising.t;
+    t->transits().push_back(rising);
+    const int left = t->stageLeft(0);
+    CHECK(left == 2);
+    t->climb(up);   // off the ground floor while both are on the stairs
+    CHECK(t->level() == up.toLevel);
+    t->run(4.0);
+    CHECK(t->transitCount() == 0);
+    auto has = [](const std::vector<Enemy>& v, int id) {
+        return std::any_of(v.begin(), v.end(), [id](const Enemy& x) { return x.id == id && !x.dead; });
+    };
+    CHECK(has(t->enemiesOn(0), 9001));   // stored with the ground floor
+    CHECK(has(t->enemies(), 9002));      // here, on this floor
+    CHECK(t->stageLeft(0) == left);      // still counted, so killing them clears the section
+}
+
 TEST(a_grenade_on_a_far_floor_still_goes_off) {
     GameTest* tp = nullptr;
     Stair up{};
