@@ -349,7 +349,7 @@ void MeshData::frustum(float cx, float cy, float z0, float z1, float r0, float r
     }
 }
 
-void MeshData::wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m) {
+void MeshData::wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m, int exposedSide) {
     const float kTwoPi = 6.2831853f;
     // The axle runs across the car: along y for a car lying along x.
     auto at = [&](float a, float side, float* p, float* nrm) {
@@ -377,6 +377,8 @@ void MeshData::wheel(float cx, float cy, float cz, float r, float halfWidth, boo
         }
     }
     for (float side : {-halfWidth, halfWidth}) {
+        // An inset detail only needs its outward cap. Zero keeps both ends.
+        if (side * exposedSide < 0) continue;
         const float sn[3] = {alongX ? 0.0f : (side < 0 ? -1.0f : 1.0f), alongX ? (side < 0 ? -1.0f : 1.0f) : 0.0f, 0};
         const uint32_t centre = static_cast<uint32_t>(v.size());
         float p[3], nr[3];
