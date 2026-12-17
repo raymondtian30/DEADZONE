@@ -122,7 +122,6 @@ void Game::resetRound() {
     extractT_ = extractNoiseT_ = 0;
     lzWaveT_ = -1;
     boardT_ = 0;
-    resetAlert();
     music_.calm();   // a new round starts with the quiet layer
     musicDeathPlayed_ = false;
     inspectT = -1;
@@ -171,9 +170,12 @@ void Game::resetRound() {
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
+    player.score = 0;
+    scoreFade_ = {};
     kills = shotsFired = shotsHit = 0;
     mission_ = prog::MissionStats();
     mission_.xpStart = profile_.xp;
+    resetAlert();   // Snapshot detections from this round.
     endT_ = 0;
     throwT = 0;
     deathCause.clear();
@@ -663,6 +665,7 @@ void Game::selectWeapon(int weapon) {
 
 // Fresh ammo, fire modes and utilities for the chosen loadout.
 void Game::applyLoadout() {
+    heldGunValid_ = false;   // a new kit: the gun in hand is built afresh, not matched by key (#521)
     player.slotWeapon[0] = kit.primary;
     player.slotWeapon[1] = kit.secondary;
     player.melee = kit.melee;
