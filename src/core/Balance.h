@@ -864,7 +864,9 @@ inline constexpr double AIR_ACCEL = 70.0;       // units/s^2: in the air the key
 inline constexpr double JUMP_TAKEOFF_PUSH = 160.0; // units/s: the push off adds up to this toward the held keys (no more than walking pace)
 inline constexpr double LAND_SLOW_MUL = 0.55;   // just after landing you move at this share of your pace...
 inline constexpr double LAND_SLOW_TIME = 0.2;   // ...for this long (s), easing back to full pace...
-inline constexpr double LAND_SLOW_PER_SPEED = 0.05; // ...plus this per unit of landing speed (a jump is ~2.9)
+// ...plus this per unit of landing speed (wall heights a second). #749: a jump on flat ground lands at JUMP_SPEED,
+// about 1.45 (not 2.9): about 0.07 s more; a storey's drop lands at about 3.7 to 4.4, about 0.2 s more (under LAND_SLOW_MAX).
+inline constexpr double LAND_SLOW_PER_SPEED = 0.05;
 inline constexpr double LAND_SLOW_MAX = 0.6;    // s: the longest slowdown (a storey's drop)
 inline constexpr double JUMP_COOLDOWN = 0.3;    // s after a landing before the next jump: no bunny hopping
 inline constexpr int MAX_SHOTS_PER_STEP = 4;   // held fire: rounds that may come out in one simulation step (#117)
@@ -924,7 +926,9 @@ inline constexpr double FLINCH_PER_DMG = 0.0006;    // radians of kick per healt
 inline constexpr double FLINCH_MAX = 0.035;         // radians: no single hit kicks more than 2 degrees
 inline constexpr double FLINCH_MAX_OFFSET = 0.05;   // radians: the view is never pushed further than this by a burst of hits
 inline constexpr double FLINCH_YAW_SHARE = 0.7;     // the sideways kick as a share of the upward one, for a hit straight from the side
-inline constexpr double LAND_DIP_PER_SPEED = 0.02;  // wall heights the eye drops per unit of landing speed (a jump is ~0.06)
+// Wall heights the eye drops per unit of landing speed. #749: a jump on flat ground lands at about 1.45, so its dip
+// is about 0.03 (not 0.06); a storey's drop (3.7 to 4.4) dips about 0.07 to 0.09, just under LAND_DIP_MAX.
+inline constexpr double LAND_DIP_PER_SPEED = 0.02;
 inline constexpr double LAND_DIP_MAX = 0.1;         // wall heights: the deepest dip (a storey's drop)
 inline constexpr double LAND_DIP_RATE = 14.0;       // spring rate (1/s): the eye is back up in about 0.4 s
 inline constexpr double LAND_PITCH_PER_SPEED = 0.004; // radians of downward view kick per unit of landing speed (a comfort option: scaled by hit flinch)
