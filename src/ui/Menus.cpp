@@ -97,7 +97,7 @@ RGBA zoneTint(ZoneType z) {
 
 MenuInput readMenuInput() {
     MenuInput in;
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     in.mx = m.x;
     in.my = m.y;
     in.esc = IsKeyPressed(KEY_ESCAPE);
@@ -537,11 +537,7 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile& profile) {
             kit_.melee = hoverMelee_;
         } else if (hoverUtil_ >= 0) {
             // One more of that utility (right-click: one fewer). Past the first three, each takes a backpack slot.
-            loadout::Loadout t = kit_;
-            t.utils[hoverUtil_] = std::min(bal::MAX_UTILS, t.utils[hoverUtil_] + 1);
-            if (pack::fits(t)) {
-                kit_ = t;
-            }
+            if (pack::utilityAdd(kit_, hoverUtil_) == pack::UtilityAdd::Available) ++kit_.utils[hoverUtil_];
         } else if (hoverRandom_) {
             randomizeLoadout(profile);
         }
@@ -571,6 +567,29 @@ double lookX(int row, int i) { return kCharX + i * (lookW(row) + 8); }
 } // namespace
 
 MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) {
+    const bool overFigure = inside(mx, my, 58, 190, 364, 454);
+    if (!overFigure || !IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) charTurning_ = false;
+    if (!overFigure || !IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) charPanning_ = false;
+    if (overFigure) {
+        const Vector2 d = GetMouseDelta();
+        if (charTurning_) charYaw_ += d.x * 0.014;
+        if (charPanning_) {
+            charPanX_ += d.x;
+            charPanY_ += d.y;
+        }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) charTurning_ = true;
+        if (IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) charPanning_ = true;
+        // Scale about the cursor so the selected detail stays in view.
+        const double zoom = std::clamp(charZoom_ * std::pow(1.15, GetMouseWheelMove()), 1.0, 5.0);
+        const double scale = zoom / charZoom_;
+        charPanX_ = std::clamp((240 + charPanX_ - mx) * scale + mx - 240, -160 * (zoom - 1), 160 * (zoom - 1));
+        charPanY_ = std::clamp((636 + charPanY_ - my) * scale + my - 636, 0.0, 450 * (zoom - 1));
+        charZoom_ = zoom;
+    }
+    if (inside(mx, my, 314, 164, 104, 22) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        charYaw_ = charPanX_ = charPanY_ = 0;
+        charZoom_ = 1;
+    }
     hoverCharTab_ = -1;
     for (int i = 0; i < 2; i++) {
         if (inside(mx, my, 60 + i * 78, 164, 72, 22)) {
@@ -656,6 +675,7 @@ constexpr double kSmithStageX = 316, kSmithStageW = 834;
 
 const char* const kRailNames[6] = {"TOP RAIL", "RIGHT RAIL", "LEFT RAIL", "UNDER RAIL", "MUZZLE", "MAGAZINE"};
 constexpr double kRailRowH = 26, kRailMenuW = 250;
+constexpr size_t kRailRows = static_cast<size_t>((HEIGHT - 60 - 10 - 30) / kRailRowH);
 // The handguard side each clickable rail is (the top rail carries the optic).
 constexpr int kSpotSide[6] = {-1, attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM, -1, -1};
 constexpr int kSpotCount = 6;
@@ -955,11 +975,11 @@ std::vector<int> MainMenu::smithMenuIds() const {
 }
 
 bool MainMenu::smithMenuEntry(size_t i, double& x, double& y) const {
-    if (railMenu_ < 0 || i >= railEntries(smithWeapon_, railMenu_, menuFit_).size()) {
+    if (railMenu_ < 0 || i < railFirst_ || i - railFirst_ >= kRailRows || i >= railEntries(smithWeapon_, railMenu_, menuFit_).size()) {
         return false;
     }
     x = railMenuX_ + kRailMenuW / 2;
-    y = railMenuY_ + 24 + static_cast<double>(i) * kRailRowH + kRailRowH / 2;
+    y = railMenuY_ + 24 + static_cast<double>(i - railFirst_) * kRailRowH + kRailRowH / 2;
     return true;
 }
 
@@ -1022,7 +1042,7 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
 
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverSmithWeapon_ = -1;
-    if (inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
+    if (railMenu_ < 0 && inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
         scrollGunList(2, testMouse_ ? 0.0 : -GetMouseWheelMove(), WEAPON_COUNT);
     }
     for (int i = 0; i < WEAPON_COUNT; i++) {
@@ -1080,8 +1100,15 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fitNow);
-        for (size_t i = 0; i < entries.size(); i++) {
-            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + i * kRailRowH, kRailMenuW, kRailRowH)) {
+        const size_t last = entries.size() - std::min(entries.size(), kRailRows);
+        railFirst_ = std::min(railFirst_, last);
+        if (last && !testMouse_) {
+            const float wheel = GetMouseWheelMove();
+            if (wheel < 0 && railFirst_ < last) ++railFirst_;
+            if (wheel > 0 && railFirst_ > 0) --railFirst_;
+        }
+        for (size_t i = railFirst_; i < std::min(entries.size(), railFirst_ + kRailRows); i++) {
+            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + (i - railFirst_) * kRailRowH, kRailMenuW, kRailRowH)) {
                 hoverRailEntry_ = static_cast<int>(i);
             }
         }
@@ -1154,7 +1181,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     if (lmbPressed() && hoverSpot_ >= 0) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-        const double rows = static_cast<double>(railEntries(smithWeapon_, hoverSpot_, fitNow).size());
+        railFirst_ = 0;
+        const double rows = std::min(kRailRows, railEntries(smithWeapon_, hoverSpot_, fitNow).size());
         railMenuY_ = std::max(60.0, std::min(spotY_[hoverSpot_] - 20, 790.0 - 30 - rows * kRailRowH));   // (on screen: 60..790)
         return MenuAction::None;
     }
@@ -1211,7 +1239,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             const int slot = dragSlot(dragMount_);
             railMenu_ = kPartMenu + slot;
             railMenuX_ = std::min(mx + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-            const double rows = static_cast<double>(railEntries(smithWeapon_, railMenu_, fitNow).size());
+            railFirst_ = 0;
+            const double rows = std::min(kRailRows, railEntries(smithWeapon_, railMenu_, fitNow).size());
             railMenuY_ = std::max(60.0, std::min(my - 20, 790.0 - 30 - rows * kRailRowH));
         }
         dragMount_ = 0;
@@ -1502,14 +1531,19 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
 
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
-        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + entries.size() * kRailRowH, 10, 245);
+        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + std::min(kRailRows, entries.size()) * kRailRowH, 10, 245);
         g.setFont(12, true);
         g.setColor(kGold);
         g.drawString(railMenu_ >= kPartMenu ? attach::def(fit[railMenu_ - kPartMenu]).name : kRailNames[railMenu_],
                      railMenuX_ + 12, railMenuY_ + 19);
-        for (size_t i = 0; i < entries.size(); i++) {
+        const size_t end = std::min(entries.size(), railFirst_ + kRailRows);
+        if (entries.size() > kRailRows) {
+            rightAligned(g, "SCROLL " + std::to_string(railFirst_ + 1) + "-" + std::to_string(end)
+                         + "/" + std::to_string(entries.size()), railMenuX_ + kRailMenuW - 10, railMenuY_ + 19);
+        }
+        for (size_t i = railFirst_; i < end; i++) {
             const RailEntry& e = entries[i];
-            const double y = railMenuY_ + 24 + i * kRailRowH;
+            const double y = railMenuY_ + 24 + (i - railFirst_) * kRailRowH;
             const bool hot = hoverRailEntry_ == static_cast<int>(i);
             if (hot) {
                 g.setColor(RGBA(255, 255, 255, 40));
@@ -1568,7 +1602,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         constexpr double kW = 210;
         const double h = 30 + 16.0 * std::max<size_t>(delta.size(), 1);
         const double px = railMenuX_ + kRailMenuW + 6 + kW <= WIDTH - 10 ? railMenuX_ + kRailMenuW + 6 : railMenuX_ - kW - 6;
-        const double py = std::max(60.0, std::min(railMenuY_ + 24 + hoverRailEntry_ * kRailRowH - 4, 790.0 - h));
+        const double py = std::max(60.0, std::min(railMenuY_ + 24 + (hoverRailEntry_ - static_cast<int>(railFirst_)) * kRailRowH - 4, 790.0 - h));
         panel(g, px, py, kW, h, 10, 245);
         g.setFont(11, true);
         g.setColor(kGold);
@@ -1651,7 +1685,7 @@ MenuAction MainMenu::update(Profile& profile) {
 }
 
 MenuAction MainMenu::updateFrame(Profile& profile) {
-    Vector2 m = GetMousePosition();
+    Vector2 m = menuInput::pointerPosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
     if (quitPrompt_.isOpen()) {
         return quitStep(readMenuInput());   // the prompt takes every key and click
@@ -1748,15 +1782,21 @@ void MainMenu::previewMap(int layout, const env::Setting& sky) {
     weatherSel_ = sky.weather >= 0 && sky.weather < env::WEATHER_COUNT ? sky.weather : env::WEATHER_COUNT;
 }
 
-std::vector<std::string> MainMenu::briefingLines() const {
+std::vector<std::string> MainMenu::briefingLines(bool freeRoam) const {
     const MapLayout& map = cards_[selected_].preview;
     std::vector<std::string> lines;
     if (selected_ == 0) {
         lines.emplace_back("RANDOM DEPLOYMENT");
         lines.emplace_back("Map and mission type will be revealed on arrival.");
     } else if (map.stages.empty()) {
-        lines.emplace_back("FREE ROAM");
-        lines.emplace_back("Explore the area at your own pace.");
+        if (freeRoam) {
+            lines.emplace_back("FREE ROAM");
+            lines.emplace_back("Explore the area at your own pace.");
+        } else {
+            lines.emplace_back("OPERATION  /  1 SECTION");
+            lines.emplace_back(Game::standardOperationTitle(map.layout));
+            lines.emplace_back("Return to the marked extraction point after clearing the area.");
+        }
         const double area = map.compound.width > 0 ? double(map.compound.width) * map.compound.height : double(map.width) * map.height;
         const int base = std::max(bal::ENEMY_COUNT, int(std::lround(bal::ENEMY_COUNT * area / (double(MAP_W) * MAP_H))));
         lines.push_back("Main garrison estimate: " + std::to_string(int(std::lround(base * difficulty::scales(difficultySel_).garrison))));
@@ -1768,10 +1808,10 @@ std::vector<std::string> MainMenu::briefingLines() const {
         }
         lines.push_back("OPERATION  /  " + objective::sectionCount(map.stages.size()) +
                         "  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
-        const std::vector<objective::Goal> goals = objective::pickGoals(map.objectiveKey(), int(map.stages.size()));
-        for (size_t i = 0; i < map.stages.size(); ++i)   // each section's title, or its goal there (#97)
-            lines.push_back(std::to_string(i + 1) + ". " + objective::goalLine(goals[i], map.stages[i].title));
-        lines.emplace_back("Extract at the marked point after the last section.");
+        // The preview has its own seed. Only the deployed layout knows the actual goals.
+        for (size_t i = 0; i < map.stages.size(); ++i)
+            lines.push_back(std::to_string(i + 1) + ". " + objective::placeOf(map.stages[i].title));
+        lines.emplace_back("Objectives confirmed on deployment. Extract after the last section.");
     }
     if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");
     else if (weatherSel_ == env::RAIN || weatherSel_ == env::STORM) lines.emplace_back("Rain masks movement noise.");
@@ -1781,7 +1821,7 @@ std::vector<std::string> MainMenu::briefingLines() const {
     return lines;
 }
 
-void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const {
+void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level, bool freeRoam) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
     const bool hot = i == hover_;
@@ -1850,7 +1890,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     if (i > 0) {
         g.setFont(11, true);
         g.setColor(kGold);
-        centered(g, c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
+        centered(g, freeRoam && c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
     }
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
@@ -1920,7 +1960,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level);
+        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level, game.freeRoamEnabled());
     }
     g.clearClip();
 
@@ -1960,7 +2000,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const auto brief = briefingLines();
+    const auto brief = briefingLines(game.freeRoamEnabled());
     for (size_t k = 0; k < brief.size(); ++k) {
         g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
@@ -2211,8 +2251,12 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         const std::string cnt = "x" + std::to_string(kit_.utils[i]);
         g.drawString(cnt, kColR + 120, y + kUtilH - 6);
         g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, hot ? 200 : 110));
-        g.drawString("CLICK +1   RIGHT-CLICK -1", kColR + 120 + g.stringWidth(cnt) + 14, y + kUtilH - 6);
+        const auto add = pack::utilityAdd(kit_, i);
+        std::string hint = add == pack::UtilityAdd::PackFull ? "PACK FULL"
+                         : add == pack::UtilityAdd::AtLimit ? "AT LIMIT" : "CLICK +1";
+        if (sel) hint += "   RIGHT-CLICK -1";
+        g.setColor(add == pack::UtilityAdd::Available ? RGBA(255, 255, 255, hot ? 200 : 140) : kGold);
+        g.drawString(hint, kColR + 120 + g.stringWidth(cnt) + 10, y + kUtilH - 6);
         if (!profile.unlocked(prog::UTIL, i)) {
             lockOverlay(g, kColR, y, kColRW, kUtilH, 14, prog::requiredRank(prog::UTIL, i));
         }
@@ -2290,13 +2334,21 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     }
 }
 
-void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
+void MainMenu::drawCharacterTab(Canvas& g, double /*time*/, const Profile& profile, const Game& game) const {
     // Soldier preview.
     panel(g, 50, 160, 380, 530, 16, 170);
     g.fillVerticalGradient(58, 168, 364, 514, RGBA(255, 255, 255, 10), RGBA(0, 0, 0, 70));
     g.setColor(RGBA(0, 0, 0, 90));
-    g.fillOval(120, 622, 240, 30);
-    game.drawCharacterPreview(g, 240, 640, 430, profile, time);
+    g.setClip(58, 190, 364, 454);
+    g.fillOval(120 + charPanX_, 618 + charPanY_, 240, 30);
+    game.drawCharacterPreview(g, 240 + charPanX_, 636 + charPanY_, 416 * charZoom_, profile, charYaw_);
+    g.clearClip();
+    g.setColor(RGBA(255, 255, 255, 36));
+    g.fillRoundRect(314, 164, 104, 22, 9, 9);
+    g.setFont(11, true);
+    g.setColor(pal::White);
+    centered(g, "RESET VIEW", 366, 179);
+    centered(g, "RMB  rotate     MMB  pan     Wheel  zoom", 240, 656);
     // Two pages: the gear you buy and the look you pick.
     for (int i = 0; i < 2; i++) {
         const bool sel = charPage_ == i;
@@ -2743,13 +2795,17 @@ struct SettingsRow {
     int section;
 };
 
-const char* const kSectionNames[4] = {"CONTROLS", "AUDIO", "COMFORT", "CONTROLLER"};
 // The settings come on pages (#98): the tabs under the title pick one. A section sits on one page.
-constexpr int kSettingsPages = 3;
-const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO", "CONTROLLER"};
-constexpr int kSectionPage[4] = {0, 1, 0, 2};
+const char* const kSectionNames[] = {"CONTROLS", "AUDIO", "COMFORT", "CONTROLLER", "WINDOW"};
+constexpr int kSectionPage[] = {0, 1, 0, 2, 3};
+const char* const kPageNames[] = {"GAME", "AUDIO", "CONTROLLER", "DISPLAY"};
+constexpr int kSettingsPages = sizeof(kPageNames) / sizeof(kPageNames[0]);
+constexpr int kSettingsSections = sizeof(kSectionNames) / sizeof(kSectionNames[0]);
+static_assert(sizeof(kSectionPage) / sizeof(kSectionPage[0]) == kSettingsSections);
 
-enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND,
+    R_DISPLAY_MODE, R_WINDOW_RESOLUTION,
+    R_COUNT };
 
 constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2785,6 +2841,8 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
     {"COLOR BLIND PALETTE", RowKind::Choice, settings::CB_COUNT, 2},
+    {"WINDOW MODE", RowKind::Choice, settings::DISPLAY_MODE_COUNT, 4},
+    {"WINDOWED RESOLUTION", RowKind::Choice, settings::kWindowResolutionCount, 4},
 };
 
 constexpr double kPanelW = 760;
@@ -2920,6 +2978,8 @@ int choiceValue(const Settings& s, int row) {
         case R_LENS: return s.lens;
         case R_HUD: return s.hud;
         case R_COLORBLIND: return s.colorblind;
+        case R_DISPLAY_MODE: return s.displayMode;
+        case R_WINDOW_RESOLUTION: return s.windowResolution;
         default: return s.lightning;
     }
 }
@@ -2938,11 +2998,21 @@ void setChoice(Settings& s, int row, int v) {
         case R_LENS: s.lens = v; break;
         case R_HUD: s.hud = v; break;
         case R_COLORBLIND: s.colorblind = v; break;
+        case R_DISPLAY_MODE: s.displayMode = v; break;
+        case R_WINDOW_RESOLUTION: s.windowResolution = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
 }
-const char* choiceName(int row, int i) {
+std::string choiceName(int row, int i) {
+    if (row == R_DISPLAY_MODE) {
+        constexpr const char* names[] = {"WINDOWED", "BORDERLESS", "FULLSCREEN"};
+        return names[i];
+    }
+    if (row == R_WINDOW_RESOLUTION) {
+        const auto size = settings::kWindowResolutions[i];
+        return std::to_string(size.width) + " x " + std::to_string(size.height);
+    }
     if (row == R_PAD_INVERT || row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row >= R_CROUCH_MODE && row <= R_AIM_MODE) return settings::holdModeName(i);
@@ -3080,7 +3150,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     if (keysPage_) {
         return updateKeys(s);
     }
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     const Settings before = s;
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
@@ -3182,7 +3252,8 @@ MenuAction SettingsMenu::update(Settings& s) {
                          before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
-                         before.hud != s.hud || before.colorblind != s.colorblind;
+                         before.hud != s.hud || before.colorblind != s.colorblind ||
+                         before.displayMode != s.displayMode || before.windowResolution != s.windowResolution;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
@@ -3208,7 +3279,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         centered(g, kPageNames[p], tabX(p) + kPageTabW / 2.0, kPageTabY + kPageTabH - 8);
     }
 
-    for (int sec = 0; sec < 4; sec++) {
+    for (int sec = 0; sec < kSettingsSections; sec++) {
         if (kSectionPage[sec] != page_) {
             continue;
         }
@@ -3289,6 +3360,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         g.drawString(page_ == 2 ? "Raise dead zones to prevent drift. A higher curve slows small movements for fine aim."
                                 : page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
                                   "flashes, OFF removes them."
+                                : page_ == 3 ? "ALT + ENTER toggles fullscreen. Windowed sizes fit within the desktop."
                                 : "EFFECTS: guns, footsteps, doors. VOICES: callouts, radio, cries. A moved slider plays a "
                                   "sample.", kPanelX + 36, y);
     }
@@ -3304,7 +3376,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {
     using settings::ACTION_COUNT;
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
     lastMy_ = m.y;
@@ -3484,7 +3556,7 @@ MenuAction DebriefMenu::update(double dt) {
     if (fresh) {
         return MenuAction::None;
     }
-    Vector2 m = GetMousePosition();
+    Vector2 m = menuInput::pointerPosition();
     const int at = itemAt(m.x, m.y);
     if (at >= 0) {
         hover_ = at;

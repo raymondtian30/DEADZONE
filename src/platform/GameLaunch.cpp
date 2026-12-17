@@ -399,8 +399,8 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     if (debriefShot >= 0) {
         game.demoDebriefForShot(debriefShot == 1);   // last: a mission's worth of numbers, then the end
     }
-    if (pauseShot) {
-        game.skipFade();   // paused at once: the level's fade-in would never run (it advances only in play)
+    if (pauseShot || packShot) {
+        game.skipFade();   // Both overlays freeze the background before the first gameplay update.
     }
 }
 

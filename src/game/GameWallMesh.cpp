@@ -50,6 +50,11 @@ void leafCluster(w3d::MeshData& m, float cx, float cy, float cz, float rad, floa
         const float u[3] = {std::cos(ya) * s, std::sin(ya) * s, 0};
         const float v[3] = {-std::sin(ya) * std::sin(tilt) * s, std::cos(ya) * std::sin(tilt) * s, std::cos(tilt) * s};
         const uint32_t shade = ((h >> 20) & 1) ? leaf : (leaf & 0xfefefe) + 0x080a04;
+        // Keep the leaf centre within reach of a visible twig even when
+        // the random card faces edge-on or the crown clamp moves it.
+        const float origin[3] = {cx, cy, cz};
+        if (std::hypot(c[0]-cx, c[1]-cy, c[2]-cz) > s * .38f)
+            m.limb(origin, c, std::max(1.6f, s*.052f), std::max(1.f, s*.026f), 4, 0x746454, w3d::kBark);
         m.card(c, u, v, shade);
     }
 }
@@ -438,7 +443,7 @@ struct Game::WallMeshBuilder {
         } else {
             carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top,
                     wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
-                    (tint & kTintCarGlassOut) != 0);
+                    (tint & kTintCarGlassOut) != 0, ((tint & 7) % 5) % 2 != 0);
         }
         placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
     }
@@ -531,11 +536,90 @@ struct Game::WallMeshBuilder {
         }
     }
 
+    // Four square legs inset from the corners, from the floor to z1.
+    void legs(float inset, float side, float z1, uint32_t rgb, w3d::Mat mt) const {
+        m.box(x0 + inset, y0 + inset, 0, x0 + inset + side, y0 + inset + side, z1, rgb, mt);
+        m.box(x1 - inset - side, y0 + inset, 0, x1 - inset, y0 + inset + side, z1, rgb, mt);
+        m.box(x0 + inset, y1 - inset - side, 0, x0 + inset + side, y1 - inset, z1, rgb, mt);
+        m.box(x1 - inset - side, y1 - inset - side, 0, x1 - inset, y1 - inset, z1, rgb, mt);
+    }
+
+    // A clinic bed (Furniture::Bed): a steel frame on legs, a white mattress and a pillow at the head, a blue
+    // blanket over the foot half, a headboard rail.
+    void appendBed() const {
+        using namespace w3d;
+        const float frame = top * 0.45f, mat = top - 1.5f;
+        legs(1, 3, frame, 0x8c9096, kPlastic);
+        m.box(x0, y0, frame, x1, y1, frame + 2.5f, 0x9a9ea4, kPlastic);                        // frame
+        m.box(x0 + 1, y0 + 1, frame + 2.5f, x1 - 1, y1 - 1, mat, 0xe8e8e2, kFabric);           // mattress
+        const float L = alongX ? x1 - x0 : y1 - y0;
+        const float head = alongX ? x0 : y0;   // (the head is at the low end of the long side)
+        auto along = [&](float a0, float a1, float in, float z0, float z1, uint32_t rgb, Mat mt) {
+            if (alongX) m.box(a0, y0 + in, z0, a1, y1 - in, z1, rgb, mt);
+            else m.box(x0 + in, a0, z0, x1 - in, a1, z1, rgb, mt);
+        };
+        along(head + L * 0.48f, head + L - 0.5f, 0.5f, mat - 2, mat + 1.2f, 0x4a6a9a, kFabric);   // blanket
+        along(head + 4, head + L * 0.2f, 5, mat, mat + 3.5f, 0xf4f4f0, kFabric);                // pillow
+        along(head - 1, head + 1.5f, 0, frame, top + 9, 0x8c9096, kPlastic);                     // headboard
+    }
+
+    // A counter (Furniture::Counter): a closed wooden body with a kick plinth and a pale worktop that overhangs it.
+    void appendCounter() const {
+        using namespace w3d;
+        m.box(x0 + 1, y0 + 1, 0, x1 - 1, y1 - 1, 4, 0x2e2a26, kPlastic);                   // plinth
+        m.box(x0, y0, 4, x1, y1, top - 2.5f, 0x7a5636, kPlanks);                             // body
+        m.box(x0 - 1.5f, y0 - 1.5f, top - 2.5f, x1 + 1.5f, y1 + 1.5f, top, 0xcfc6b4, kPlaster, 0, false);   // worktop
+        // Panel seams down the long faces.
+        const float L = alongX ? x1 - x0 : y1 - y0;
+        for (float a = 40; a < L - 20; a += 40) {
+            if (alongX) {
+                m.box(x0 + a - 0.6f, y0 - 0.4f, 6, x0 + a + 0.6f, y1 + 0.4f, top - 5, 0x5e4228, kPlanks);
+            } else {
+                m.box(x0 - 0.4f, y0 + a - 0.6f, 6, x1 + 0.4f, y0 + a + 0.6f, top - 5, 0x5e4228, kPlanks);
+            }
+        }
+    }
+
+    // A table (Furniture::Table): a plain wooden top on four wooden legs, no drawers and nothing on it.
+    void appendTable() const {
+        using namespace w3d;
+        m.box(x0, y0, top - 3, x1, y1, top, 0x9c7048, kPlanks, 0, false);
+        m.box(x0 + 3, y0 + 3, top - 6, x1 - 3, y1 - 3, top - 3, 0x7a5636, kPlanks);   // apron
+        legs(4, 3.5f, top - 3, 0x7a5636, kPlanks);
+    }
+
+    // A workbench (Furniture::Bench): a thick butcher-block top on a steel frame with a lower shelf of parts.
+    void appendBench() const {
+        using namespace w3d;
+        m.box(x0, y0, top - 4.5f, x1, y1, top, 0xb08454, kPlanks, 0, false);
+        legs(2, 3, top - 4.5f, 0x4c5056, kPlastic);
+        m.box(x0 + 2, y0 + 2, 6, x1 - 2, y1 - 2, 7.5f, 0x5a5e64, kPlastic);   // shelf
+        const uint32_t hb = hash2(idx, 41);
+        const float a0 = alongX ? x0 : y0, L = alongX ? x1 - x0 : y1 - y0;
+        for (int k = 0; k < 3; k++) {   // a toolbox and parts bins on the shelf
+            const float p = a0 + L * (0.12f + 0.3f * k) + ((hb >> (k * 3)) & 7);
+            const float q = 10 + ((hb >> (k * 2 + 9)) & 7);
+            const uint32_t c = k == 0 ? 0xb02a22 : 0x3a5a7a;
+            if (alongX) m.box(p, y0 + 5, 7.5f, p + q, y1 - 5, 7.5f + 6 + k, c, kPlastic);
+            else m.box(x0 + 5, p, 7.5f, x1 - 5, p + q, 7.5f + 6 + k, c, kPlastic);
+        }
+        // A vice at one end of the top.
+        if (alongX) m.box(x1 - 14, y0 - 2, top, x1 - 6, y0 + 6, top + 5, 0x3a5a3a, kPlastic);
+        else m.box(x0 - 2, y1 - 14, top, x0 + 6, y1 - 6, top + 5, 0x3a5a3a, kPlastic);
+    }
+
     void appendDesk() const {
         using namespace w3d;
         if (tint & kTintCabinet) {
             appendCabinet();
             return;
+        }
+        switch (furnitureOf(tint)) {
+            case Furniture::Bed: appendBed(); return;
+            case Furniture::Counter: appendCounter(); return;
+            case Furniture::Table: appendTable(); return;
+            case Furniture::Bench: appendBench(); return;
+            case Furniture::Desk: break;
         }
         const bool positive = tint == kTintDeskPositive;
         const int turns = alongX ? (positive ? 2 : 0) : (positive ? 1 : 3);
@@ -679,6 +763,12 @@ struct Game::WallMeshBuilder {
             return;
         }
         if (scanned("street_lamp_01", x0, y0, 0, x1, y1, top)) {
+            // Both scan levels end the post at 86% of the height and start
+            // the shade at 89%. Give the thin shaft a continuous metal core
+            // and overlap the opaque socket (92–94%) inside the cutout shade.
+            const float core = std::clamp(std::min(x1 - x0, y1 - y0) * 0.15f, 1.65f, 2.5f);
+            m.cylinder(cxw, cyw, 0.04f * top, 0.93f * top, core, 8, 0x46484e, kPlastic);
+            m.frustum(cxw, cyw, 0.85f * top, 0.906f * top, core, 1.5f * core, 8, 0x393c40, kPlastic);
             if (on) m.box(cxw - 8, cyw - 8, top - 4, cxw + 8, cyw + 8, top + 2,
                           0xffe6a8, kPlastic, 0.8f);
             return;
@@ -1013,6 +1103,10 @@ struct Game::WallMeshBuilder {
             leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf, cxw, cyw,
                         cr * 1.1f, 150.0f);
         }
+        // Carry the main stem through the centres of both crown clusters.
+        const float stem[3] = {cxw + lean, cyw + leanY, trunkTop};
+        const float tip[3] = {cxw + lean, cyw + leanY, crownZ + top * .14f};
+        m.limb(stem, tip, r * .46f, r * .12f, 6, bark, kBark);
         // The crown's top and middle.
         leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf,
                     cxw, cyw, cr * 1.1f, 150.0f);
