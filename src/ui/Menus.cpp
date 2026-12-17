@@ -3100,10 +3100,35 @@ std::string keyName(int code) {
     if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
         return std::string(1, static_cast<char>(code));
     }
-    if (code >= KEY_F1 && code <= KEY_F12) {
+    // Saved bindings use GLFW codes, including keys outside the shared menu input subset.
+    if (code >= 320 && code <= 329) {
+        return "KP " + std::to_string(code - 320);
+    }
+    if (code >= KEY_F1 && code <= 314) {
         return "F" + std::to_string(code - KEY_F1 + 1);
     }
     switch (code) {
+        case 256: return "ESC";
+        case 260: return "INSERT";
+        case 261: return "DELETE";
+        case 266: return "PAGE UP";
+        case 267: return "PAGE DOWN";
+        case 268: return "HOME";
+        case 269: return "END";
+        case 280: return "CAPS LOCK";
+        case 281: return "SCROLL LOCK";
+        case 282: return "NUM LOCK";
+        case 283: return "PRINT SCREEN";
+        case 284: return "PAUSE";
+        case 330: return "KP .";
+        case 331: return "KP /";
+        case 332: return "KP *";
+        case 333: return "KP -";
+        case 334: return "KP +";
+        case 335: return "KP ENTER";
+        case 336: return "KP =";
+        case 343: case 347: return "SUPER";
+        case 348: return "MENU";
         case KEY_SPACE: return "SPACE";
         case KEY_LEFT_SHIFT: case KEY_RIGHT_SHIFT: return "SHIFT";
         case KEY_LEFT_CONTROL: case KEY_RIGHT_CONTROL: return "CTRL";
