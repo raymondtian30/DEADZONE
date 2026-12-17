@@ -13160,7 +13160,9 @@ TEST(a_soldier_right_in_your_face_or_through_a_15x_scope_is_drawn_safely_and_qui
     }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("    12 close-up soldier renders: %.1f ms\n", ms);
-    CHECK_MSG(ms < 1500, "%.0f ms", ms);   // generous: about 100 ms on an M1 under load
+    // About 100 ms on an M1. Shared CI runners took 1.5-1.7 s (more under ASan), so the bound only catches a
+    // runaway near-plane or lens case, which costs far more than a few seconds.
+    CHECK_MSG(ms < 5000, "%.0f ms", ms);
 }
 
 TEST(the_player_starts_out_of_every_soldiers_reach_and_sight_and_unseen_for_a_while) {
