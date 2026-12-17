@@ -1,6 +1,6 @@
 #include "WorldSky.h"
 #include "OgreWorld.h"
-#include "gfx/SoldierSkin.h"
+#include "gfx/SoldierOutfit.h"
 #include "Animation/OgreBone.h"
 #include "Animation/OgreSkeletonInstance.h"
 #include "OgreHlmsManager.h"
@@ -21,7 +21,7 @@
 
 namespace platform {
 // The body for one appearance: the shared bind mesh with this actor's six region colours as vertex colours.
-Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::string& key) {
+Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::string& key, w3d::SkinStyle style) {
     using namespace Ogre;
     uint8_t rgb[18];
     key.assign("world/soldier/");
@@ -31,8 +31,10 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
         key += hex[rgb[i] >> 4];
         key += hex[rgb[i] & 15];
     }
+    key += "/" + std::to_string(style.key());
     if (auto it = soldierMeshes_.find(key); it != soldierMeshes_.end()) return it->second;
-    static const auto body = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    static const auto baseBody = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    const auto body = w3d::dressSoldier(baseBody, style);
     if (body.empty()) throw std::runtime_error("Cannot load soldier bind mesh");
     const String group = ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME;
     const String name = "world/soldier";
@@ -67,6 +69,11 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
         const float material = float(int(v.mat + 0.5f) % 64);   // legacy vMatRaw % 64; no paint receiver bits
         Vertex out{{v.x, v.y, v.z}, {v.nx, v.ny, v.nz}, {rgb[3 * region], rgb[3 * region + 1], rgb[3 * region + 2], v.a},
                    {0, 0}, {material, 0, -1, -1}, {}, {}};
+        if (v.mat >= 6*128) {
+            out.colour[0] = v.r;
+            out.colour[1] = v.g;
+            out.colour[2] = v.b;
+        }
         std::copy_n(v.bone, 4, out.joints);
         std::copy_n(v.weight, 4, out.weights);
         vertices.push_back(out);
@@ -90,6 +97,11 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
     return mesh;
 }
 
+void OgreWorld::prewarmAppearances(const std::vector<w3d::SkinAppearance>& looks) {
+    std::string key;
+    for (const auto& look : looks) soldierMesh(look.colors, key, look.style);
+}
+
 void OgreWorld::prewarmSoldiers(const std::vector<std::array<float, 18>>& looks) {
     std::string key;
     for (const auto& colors : looks) soldierMesh(colors, key);
@@ -102,7 +114,7 @@ void OgreWorld::setSoldiers(const std::vector<w3d::SkinActor>& actors) {
     const Quaternion modelToOgre(Vector3::UNIT_Z, Vector3::UNIT_X, Vector3::UNIT_Y);
     std::string key;
     for (const w3d::SkinActor& actor : actors) {
-        MeshPtr mesh = soldierMesh(actor.colors, key);
+        MeshPtr mesh = soldierMesh(actor.colors, key, actor.style);
         size_t slot = 0;
         while (slot < soldiers_.size() && (used[slot] || soldiers_[slot].look != key)) ++slot;
         if (slot == soldiers_.size()) {

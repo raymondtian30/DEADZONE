@@ -1,6 +1,7 @@
 #include "core/Flashlight.h"
 #include "gfx/World3D.h"
-#include "gfx/SoldierSkin.h"
+#include "gfx/SoldierOutfit.h"
+#include <map>
 #include "gfx/WorldModel.h"
 #include "gfx/WorldMaterialTable.h"
 #include "gfx/ProceduralMaterial.h"
@@ -95,7 +96,7 @@ void main() {
     vUpperPaint = (uSkin == 0 && aPaintSurface == 2u) ? 1 : 0;
     if (uSkin != 0) {
         int region = clamp(vMatRaw / 128, 0, 5);
-        vCol.rgb = uSkinColor[region];
+        if (vMatRaw < 768) vCol.rgb = uSkinColor[region];
         vMatRaw = vMatRaw % 64;
     }
     vGlow = aGlow;
@@ -841,8 +842,7 @@ struct GpuMesh {
 struct SkinMesh {
     GLuint vao=0,vbo=0;
     GLsizei count=0;
-    void load(const std::string& path) {
-        const auto data = loadSoldierSkin(path);
+    void load(const std::vector<SkinVert>& data) {
         if (data.empty()) return;
         glGenVertexArrays(1,&vao); glGenBuffers(1,&vbo);
         glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,vbo);
@@ -929,6 +929,22 @@ struct Renderer::Impl {
     GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
     MeshData lastLeaves;   // compact local indices survive unrelated static geometry changes
     SkinMesh skin;
+    std::vector<SkinVert> baseBody;
+    std::map<int, SkinMesh> outfits;
+    const SkinMesh& dressed(const SkinStyle& style) {
+        if (!style.key()) return skin;
+        if (auto it = outfits.find(style.key()); it != outfits.end()) return it->second;
+        // Bound VRAM use across successive outfit changes.
+        if (outfits.size() >= 16) {
+            auto it = outfits.begin();
+            glDeleteBuffers(1, &it->second.vbo);
+            glDeleteVertexArrays(1, &it->second.vao);
+            outfits.erase(it);
+        }
+        auto& variant = outfits[style.key()];
+        variant.load(dressSoldier(baseBody, style));
+        return variant;
+    }
     std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;   // (the distance pass's floats)
@@ -994,7 +1010,8 @@ bool Renderer::Impl::init() {
     }
     glGenVertexArrays(1, &skyVao);
     buildMaterials();
-    skin.load(gSkinPath);
+    baseBody = loadSoldierSkin(gSkinPath);
+    skin.load(baseBody);
 
     glGenFramebuffers(1, &shadowFbo);
     glGenTextures(1, &shadowTex);
@@ -1422,7 +1439,7 @@ void Renderer::submit(const View& v) {
             glUniformMatrix4fv(I.loc(prog,"uActor"),1,GL_FALSE,actor.m);
             glUniformMatrix4fv(I.loc(prog,"uBones[0]"),kSoldierBones,GL_FALSE,a.bones.data());
             if (prog == I.mainProg) glUniform3fv(I.loc(prog,"uSkinColor[0]"),6,a.colors.data());
-            I.skin.draw();
+            I.dressed(a.style).draw();
         }
         glUniform1i(I.loc(prog,"uSkin"),0);
     };
