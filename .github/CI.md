@@ -11,7 +11,7 @@ or `gh workflow run CI --ref <branch>`). The repository is public, so GitHub-hos
 | Asset and script checks | ubuntu-latest | Shader pieces agree, world models and the soldier skin are well formed, UI sounds neither clip nor carry DC offset, every Python tool compiles |
 | GLSL shader compile | ubuntu-latest | `tools/check_shaders.py`: every embedded GLSL shader compiled by glslang |
 | CI passed | ubuntu-latest | Green only when all of the above passed (the macOS jobs may be skipped only for a documentation-only pull request): the one check to require on `main` |
-| Gunfire and footstep sounds (not required yet) | ubuntu-latest | `tools/check_sounds.py assets/sounds/real`. Reports only: `step_carpet_4` has a DC offset |
+| Gunfire and footstep sounds (not required yet) | ubuntu-latest | `tools/check_sounds.py assets/sounds/real`. Reports peak, RMS and DC offset without blocking merges. |
 
 A free account runs 5 macOS jobs at a time. Each CI run uses 2 of them, so two or three pull requests are tested at
 once. `tools/ci_run_shards.sh` runs the shards of one suite side by side on one runner (3 cores), each in its own work
@@ -84,6 +84,12 @@ if it still points at the merged commit. It closes any still-open issues in this
 repository that GitHub lists as resolved by the PR (use `Fixes #123`), plus the
 PR's own automated CI failure report. A mention like `Related to #123` leaves
 the issue open for further work.
+
+When a merged PR closes another PR's `ci-failure` report this way (`Fixes #<report>`),
+the bot also merges main into that other PR and dispatches a "Merge check" CI run on the
+result. If it passes, Auto-merge merges that PR too; if it fails, the tracker reopens its
+report. Drafts, `in progress` PRs, forks and branches that conflict with main are left for
+a manual push.
 
 The `pr open` label stays on an open issue while any open PR links it for
 closure or has a line starting with `Issue #123` or `Addresses #123`. These
