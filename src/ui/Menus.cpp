@@ -28,7 +28,7 @@ namespace {
 constexpr int kCardW = 204;
 constexpr int kCardH = 290;
 constexpr int kCardGap = 14;
-constexpr int kCardY = 184;
+constexpr int kCardY = 184, kCardRestY = kCardY + 8;
 constexpr int kButtonY = 722;
 constexpr int kButtonW = 220;
 constexpr int kButtonH = 44;
@@ -244,10 +244,13 @@ MainMenu::MainMenu() {
 }
 
 int MainMenu::cardAt(double mx, double my) const {
-    if (my < kCardY || my >= kCardY + kCardH) {
-        return -1;
-    }
-    return listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    const int i = listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    if (i < 0) return -1;
+    const double top = i == selected_ ? kCardY : kCardRestY - cards_[i].hoverLift;
+    // Retain the resting bottom edge during lift, or a stationary cursor
+    // there would repeatedly lose and regain hover.
+    const double bottom = (i == selected_ ? kCardY : kCardRestY) + kCardH;
+    return my >= top && my < bottom ? i : -1;
 }
 
 namespace {
@@ -345,7 +348,6 @@ constexpr double kTimeX = 112, kWeatherX = 572;
 
 MenuAction MainMenu::updateMapTab(double mx, double my) {
     const int n = static_cast<int>(cards_.size());
-    hover_ = cardAt(mx, my);
     const int kScrollKeepSel = static_cast<int>(cards_.size());
     auto clampScroll = [&] {
         mapScroll_ = listscroll::clampOffset(mapScroll_, kScrollKeepSel, kCardW, kCardGap, kStripW);
@@ -375,6 +377,7 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
         mapScroll_ -= wheel * (kCardW + kCardGap);
         clampScroll();
     }
+    hover_ = cardAt(mx, my);
     hoverPill_ = -1;
     for (int i = 0; i <= env::TIME_COUNT; i++) {
         if (inside(mx, my, kTimeX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
@@ -1826,8 +1829,8 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     const bool sel = i == selected_;
     const bool hot = i == hover_;
     const double ease = menuHover().at(uiease::HoverSet::key(-1 - i, -1), hot);   // (keyed by card, not by where it has scrolled)
-    double lift = sel ? 8 : 4 * ease;
-    y -= lift;
+    c.hoverLift = 4 * ease;
+    y = sel ? kCardY : y - c.hoverLift;
 
     if (sel) {
         double glow = 0.5 + 0.5 * std::sin(time * 3);
@@ -1960,7 +1963,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level, game.freeRoamEnabled());
+        drawCard(g, static_cast<int>(k), x, kCardRestY, time, profile, level, game.freeRoamEnabled());
     }
     g.clearClip();
 
