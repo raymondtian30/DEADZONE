@@ -5,6 +5,7 @@
 #include "game/Game.h"
 #include "core/MagWords.h"
 #include "core/Pack.h"
+#include "core/Objectives.h"
 #include "world/MapGenerator.h"
 
 using namespace cfg;
@@ -121,7 +122,6 @@ void Game::resetRound() {
     extractT_ = extractNoiseT_ = 0;
     lzWaveT_ = -1;
     boardT_ = 0;
-    resetAlert();
     music_.calm();   // a new round starts with the quiet layer
     musicDeathPlayed_ = false;
     inspectT = -1;
@@ -163,6 +163,7 @@ void Game::resetRound() {
     }
     velX = velY = 0;
     player.health = 100;
+    player.holstered = false;   // #743: a new round starts with the gun in hand, even if the last ended holstered
     player.jumpH = player.jumpV = 0;
     player.fallHurts = false;
     player.crouched = input.crouch = input.leanLeft = input.leanRight = false;
@@ -171,9 +172,12 @@ void Game::resetRound() {
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
+    player.score = 0;
+    scoreFade_ = {};
     kills = shotsFired = shotsHit = 0;
     mission_ = prog::MissionStats();
     mission_.xpStart = profile_.xp;
+    resetAlert();   // Snapshot detections from this round.
     endT_ = 0;
     throwT = 0;
     deathCause.clear();
@@ -592,16 +596,20 @@ void Game::medkitKey() {
     shootMsg("MEDKIT READY  -  CLICK TO USE");
 }
 
+// Held door interactions take precedence over either press action.
+Game::InteractPress Game::interactPress() const {
+    if (player.health <= 0 || doorInFront() >= 0) return InteractPress::None;
+    const int i = objectiveInReach();
+    if (i >= 0 && objectives_[static_cast<size_t>(i)].kind == static_cast<int>(objective::Kind::Intel))
+        return InteractPress::Intel;
+    return InteractPress::Pickup;
+}
+
 void Game::interactKey() {
-    if (player.health <= 0 || doorInFront() >= 0) {
-        return;   // a door is in front: the held interact key opens it (or picks the lock)
-    }
-    if (objectiveInReach() >= 0 && objectives_[static_cast<size_t>(objectiveInReach())].kind == 1) {
-        takeObjective();   // intel in reach (a cache wants the key held)
-        return;
-    }
-    if (nearestItemDrop() >= 0) {
-        pickUpItem();   // something you dropped is at your feet
+    switch (interactPress()) {
+        case InteractPress::Intel: takeObjective(); break;
+        case InteractPress::Pickup: pickUpItem(); break;
+        case InteractPress::None: break;
     }
 }
 
@@ -659,6 +667,7 @@ void Game::selectWeapon(int weapon) {
 
 // Fresh ammo, fire modes and utilities for the chosen loadout.
 void Game::applyLoadout() {
+    heldGunValid_ = false;   // a new kit: the gun in hand is built afresh, not matched by key (#521)
     player.slotWeapon[0] = kit.primary;
     player.slotWeapon[1] = kit.secondary;
     player.melee = kit.melee;
