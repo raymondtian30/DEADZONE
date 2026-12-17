@@ -10,6 +10,7 @@
 #include "core/Rgba.h"
 
 class LensPass;
+struct RenderTexture;
 namespace platform { class GlCanvasPass; }
 
 // 2D affine transform with java.awt.geom.AffineTransform conventions:
@@ -90,6 +91,16 @@ public:
     // a fullW x fullH layer, through the current transform. Used to put
     // nearer scenery back over sprites.
     void drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH, bool smooth);
+    // Draws an existing GPU texture (an OpenGL id, w x h, rows bottom-up) opaquely at (0,0)-(w,h) under the current
+    // transform, with no upload. False where the canvas cannot (the Metal one): use drawPixels instead (#205).
+    bool drawGlTexture(unsigned id, int w, int h, bool smooth);
+    // Whether drawGlTexture and drawGlTextureMasked work here (an OpenGL canvas).
+    bool canDrawGl() const;
+    // Draws the (x0, y0, w, h) block of a fullW x fullH GPU texture (rows bottom-up) where mask (w*h bytes, rows
+    // top-down, 255 = draw) says so, through the current transform: nearer scenery put back over a sprite with no
+    // CPU copy of the picture (#205). False where the canvas cannot.
+    bool drawGlTextureMasked(unsigned id, int fullW, int fullH, int x0, int y0, int w, int h, const uint8_t* mask,
+                             bool smooth);
 
     // ---- clipping ----
     // Everything drawn until clearClip() is cut off outside this screen rectangle (no transform applied).
@@ -107,6 +118,8 @@ public:
     // ---- lens (gfx/LensPass.h) ----
     // Everything drawn until endLens() is seen through the lens: it goes to an offscreen picture, and endLens() puts
     // that on the screen through the lens shader. false: the lens is unavailable; draw on, nothing is redirected.
+    // An outer render target for the frame, or nullptr when drawing directly to the window.
+    void setFrameTarget(const RenderTexture* target) { frameTarget_ = target; }
     bool beginLens();
     void endLens(const lens::Params& p);
 
@@ -116,6 +129,7 @@ public:
     void endTriangles();
 
 private:
+    const RenderTexture* frameTarget_ = nullptr;
     struct Pt {
         double x, y;
     };
@@ -162,6 +176,10 @@ private:
     static constexpr int kOverlayRing = 16;
     std::unique_ptr<ScreenTexture> overlays_[kOverlayRing];
     int overlayNext_ = 0;
+    std::unique_ptr<ScreenTexture> masks_[kOverlayRing];   // drawGlTextureMasked's masks, in a ring for the same reason
+    int maskNext_ = 0;
+    struct MaskShader;
+    std::unique_ptr<MaskShader> maskShader_;
     std::unique_ptr<LensPass> lens_;
 #endif
 };
