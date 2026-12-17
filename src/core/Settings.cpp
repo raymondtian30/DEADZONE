@@ -110,16 +110,24 @@ bool heldAction(int a) {
     }
 }
 
+static bool wheelConflict(int action, int code) {
+    return (code == kWheelUp || code == kWheelDown) && heldAction(action);
+}
+
 void Settings::rebind(int a, int code) {
     if (a < 0 || a >= ACTION_COUNT) {
         return;
     }
-    if ((code == kWheelUp || code == kWheelDown) && heldAction(a)) {
+    if (wheelConflict(a, code)) {
         return;   // (the old key stays)
     }
     if (code == kKeyNone) {
         keys[a] = kKeyNone;
         return;
+    }
+    // Validate the entire swap before changing any binding, including duplicate keys.
+    for (int o = 0; o < ACTION_COUNT; o++) {
+        if (o != a && keys[o] == code && wheelConflict(o, keys[a])) return;
     }
     for (int o = 0; o < ACTION_COUNT; o++) {
         if (o != a && keys[o] == code) {
@@ -149,8 +157,10 @@ bool validBinding(int code) {
 }  // namespace
 
 void Settings::clamp() {
-    mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
-    aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
+    mouseSens = std::isnan(mouseSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, mouseSens));
+    aimSens = std::isnan(aimSens) ? 1.0 : std::max(kSensMin, std::min(kSensMax, aimSens));
+    displayMode = std::clamp(displayMode, 0, DISPLAY_MODE_COUNT - 1);
+    windowResolution = std::clamp(windowResolution, 0, kWindowResolutionCount - 1);
     padDeadzone = std::isfinite(padDeadzone) ? std::clamp(padDeadzone, 0.0, 0.5) : bal::PAD_LOOK_DEAD;
     padMoveDeadzone = std::isfinite(padMoveDeadzone) ? std::clamp(padMoveDeadzone, 0.0, 0.5) : bal::PAD_MOVE_DEAD;
     padCurve = std::isfinite(padCurve) ? std::clamp(padCurve, 1.0, 3.0) : bal::PAD_LOOK_CURVE;
@@ -213,6 +223,7 @@ bool Settings::load(const std::string& path) {
     if (path.empty()) {
         return false;
     }
+    discardOldSaveTemp(path);
     std::ifstream in(path);
     if (!in) {
         return false;
@@ -257,6 +268,8 @@ bool Settings::load(const std::string& path) {
         else if (key == "hit_flinch") hitFlinch = v;
         else if (key == "camera_shake") cameraShake = v;
         else if (key == "view_bob") viewBob = v;
+        else if (key == "display_mode") displayMode = toIntClamped(v, 0, DISPLAY_MODE_COUNT - 1);
+        else if (key == "window_resolution") windowResolution = toIntClamped(v, 0, kWindowResolutionCount - 1);
         else if (key == "fov") fov = v;
         else if (key == "lightning") lightning = toIntClamped(v, 0, LIGHTNING_COUNT - 1);
         else if (key == "smoothing") smoothing = toIntClamped(v, 0, SMOOTH_COUNT - 1);
@@ -348,6 +361,8 @@ bool Settings::save(const std::string& path) const {
             << "hit_flinch " << hitFlinch << "\n"
             << "camera_shake " << cameraShake << "\n"
             << "view_bob " << viewBob << "\n"
+            << "display_mode " << displayMode << "\n"
+            << "window_resolution " << windowResolution << "\n"
             << "fov " << fov << "\n"
             << "lightning " << lightning << "\n"
             << "smoothing " << smoothing << "\n"
