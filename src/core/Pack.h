@@ -56,6 +56,14 @@ inline bool fits(const loadout::Loadout& k) {
     return slotsFree(k) >= 0;
 }
 
+enum class UtilityAdd { Available, AtLimit, PackFull };
+
+inline UtilityAdd utilityAdd(loadout::Loadout kit, int type) {
+    if (kit.utils[type] >= bal::MAX_UTILS) return UtilityAdd::AtLimit;
+    ++kit.utils[type];
+    return fits(kit) ? UtilityAdd::Available : UtilityAdd::PackFull;
+}
+
 inline int utilTotal(const loadout::Loadout& k) {
     int n = 0;
     for (int u : k.utils) n += u;

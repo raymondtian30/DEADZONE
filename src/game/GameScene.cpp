@@ -157,13 +157,19 @@ void Game::renderScene(Canvas& g) {
         PERF_SCOPE("renderWorldPixels");
         renderWorldPixels(horizon);
     }
+    bool cpuEdited = gpuWorldFrame && nvgOn && profile_.nvg > 0 && !nvgShader_;   // (CPU night vision recolours it)
     {
         PERF_SCOPE("applyAimFocus");
-        applyAimFocus();
+        cpuEdited = applyAimFocus() || cpuEdited;
     }
     {
+        // The GPU's own frame is drawn as it is, with no upload, unless the CPU changed the picture (#205).
         PERF_SCOPE("drawPixels upload");
-        g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        const bool direct = gpuWorldFrame && !cpuEdited && gpu
+                            && g.drawGlTexture(gpu->colorTexture(), WIDTH, HEIGHT, leanRoll() != 0);
+        if (!direct) {
+            g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        }
     }
 
     drawThirdPersonPlayer(g);
@@ -190,8 +196,19 @@ void Game::renderScene(Canvas& g) {
     // Thickest at the horizon and fading out both ways: it used to run from nothing above to its full strength at
     // its lower edge and stop there, a hard band across the view (darker below it), plainest at dusk, night and in fog.
     // (Unclamped: off the top or bottom of the screen the canvas clips it, and the fade keeps its slope.)
-    g.fillVerticalGradient(0, horizon - 46, WIDTH, 46, RGBA(80, 112, 132, 0), RGBA(80, 112, 132, 34));
-    g.fillVerticalGradient(0, horizon, WIDTH, 78, RGBA(80, 112, 132, 34), RGBA(80, 112, 132, 0));
+    // #798: not over the GPU world (its shader already fogs by distance and height, and the band stacked a second
+    // haze on it), and in the time and weather's own fog colour, as strong as its fog is thick (it was a fixed blue:
+    // blue at night, in an orange dusk and in grey fog).
+    if (!gpuWorldFrame) {
+        constexpr double kRefDist = 1500;                       // the band stands for haze about this far off...
+        const double clearDay = kRefDist * 0.038 / 255.0;       // ...which is this thick at the default fog scale
+        const int a = static_cast<int>(std::lround(std::clamp(34.0 * envLook.fogAmount(kRefDist) / clearDay, 0.0, 60.0)));
+        if (a > 0) {
+            const RGBA c = envLook.fog;
+            g.fillVerticalGradient(0, horizon - 46, WIDTH, 46, c.withAlpha(0), c.withAlpha(a));
+            g.fillVerticalGradient(0, horizon, WIDTH, 78, c.withAlpha(a), c.withAlpha(0));
+        }
+    }
     drawTracers(g);
 
     g.setTransform(sceneTransform);
@@ -200,9 +217,9 @@ void Game::renderScene(Canvas& g) {
 // Down the sights the eye holds the middle of the picture sharp and the rest of the view goes soft: the world
 // outside the sight picture is blurred in worldRgba, more the further out and the more the sights are up.
 // Not used behind a scope lens (the lens has its own ring) or in third person.
-void Game::applyAimFocus() {
+bool Game::applyAimFocus() {
     if (ads01 < 0.04 || thirdPerson) {
-        return;
+        return false;
     }
     constexpr int S = 4;
     constexpr int sw = WIDTH / S, sh = HEIGHT / S;
@@ -316,6 +333,7 @@ void Game::applyAimFocus() {
             }
         }
     });
+    return true;
 }
 
 void Game::renderWorldPixels(int horizon) {
@@ -641,7 +659,6 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         }
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
         lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
-        lit *= 1.0 + flashlightBoost(rayAngle - player.angle, correctedDistance);
         if (outdoor(z)) {
             tintR = envLook.tintR;
             tintG = envLook.tintG;
@@ -728,12 +745,21 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         return paneHasPiece(pane, u, v, it->second);
     };
 
+    const bool torch = flashlightOn() && hit.dist < flashlight::reach;
+    const double pitchCos = std::cos(player.pitch), pitchSin = std::sin(player.pitch);
+    const double rowScale = correctedDistance / focal();
     for (int y = y0; y < y1; y++) {
         if (open && y >= openY0 && y < openY1 && !pieceLeft(y)) {
             continue;
         }
+        double beam = 0;
+        if (torch) {
+            const double dz = (horizon - y - 0.5) * rowScale;
+            const double d = std::max(0.001, std::hypot(hit.dist, dz));
+            beam = flashlight::beam((correctedDistance * pitchCos + dz * pitchSin) / d, d);
+        }
         uint32_t c;
-        if (!textured && plainConcrete) {
+        if (!textured && plainConcrete && beam == 0) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
         } else {
             // Each storey uses its own window positions.
@@ -741,7 +767,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
             int texV = textured ? static_cast<int>(static_cast<long long>(y - base) * wallTexture.height / wallHeight) : 0;
             double v01 = (y - base) / static_cast<double>(wallHeight);
             int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV, y < sy ? upperRow : nullptr);
-            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
+            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit + beam, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
         }
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -1256,7 +1282,8 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             }
         }
     }
-    const int door = doorInFront(), drop = nearestItemDrop(), arrest = door < 0 ? arrestTarget() : -1;
+    const int door = doorInFront(), arrest = door < 0 ? arrestTarget() : -1;
+    const int drop = interactPress() == InteractPress::Pickup ? nearestItemDrop() : -1;
     if (door < 0 && drop < 0 && arrest < 0) return;
     w3d::View view;
     fillWorldCamera(view);
@@ -1296,7 +1323,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
 
 // Things dropped from the backpack, lying on the floor with a soft shadow; the nearest one in reach gets a prompt.
 void Game::drawItemDrops(Canvas& g) const {
-    const int near = nearestItemDrop();
+    const int near = interactPress() == InteractPress::Pickup ? nearestItemDrop() : -1;
     for (size_t i = 0; i < itemDrops.size(); i++) {
         const ItemDrop& it = itemDrops[i];
         int sx;
@@ -1381,7 +1408,7 @@ void Game::drawGrenades(Canvas& g) const {
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
         g.setTransform(upright);
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
-        const double lit = thrownGrenadeLit(gr.x, gr.y);
+        const double lit = thrownGrenadeLit(gr.x, gr.y, gr.h);
         const double blink = worldsprites::fuseLight(gr, timeNow);
         if (tilted()) {
             // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.
