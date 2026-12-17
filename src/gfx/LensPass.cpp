@@ -135,9 +135,18 @@ void main() {
     float fr = uAberr * dot(q, q);
     vec2 uvR = 0.5 + (uvG - 0.5) * (1.0 + fr);
     vec2 uvB = 0.5 + (uvG - 0.5) * (1.0 - fr);
-    vec3 col = vec3(textureLod(texture0, clamp(uvR, 0.0, 1.0), 0.0).r,
-                    textureLod(texture0, clamp(uvG, 0.0, 1.0), 0.0).g,
-                    textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).b);
+    vec3 tapR = textureLod(texture0, clamp(uvR, 0.0, 1.0), 0.0).rgb;
+    vec3 tapG = textureLod(texture0, clamp(uvG, 0.0, 1.0), 0.0).rgb;
+    vec3 tapB = textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).rgb;
+    // A small light on a dark field can land in just one radial tap.
+    // Restore the centre sample at both the point and its displaced ghosts.
+    vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+    vec3 levels = vec3(dot(tapR, lumaWeights), dot(tapG, lumaWeights), dot(tapB, lumaWeights));
+    float peak = max(levels.x, max(levels.y, levels.z));
+    float floorL = min(levels.x, min(levels.y, levels.z));
+    float midL = levels.x + levels.y + levels.z - peak - floorL;
+    float pointMask = (1.0 - smoothstep(0.12, 0.30, midL)) * smoothstep(0.025, 0.14, peak - midL);
+    vec3 col = mix(vec3(tapR.r, tapG.g, tapB.b), tapG, pointMask);
 
     // Hurt: the picture goes soft, more toward the edges (and everywhere for a moment after a hit).
     // (Under night vision measured in the tube's round view, so tunnel vision and blur close in evenly.)
@@ -367,7 +376,7 @@ struct LensPass::Impl {
         histValid = false;
     }
 
-    // The picture at the window's real resolution; the bright copy at half the logical size, so the glare (read
+    // The picture at the frame target resolution; the bright copy at half the logical size, so the glare (read
     // at fixed mip levels) is as wide on a Retina screen as on a plain one.
     void sizeTo(int w, int h, int logicalW, int logicalH) {
         if (w == rw && h == rh && logicalW == lw && logicalH == lh && scene.id != 0) {
@@ -412,22 +421,25 @@ struct LensPass::Impl {
 LensPass::LensPass() : impl_(std::make_unique<Impl>()) {}
 LensPass::~LensPass() = default;
 
-bool LensPass::begin(int logicalW, int logicalH) {
+bool LensPass::begin(int logicalW, int logicalH, const RenderTexture* target) {
     Impl& I = *impl_;
     if (active_ || I.failed || (!I.loaded && !I.load())) {
         return false;
     }
-    const int rw = std::max(1, GetRenderWidth()), rh = std::max(1, GetRenderHeight());
+    const int rw = std::max(1, target ? target->texture.width : GetRenderWidth());
+    const int rh = std::max(1, target ? target->texture.height : GetRenderHeight());
+    target_ = target;
+    rlDrawRenderBatchActive();
+    I.savedProj = rlGetMatrixProjection();
+    I.savedView = rlGetMatrixModelview();
     I.sizeTo(rw, rh, logicalW, logicalH);
     if (I.scene.id == 0) {
         I.failed = true;
+        restoreTarget();
         return false;
     }
     I.lw = logicalW;
     I.lh = logicalH;
-    rlDrawRenderBatchActive();
-    I.savedProj = rlGetMatrixProjection();
-    I.savedView = rlGetMatrixModelview();
     BeginTextureMode(I.scene);
     ClearBackground(BLACK);
     rlScalef(static_cast<float>(rw) / logicalW, static_cast<float>(rh) / logicalH, 1.0f);
@@ -442,6 +454,14 @@ void LensPass::scissor(int x, int y, int w, int h) const {
     rlEnableScissorTest();
     rlScissor(static_cast<int>(x * sx), static_cast<int>(I.rh - (y + h) * sy), static_cast<int>(w * sx),
               static_cast<int>(h * sy));
+}
+
+void LensPass::restoreTarget() {
+    if (target_) {
+        BeginTextureMode(*target_);
+    }
+    rlSetMatrixProjection(impl_->savedProj);
+    rlSetMatrixModelview(impl_->savedView);
 }
 
 void LensPass::end(const lens::Params& p) {
@@ -528,8 +548,7 @@ void LensPass::end(const lens::Params& p) {
         BeginBlendMode(BLEND_CUSTOM);
     } else {
         I.histValid = false;
-        rlSetMatrixProjection(I.savedProj);
-        rlSetMatrixModelview(I.savedView);
+        restoreTarget();
         // The picture is opaque and covers the screen; written as it is (the shader may put the tube's glow in
         // alpha, which must not blend with what was there).
         rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
@@ -578,8 +597,7 @@ void LensPass::end(const lens::Params& p) {
     EndShaderMode();
     if (toHist) {
         EndTextureMode();
-        rlSetMatrixProjection(I.savedProj);
-        rlSetMatrixModelview(I.savedView);
+        restoreTarget();
         quad(I.hist[I.histCur].texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));   // still ONE, ZERO
         rlDrawRenderBatchActive();
         EndBlendMode();

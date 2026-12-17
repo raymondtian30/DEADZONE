@@ -109,6 +109,14 @@ class TrackerTests(unittest.TestCase):
         self.merges[0]["status"] = "queued"
         self.assertEqual(self.sweep(), [])
 
+    def test_merge_check_is_ci_for_bot_pushed_head(self):
+        self.run["pull_requests"] = []
+        self.merges = [dict(self.run, display_title="Merge check head", head_sha="main",
+                            event="workflow_dispatch")]
+        self.assertIn("against main", self.sweep()[0][1]["body"])
+        self.merges[0]["head_sha"] = "old"
+        self.assertEqual(self.sweep(), [])
+
 
 class LogTests(unittest.TestCase):
     @patch("subprocess.run")

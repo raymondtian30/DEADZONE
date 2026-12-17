@@ -127,7 +127,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
         }
         if (x <= c0) {   // boot deck, rounded over the tail
             const float k = -L + kRound;
-            if (x >= k) return belt - 2 - (c0 - x) / std::max(1.0f, c0 - k);
+            if (x >= k) return belt - 1 - 2 * (c0 - x) / std::max(1.0f, c0 - k);
             const float d = std::min(kRound, k - x);
             return belt - 3 - kRound + std::sqrt(kRound * kRound - d * d);
         }
@@ -224,7 +224,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
     }
 }
 
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut) {
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut, bool hatchback) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
     const float wheelR = std::min(top * 0.22f, wid * 0.2f);
@@ -251,31 +251,51 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
     const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
-    const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
-                               {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
-                               {c1 - rake, W - inset - 4, roof}, {c0 + rake * 0.7f, W - inset - 4, roof}};
+    // Both styles keep the cabin footprint. The hatch has a steeper back and a longer roof.
+    const float rear = c0 + rake * (hatchback ? 0.16f : 0.7f);
+    // The shell ends at belt - 1. A recessed rubber gasket bridges it to
+    // the panes so the glass bottom never shares the paint's depth plane.
+    const float glassBase = belt + 0.5f;
+    const float trim = W - inset + 0.9f;
+    m.box(c0 - 0.6f, -trim, belt - 2, c1 + 0.6f, trim, glassBase + 0.45f, 0x191d20, kRubber, 0, false);
+    const float glass[8][3] = {{c0, -W + inset, glassBase}, {c1, -W + inset, glassBase}, {c1, W - inset, glassBase}, {c0, W - inset, glassBase},
+                               {rear, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
+                               {c1 - rake, W - inset - 4, roof}, {rear, W - inset - 4, roof}};
     if (glassOut) {
         // Shot out: no pane, just the dark inside of the cabin showing through the frame.
         const float in = 3.0f;
         const float cab[8][3] = {{c0 + in, -W + inset + in, belt}, {c1 - in, -W + inset + in, belt}, {c1 - in, W - inset - in, belt},
-                                 {c0 + in, W - inset - in, belt}, {c0 + rake * 0.7f + in, -W + inset + 4 + in, roof - 1},
+                                 {c0 + in, W - inset - in, belt}, {rear + in, -W + inset + 4 + in, roof - 1},
                                  {c1 - rake - in, -W + inset + 4 + in, roof - 1}, {c1 - rake - in, W - inset - 4 - in, roof - 1},
-                                 {c0 + rake * 0.7f + in, W - inset - 4 - in, roof - 1}};
+                                 {rear + in, W - inset - 4 - in, roof - 1}};
         hexa(m, cab, 0x0c0d0f, kPlastic);
         // Glass left in the corners of the frame.
-        m.box(c0 + rake * 0.7f, -W + inset + 3, roof - 4, c0 + rake * 0.7f + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
+        m.box(rear, -W + inset + 3, roof - 4, rear + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
     } else {
         hexa(m, glass, 0x24303c, kGlass);
     }
     // Roof: a painted panel over the glass with its edges rounded off (chamfered toward the crown), not a flat slab.
     {
-        const float r0 = c0 + rake * 0.7f - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
+        const float r0 = rear - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
         const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
                                    {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
         hexa(m, roofC, paint, kPlastic);
     }
+    if (hatchback) {
+        // A shallow spoiler over the rear glass with a high-mounted stop lamp.
+        m.box(rear - 4, -W + inset + 4, roof, rear + 3, W - inset - 4, top, paint, kPlastic, 0, false);
+        m.box(rear - 4.3f, -8, roof + 0.5f, rear - 4, 8, top - 0.5f, 0x922222, kGlass, 0, false);
+    }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
+        // Door shut lines and lower trim stop short of the wheel wells.
+        const float side = sy * (W - 0.3f);
+        const float left = axles[0] + archR + 1, right = axles[1] - archR - 1;
+        for (float x : {left, mx, right}) {
+            m.box(x - 0.35f, side - 0.5f, sill + 3, x + 0.35f, side + 0.5f, belt - 8,
+                  0x222326, kRubber, 0, false);
+        }
+        m.box(left, side - 0.7f, sill + 2, right, side + 0.7f, sill + 4, 0x222326, kRubber, 0, false);
         const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
         m.box(mx - 2.5f, std::min(y0, y1), belt - 1, mx + 2.5f, std::max(y0, y1), roof, paint, kPlastic, 0, false);   // B pillar
         m.box(c1 - 6, sy > 0 ? W - 2 : -W - 6, belt - 2, c1 - 1, sy > 0 ? W + 6 : -W + 2, belt + 5, 0x1e1f22, kPlastic, 0, false);   // mirror
@@ -1186,14 +1206,37 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
             if (std::hypot(b.x - e.x, b.y - e.y) > 4200 + b.r) {
                 continue;
             }
-            // Layers, thinner and smaller as they rise, each drifting its rim on its own.
-            static const float kZ[4] = {3, 14, 28, 44};
-            static const float kR[4] = {1.0f, 0.92f, 0.78f, 0.58f};
-            static const uint8_t kA[4] = {95, 78, 60, 40};
-            for (int k = 0; k < 4; k++) {
-                const float drift = std::sin(t * 0.07f + static_cast<float>(i) * 1.7f + static_cast<float>(k)) * 18.0f;
-                m.veilDisc(static_cast<float>(b.x) + drift, static_cast<float>(b.y) - drift * 0.6f, kZ[k],
-                           static_cast<float>(b.r) * kR[k], 20, rgb, kA[k], 0.12f, t * 0.05f + static_cast<float>(i * 3 + k));
+            // Slice along view depth instead of stacking horizontal planes.
+            // Each slice fades continuously up the silhouette and at both
+            // sides. Depth testing still keeps mist behind solid objects.
+            const float phase = t * .07f + static_cast<float>(i) * 1.7f;
+            const float drift = std::sin(phase) * 18.f;
+            const float cx = static_cast<float>(b.x) + drift, cy = static_cast<float>(b.y) - drift * .6f;
+            const float r = static_cast<float>(b.r);
+            const float dx = std::cos(player.angle), dy = std::sin(player.angle);
+            constexpr int slices = 20, columns = 12, rows = 5;
+            for (int k = 0; k < slices; ++k) {
+                const float depth = 1.f - (2.f*k + 1.f) / slices;
+                const float width = std::sqrt(1.f - depth*depth);
+                const uint32_t base = static_cast<uint32_t>(m.v.size());
+                for (int j = 0; j <= columns; ++j) {
+                    const float side = width * (2.f*j / columns - 1.f);
+                    const float x = cx + r*(depth*dx - side*dy);
+                    const float y = cy + r*(depth*dy + side*dx);
+                    const float edge = std::max(0.f, 1.f - depth*depth - side*side);
+                    const float height = (55.f + 5.f*std::sin(.015f*x + phase)*std::cos(.017f*y)) * (.55f + .45f*edge);
+                    for (int h = 0; h <= rows; ++h) {
+                        const float u = float(h)/rows;
+                        const float fade = 1.f - u*u*(3.f - 2.f*u);
+                        const auto alpha = static_cast<uint8_t>(std::lround(24.f * edge * fade));
+                        m.v.push_back({x, y, u*height, -dx, -dy, 0, uint8_t(rgb >> 16), uint8_t(rgb >> 8),
+                                       uint8_t(rgb), alpha, float(w3d::kPlastic), 0});
+                        if (j && h) {
+                            const uint32_t d = base + j*(rows+1) + h, a = d - rows - 2;
+                            m.idx.insert(m.idx.end(), {a, a+1, d, a, d, d-1});
+                        }
+                    }
+                }
             }
         }
     }
@@ -1255,11 +1298,12 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
     static std::map<uint32_t, w3d::MeshData> bodies;
     for (const Car& c : cars) {
         const uint32_t rgb = c.wrecked ? 0x1c1b1au : kCarPaints[c.paint % 5];
-        const uint32_t key = (rgb << 1) | (c.glassOut ? 1u : 0u);
+        const bool hatchback = (c.paint % 5) % 2 != 0;
+        const uint32_t key = (rgb << 2) | (hatchback ? 2u : 0u) | (c.glassOut ? 1u : 0u);
         auto it = bodies.find(key);
         if (it == bodies.end()) {
             w3d::MeshData car;
-            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut);
+            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut, hatchback);
             it = bodies.emplace(key, std::move(car)).first;
         }
         placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
@@ -1663,12 +1707,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies, as the same skinned body he wore alive. #211: the
             // legacy GPU renderer too, for this floor's bodies, so a soldier no longer turns into the procedural
-            // figure as he dies. Legacy has no blended skinned pass, so there a body fading out (its last
-            // BODY_FADE_TIME seconds) is left to drawSoldier3D, and so are the other floors' bodies (drawEnemies).
+            // figure as he dies. The other floors' bodies are left to drawEnemies, with their live soldiers.
             if ((bodies || own) && skins && enemy.rag.active) {
-                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent.
-                const float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
-                if (alpha <= 0 || (!bodies && alpha < 1)) return;
+                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent. Legacy has no
+                // blended skinned pass: it keeps the body whole until it is cleared rather than swapping it for the
+                // procedural figure to fade that (#541).
+                float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
+                if (alpha <= 0) return;
+                if (!bodies) alpha = 1;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
                 const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : otherHill;
@@ -2151,10 +2197,12 @@ void Game::fillWorldView(w3d::View& v) const {
             toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
 
-        // Base score: distance minus radius (same as before)
+        // Rank each fixture at its actual height. Penalise distance before
+        // subtracting the radius so a negative score cannot reward a lamp behind us.
+        p.z += dz;
         const double dx = l.x - v.ex;
         const double dy = l.y - v.ey;
-        double score = std::hypot(dx, dy) - l.radius;
+        double score = std::hypot(dx, dy, p.z - v.ez);
 
         // Weight down lights behind the camera (> 90 degrees off view direction)
         const double toLight = std::atan2(dy, dx);
@@ -2168,9 +2216,8 @@ void Game::fillWorldView(w3d::View& v) const {
             score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
         }
 
-        p.z += dz;
         p.floorZ = dz;
-        candidates.push_back({score, p, index, 1.0f});
+        candidates.push_back({score - l.radius, p, index, 1.0f});
     };
     for (size_t i = 0; i < lights.size(); ++i) {
         addLamp(lights[i], static_cast<int>(i), 0.0f);
@@ -2271,20 +2318,6 @@ void Game::fillWorldView(w3d::View& v) const {
         }
     }
 
-    // Fade out lights that were selected but aren't anymore
-    for (int idx : prevSelected) {
-        bool stillSelected = false;
-        for (int newIdx : newSelected) {
-            if (newIdx == idx) {
-                stillSelected = true;
-                break;
-            }
-        }
-        if (!stillSelected) {
-            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
-        }
-    }
-
     prevSelected = newSelected;
 
     // Build final light list with faded strengths
@@ -2319,7 +2352,7 @@ void Game::fillWorldView(w3d::View& v) const {
         p.y = static_cast<float>(f.y);
         p.floorZ = static_cast<float>(f.rise * (kH + 0.5f));
         p.z = static_cast<float>(bl.z) + p.floorZ;
-        p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
+        p.radius = static_cast<float>(f.outside ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);
         p.b = static_cast<float>(bl.b);
