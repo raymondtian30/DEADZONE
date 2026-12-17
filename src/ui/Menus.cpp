@@ -2558,7 +2558,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time, game, profile, game.difficultyLevel()); break;
+        case 0: drawMapTab(g, time, game, profile, difficultyLevel()); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
