@@ -520,8 +520,13 @@ void LensPass::scissor(int x, int y, int w, int h) const {
     const float sx = static_cast<float>(I.rw) / I.lw, sy = static_cast<float>(I.rh) / I.lh;
     rlDrawRenderBatchActive();
     rlEnableScissorTest();
-    rlScissor(static_cast<int>(x * sx), static_cast<int>(I.rh - (y + h) * sy), static_cast<int>(w * sx),
-              static_cast<int>(h * sy));
+    // Round the bounds outward together. Rounding origin and extent separately
+    // can crop the last row or column at fractional display scales.
+    const int left = static_cast<int>(std::floor(x * sx));
+    const int right = static_cast<int>(std::ceil((x + w) * sx));
+    const int top = static_cast<int>(std::floor(y * sy));
+    const int bottom = static_cast<int>(std::ceil((y + h) * sy));
+    rlScissor(left, I.rh - bottom, right - left, bottom - top);
 }
 
 void LensPass::restoreTarget() {
