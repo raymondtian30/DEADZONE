@@ -816,7 +816,7 @@ private:
     void detonateCache(Objective& o);
     void bankIntel();                           // at the extraction: carried intel is paid
     std::string objectiveHint(const Objective& o, const std::string& key) const;   // key: the interact key's name (#63)
-    std::string objectiveSuffix() const;        // "  |  OPTIONAL: ..." for the objective line
+    std::string objectiveSuffix(const std::string& prefix = "   |   OPTIONAL: ") const;        // "  |  OPTIONAL: ..." for the objective line
     void drawObjectiveProps(Canvas& g) const;   // GameStagesRender.cpp
     void spawnStageEnemies();
     void updateStages(double dt);
