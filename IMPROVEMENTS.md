@@ -35,6 +35,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Done (autonomous workflow)
 
+- Display settings (#86) add saved windowed, borderless and fullscreen modes plus a windowed resolution picker to the raylib and SDL renderers.
 - Person-sized doorways (#184, v12.101.0). Interior doors are 64 units wide and exterior doors 100. Each door slides its own width and stands 0.6 storeys tall. The generator reserves the original approach, then extends the jambs after shifting the map to preserve room layouts and fit a whole navigation cell. Doorless arches and stage gates retain their original widths.
 - #23 partial (v12.100.41). T identifies internal magazines, drums, belt boxes and tubes and shows the current fire mode. NVG history uses logical resolution and is released when the effect is off.
 

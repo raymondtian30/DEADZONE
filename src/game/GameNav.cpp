@@ -34,6 +34,22 @@ void Game::buildNav() {
     }, doorRects);
 }
 
+// What a soldier pays, in path length, to go through a nav cell of a barricaded door (#508): the time hacking through
+// what is left of the planks, as the distance he would walk in that time. A route round it that is shorter wins; with
+// no way round he still goes through.
+double Game::barricadeCost(int cx, int cy) const {
+    const int d = nav.doorAt(cx, cy);
+    if (d < 0 || d >= static_cast<int>(doors.size())) {
+        return 0;
+    }
+    const Door& door = doors[static_cast<size_t>(d)];
+    if (!door.barricaded || door.broken || !door.closed()) {
+        return 0;
+    }
+    const double hack = std::max(0.0, static_cast<double>(door.hitPoints() - door.damage)) / bal::BARRICADE_ENEMY_DPS;
+    return hack * bal::SPEED_PATROL;
+}
+
 Enemy* Game::enemyById(int id) {
     for (Enemy& e : enemies) {
         if (e.id == id && !e.dead) {
@@ -118,11 +134,12 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
                                                   Vec2 c = nav.center(cx, cy);
                                                   m = dist(c, threat) < 1100 && los(c.x, c.y, threat.x, threat.y) ? 1 : 0;
                                               }
-                                              return m ? 240.0 : 0.0;
+                                              return (m ? 240.0 : 0.0) + barricadeCost(cx, cy);
                                           },
                                           expand);
                     } else {
-                        ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path, nullptr, expand);
+                        ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path,
+                                          [this](int cx, int cy) { return barricadeCost(cx, cy); }, expand);
                     }
                 }
                 enemy.pathIdx = 0;

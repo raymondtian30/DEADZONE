@@ -119,25 +119,19 @@ void Game::loadSounds() {
     for (int i = 0; i < static_cast<int>(Voice::Count); i++) {
         const std::string base = std::string("sounds/vo_") + kVoiceFiles[i];
         const std::string radioBase = std::string("sounds/radio_") + kVoiceFiles[i];
-        // Try to load multiple takes (_1, _2, _3, etc.) and fall back to single file
-        bool loaded = false;
-        for (int take = 1; take <= 4; take++) {
-            std::string path = base + "_" + std::to_string(take);
-            SampleId id = audio.loadSample(path, 2);
-            if (id >= 0) {
-                sfx.voice[i].push_back(id);
-                loaded = true;
-            } else {
-                break;
-            }
-        }
-        if (!loaded) {
-            // Fallback to single file
-            SampleId id = audio.loadSample(std::string("sounds/vo_") + kVoiceFiles[i], 2);
+        // Numbered takes are optional. Only ask the decoder for files that
+        // exist, but keep its warning if a present take cannot be decoded.
+        for (int take = 1; take <= 4; ++take) {
+            const std::string path = base + "_" + std::to_string(take);
+            if (!audio.hasFile(path)) continue;
+            const SampleId id = audio.loadSample(path, 2);
             if (id >= 0) sfx.voice[i].push_back(id);
         }
-        // Radio loads (single take for now, could be extended)
-        SampleId radioId = audio.loadSample(std::string("sounds/radio_") + kVoiceFiles[i], 2);
+        if (sfx.voice[i].empty()) {
+            const SampleId id = audio.loadSample(base, 2);
+            if (id >= 0) sfx.voice[i].push_back(id);
+        }
+        const SampleId radioId = audio.loadSample(radioBase, 2);
         if (radioId >= 0) sfx.radio[i].push_back(radioId);
     }
     tagSoundChannels();
@@ -975,6 +969,22 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
             break;
         }
         case WallMat::Desk: {
+            const Furniture f = furnitureOf(wallTint[wallIdx]);
+            if (f == Furniture::Bed) {
+                r = 226; g = 226; b = 220;   // white sheet over a grey frame
+                if (v01 > 0.55) {
+                    r = 140; g = 144; b = 150;
+                }
+                break;
+            }
+            if (f != Furniture::Desk) {
+                r = 122; g = 86; b = 54;     // a counter, table or workbench: wood all the way down
+                if (v01 < 0.12) {
+                    const bool worktop = f == Furniture::Counter;
+                    r = worktop ? 206 : 168; g = worktop ? 198 : 128; b = worktop ? 180 : 84;
+                }
+                break;
+            }
             r = 58; g = 56; b = 54;
             if (v01 < 0.14) {
                 r = 128; g = 98; b = 66;  // desktop edge
@@ -1171,7 +1181,13 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
             r = 40 + leaf / 2; g = 92 + leaf; b = 42 + leaf / 3;
             break;
         }
-        case WallMat::Desk: r = 132; g = 102; b = 70; break;
+        case WallMat::Desk:
+            switch (furnitureOf(wallTint[wallIdx])) {
+                case Furniture::Bed: r = 230; g = 230; b = 224; break;      // the sheet
+                case Furniture::Counter: r = 206; g = 198; b = 180; break;  // a pale worktop
+                default: r = 132; g = 102; b = 70; break;
+            }
+            break;
         case WallMat::Cardboard: {
             const bool tape = std::abs((wx & 63) - 32) < 3;
             r = tape ? 214 : 190; g = tape ? 190 : 152; b = tape ? 140 : 100;
@@ -1595,13 +1611,12 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     g = (g * ambIn >> 8) * lit >> 8;
                     b = (b * ambIn >> 8) * lit >> 8;
                 }
-                if (flash && floor && along < 1200 && beamDot > 0) {
-                    const int k = static_cast<int>(floorBeam(distance, viewInvCos[x], slope, beamDot) * 256);
-                    if (k > 0) {
-                        r += std::max(0, (texR * 215 >> 8) - r) * k >> 8;
-                        g += std::max(0, (texG * 205 >> 8) - g) * k >> 8;
-                        b += std::max(0, (texB * 185 >> 8) - b) * k >> 8;
-                    }
+                if (flash && floor && along < flashlight::reach && beamDot > 0) {
+                    const double length = std::hypot(viewInvCos[x], slope);
+                    const double beam = flashlight::beam(beamDot / length, distance * length);
+                    r += static_cast<int>(texR * beam);
+                    g += static_cast<int>(texG * beam * 0.97);
+                    b += static_cast<int>(texB * beam * 0.90);
                 }
                 if (floor && shadeOn) {
                     // Baked shadows and corner darkening (bilinear), see buildShading().
