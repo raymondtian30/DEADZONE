@@ -576,6 +576,7 @@ void Game::updateMelee(double dt) {
 // The blow lands: the nearest soldier in front within reach (killed outright), props, a door, windows.
 void Game::strikeMelee() {
     const loadout::MeleeDef& md = loadout::melee(player.melee);
+    constexpr double kMeleeCone = 0.95;   // radians either side of where you face: soldiers and props alike (#745)
     Enemy* best = nullptr;
     double bestD = 1e9;
     for (Enemy& e : enemies) {
@@ -586,7 +587,7 @@ void Game::strikeMelee() {
         if (d > md.reach + e.radius) {
             continue;
         }
-        if (std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) > 0.95 && d > e.radius + 20) {
+        if (std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) > kMeleeCone && d > e.radius + 20) {
             continue;
         }
         if (d < bestD && los(player.x, player.y, e.x, e.y, 0.3)) {
@@ -619,8 +620,21 @@ void Game::strikeMelee() {
         const double nx = std::max<double>(r.x, std::min<double>(player.x, r.x + r.width));
         const double ny = std::max<double>(r.y, std::min<double>(player.y, r.y + r.height));
         const double d = std::hypot(nx - player.x, ny - player.y);
-        if (d > md.reach || std::fabs(normAng(std::atan2(ny - player.y, nx - player.x) - player.angle)) > 0.9) {
+        // #745: the soldiers' cone, and only a prop the blade can reach: nothing else (a wall, a closed door) in the
+        // way to its nearest point. A swing at a wall used to smash crates on its far side. Touching it (inside its
+        // footprint, d about 0) there is no direction to check: it is hit.
+        if (d > md.reach) {
             continue;
+        }
+        if (d > 1.0) {
+            const double a = std::atan2(ny - player.y, nx - player.x);
+            if (std::fabs(normAng(a - player.angle)) > kMeleeCone) {
+                continue;
+            }
+            const RayHit h = raycast(player.x, player.y, a, d + 2, 0.05);
+            if ((h.idx >= 0 && h.idx != static_cast<int>(i) && h.dist < d - 1) || (h.door >= 0 && h.dist < d - 1)) {
+                continue;
+            }
         }
         damageWall(static_cast<int>(i), md.damage * (player.melee == loadout::TOMAHAWK ? 2.0 : 1.2), nx, ny);
         hit = true;
