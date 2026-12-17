@@ -855,11 +855,18 @@ struct SkinMesh {
         glEnableVertexAttribArray(3); glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,mat)));
         glEnableVertexAttribArray(6); glVertexAttribPointer(6,4,GL_UNSIGNED_BYTE,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,bone)));
         glEnableVertexAttribArray(7); glVertexAttribPointer(7,4,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,weight)));
-        glDisableVertexAttribArray(4); glVertexAttrib1f(4,0);
-        glDisableVertexAttribArray(5); glVertexAttrib3f(5,0,0,-1);
+        glDisableVertexAttribArray(4);
+        glDisableVertexAttribArray(5);
         count=static_cast<GLsizei>(data.size());
     }
-    void draw() const { if(count) {glBindVertexArray(vao);glDrawArrays(GL_TRIANGLES,0,count);} }
+    void draw() const {
+        if (!count) return;
+        glBindVertexArray(vao);
+        // Generic values are context state and array draws can leave them undefined.
+        glVertexAttrib1f(4, 0);
+        glVertexAttrib3f(5, 0, 0, -1);
+        glDrawArrays(GL_TRIANGLES, 0, count);
+    }
 };
 
 GLuint makeTexture2D(GLint internalFormat, int w, int h, GLenum format, GLenum type, const void* data, GLint filter) {
