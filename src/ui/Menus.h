@@ -82,7 +82,7 @@ public:
     int difficultyLevel() const { return difficultySel_; }
     int layout() const { return selected_ - 1; }
     void previewMap(int layout, const env::Setting& sky);
-    std::vector<std::string> briefingLines() const;
+    std::vector<std::string> briefingLines(bool freeRoam = false) const;
     const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
     // -1 fields mean random.
@@ -101,7 +101,8 @@ public:
         smithWeapon_ = weapon;
         railMenu_ = spot;
         railMenuX_ = 560;
-        railMenuY_ = 330;
+        railMenuY_ = 60;
+        railFirst_ = 0;
     }
     // Tests: one gunsmith frame (gun `weapon` on the bench) with the mouse at (mx, my) and the left button pressed
     // this frame / held, the handles placed where drawGunsmithTab puts them. The real mouse is not read.
@@ -150,7 +151,7 @@ private:
     };
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;
-    void drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const;
+    void drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level, bool freeRoam) const;
     void drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const;
     void drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
@@ -189,6 +190,8 @@ private:
     int weatherSel_ = env::WEATHER_COUNT;
     int hoverPill_ = -1;                      // 0..3 time, 10..14 weather
     int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg, 300+ look options
+    double charYaw_ = 0, charZoom_ = 1, charPanX_ = 0, charPanY_ = 0;
+    bool charTurning_ = false, charPanning_ = false;
     int charPage_ = 0;            // 0 gear (uniform, helmet, night vision), 1 look (skin, face, vest, gloves, pack)
     int hoverCharTab_ = -1;
     double listScroll_[3] = {0, 0, 0};   // pixels each gun list is scrolled down
@@ -213,6 +216,7 @@ private:
     double dragStartSlide_ = 0;
     bool hoverStrip_ = false;
     // Gunsmith rail menu: click a rail on the gun and pick what goes on it.
+    size_t railFirst_ = 0;       // first visible dropdown entry
     int railMenu_ = -1;           // which spot's menu is open (0..3 rails, 4 muzzle, 5 magazine), or -1
     double railMenuX_ = 0, railMenuY_ = 0;
     int hoverRailEntry_ = -1;
