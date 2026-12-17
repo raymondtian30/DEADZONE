@@ -205,6 +205,7 @@ bool Profile::load(const std::string& path) {
     if (path.empty()) {
         return false;
     }
+    discardOldSaveTemp(path);
     std::ifstream file(path);
     if (!file) return false;
     std::ostringstream buffer;
@@ -328,7 +329,8 @@ bool Profile::load(const std::string& path) {
                 oldSupp[w] = true;
             }
         } else if (key.rfind("mount_", 0) == 0) {
-            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide | 4 light slide | 5 light side>
+            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide | 4 light slide | 5 light side |
+            //                6 magnifier slide>; any other k is ignored
             int w = -1, k = -1;
             if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 6) {
                 // Slides may carry a fraction (any place on the rail); old files hold whole centimetres.

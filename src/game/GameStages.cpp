@@ -58,7 +58,7 @@ int Game::currentStage() const {
 }
 
 // The objective of a standard map (one section, the whole map), by layout.
-static const char* standardOperationTitle(int layout) {
+const char* Game::standardOperationTitle(int layout) {
     switch (layout) {
         case 0: return "CLEAR THE COMPOUND";
         case 1: return "SECURE THE WAREHOUSE";
@@ -195,13 +195,15 @@ bool Game::stageGoalMet(int stage) const {
         case objective::Goal::Hvt:
             return stageOfficer(stage) == nullptr;   // killed, or arrested after he gave up
         case objective::Goal::Data:
-        case objective::Goal::Destroy:
+        case objective::Goal::Destroy: {
+            bool found = false;
             for (const Objective& o : objectives_) {
-                if (o.primary && o.stage == stage) {
-                    return o.done;
-                }
+                if (!o.primary || o.stage != stage) continue;
+                if (!o.done) return false;
+                found = true;
             }
-            return false;
+            return found;
+        }
         default:
             return false;
     }
@@ -304,7 +306,11 @@ void Game::updateStages(double dt) {
     bannerT = std::max(0.0, bannerT - dt);
     for (size_t i = 0; i < stages.size(); i++) {
         // Its garrison gone, or its goal done (#97): either opens the gate.
-        if (!stageDone[i] && ((stageStart[i] > 0 && stageEnemiesLeft(static_cast<int>(i)) == 0) || stageGoalMet(static_cast<int>(i)))) {
+        // #773: a stage that started with no garrison (garrisonCount rounded it to 0) is cleared once nobody is in it,
+        // instead of never: its gate stayed sealed for good. With enemies switched off (the test and screenshot
+        // harnesses only) the gates stay as they are, sealed until a goal or a test opens them.
+        const bool garrisoned = stageStart[i] > 0 || options.enemies;
+        if (!stageDone[i] && ((garrisoned && stageEnemiesLeft(static_cast<int>(i)) == 0) || stageGoalMet(static_cast<int>(i)))) {
             completeStage(static_cast<int>(i));
         }
     }
@@ -407,7 +413,6 @@ bool Game::retryFromCheckpoint() {
             doors[static_cast<size_t>(gate)].locked = false;
         }
     }
-    resetAlert();   // (the section it is in starts quiet)
     checkpoint_ = cp;
     const Player& k = cp.player;
     placePlayerAtSpawn({k.x, k.y});
@@ -437,6 +442,7 @@ bool Game::retryFromCheckpoint() {
     player.utilSel = k.utilSel;
     nvgCharge = cp.nvgCharge;
     mission_ = cp.mission;
+    resetAlert();   // Start quiet with the checkpoint’s detection count.
     kills = cp.kills;
     shotsFired = cp.shotsFired;
     shotsHit = cp.shotsHit;

@@ -1,7 +1,9 @@
 """Prepare a normal merge of main into a tested PR.
 
-README.md conflicts are resolved in favour of the PR (keeping the higher version); the result merges on the PR's
-own green CI. Conflicts in other text files are resolved only when every conflicting hunk is lines both sides
+README.md conflicts are resolved in favour of the PR; the result merges on the PR's own green CI. A PR that bumps
+the version always lands with a version main has not had, so every such merge makes its own release: its own number
+when that is above main's, otherwise main's bumped at the PR's level (patch, minor or major). `--bump` makes that
+merge for a PR whose README merges cleanly but whose version is already taken. Conflicts in other text files are resolved only when every conflicting hunk is lines both sides
 added at the same place (nothing either side changed or removed): both additions are kept whole, main's first. That
 result is new code, so the workflow tests it before it merges.
 """
@@ -30,13 +32,46 @@ def resolve(main, original, incoming):
         for path, data in zip(files, (main, original, incoming)):
             path.write_bytes(data)
         result = git("merge-file", "-p", "--theirs", *files)
-    # Independent branches can allocate versions out of order.
-    version = re.compile(rb"^version (\d+\.\d+\.\d+)$", re.M)
-    candidates = version.findall(main) + version.findall(incoming)
-    if candidates and len(version.findall(result)) == 1:
-        latest = max(candidates, key=lambda v: tuple(map(int, v.split(b"."))))
-        result = version.sub(b"version " + latest, result)
+    wanted = merged_version(main, original, incoming)
+    if wanted is not None and len(VERSION.findall(result)) == 1:
+        result = VERSION.sub(b"version " + wanted, result)
     return result
+
+
+VERSION = re.compile(rb"^version (\d+\.\d+\.\d+)$", re.M)
+
+
+def _version(text):
+    found = VERSION.findall(text)
+    return tuple(map(int, found[0].split(b"."))) if len(found) == 1 else None
+
+
+def merged_version(main, original, incoming):
+    """The version line the merge must carry (bytes), or None to leave it as merged.
+
+    Independent branches allocate versions out of order. A PR that did not bump keeps main's. A PR that bumped
+    keeps its own number when it is above main's; otherwise it takes main's bumped at the PR's level (x.0.0 major,
+    x.y.0 minor, anything else patch), so the merge
+    always names a version main has not had and gets its own release."""
+    vm, vb, vp = _version(main), _version(original), _version(incoming)
+    if vm is None or vp is None:
+        return None
+    if vb is not None and vp == vb:
+        return ".".join(map(str, vm)).encode()   # the PR did not touch the version: main's stands
+    if vp > vm:
+        return ".".join(map(str, vp)).encode()
+    # The PR's level, read from its own number (bumping resets the lower parts): x.0.0 major, x.y.0 minor, else patch.
+    level = 0 if vp[1:] == (0, 0) else 1 if vp[2] == 0 else 2
+    bumped = list(vm[:level]) + [vm[level] + 1] + [0] * (2 - level)
+    return ".".join(map(str, bumped)).encode()
+
+
+def needs_bump(main, head):
+    """True when head bumped the version but main already has that number or a later one."""
+    base = oid("merge-base", main, head)
+    texts = [git("show", ref + ":README.md") for ref in (main, base, head)]
+    vm, vb, vp = (_version(t) for t in texts)
+    return None not in (vm, vp) and vp != vb and vp <= vm
 
 
 def _inserts(base, side):
@@ -80,12 +115,17 @@ ADDED_MESSAGE = "Merge main and keep both sides' added lines for auto-merge"
 
 
 def resolved_tree(main, head, additions=False):
-    """The merge of head and main with its conflicts resolved, or None. Without additions: README.md only."""
+    """The merge of head and main with its conflicts resolved, or None. Without additions: README.md only.
+
+    A merge with no conflicts gives a tree too when the PR's version is already taken on main (needs_bump): the
+    clean merge with README.md's version line set by merged_version."""
     merge = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only",
                             "--no-messages", "-z", main, head], stdout=subprocess.PIPE)
     tree, *paths = merge.stdout.split(b"\0")
     paths = [p for p in paths if p]
-    if merge.returncode != 1 or not paths:
+    if merge.returncode == 0 and not additions and needs_bump(main, head):
+        paths = [b"README.md"]   # clean, but the version must move: re-resolve README.md over the merged tree
+    elif merge.returncode != 1 or not paths:
         return None
     if not additions and paths != [b"README.md"]:
         return None
@@ -148,8 +188,19 @@ def prepare(head, branch):
     return prefix + commit
 
 
+def check_bump(head, branch):
+    """"yes" when the PR at head (on branch) bumped to a version main already has: it needs prepare's merge."""
+    ref = "refs/heads/" + branch
+    git("check-ref-format", ref)
+    git("fetch", "--quiet", "--no-tags", "origin", "refs/heads/main", ref)
+    main = oid("rev-parse", "FETCH_HEAD")
+    return "yes" if needs_bump(main, head) else ""
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--tested-parent":
         print(tested_parent(sys.argv[2]))
+    elif sys.argv[1] == "--needs-bump":
+        print(check_bump(sys.argv[2], sys.argv[3]))
     else:
         print(prepare(*sys.argv[1:]))
