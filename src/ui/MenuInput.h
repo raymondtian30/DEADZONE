@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/Gamepad.h"
 #ifndef DEADZONE_METAL_CANVAS
 #include "raylib.h"
-#include "core/Gamepad.h"
 // A controller drives the menus too (#107): the key presses main.cpp worked out from it this frame (D-pad or left
 // stick as the arrow keys, A as ENTER, B and MENU as ESCAPE, RB as TAB) count as the keys themselves here.
 inline bool menuKeyPressed(int key) { return IsKeyPressed(key) || pad::reader().menuKeyPressed(key); }
@@ -87,7 +87,7 @@ inline Vector2 GetMouseDelta() { return {frame.pointerDx, frame.pointerDy}; }
 inline float GetMouseWheelMove() { return frame.wheel; }
 inline bool IsKeyDown(int key) { return frame.down.count(key); }
 inline bool IsKeyPressed(int key) {
-    return std::find(frame.pressedCodes.begin(), frame.pressedCodes.end(), key) != frame.pressedCodes.end();
+    return pad::reader().menuKeyPressed(key) || std::find(frame.pressedCodes.begin(), frame.pressedCodes.end(), key) != frame.pressedCodes.end();
 }
 inline int GetKeyPressed() {
     while (nextKey < frame.pressedCodes.size()) {

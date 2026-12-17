@@ -3151,6 +3151,12 @@ MenuAction SettingsMenu::update(Settings& s) {
         return updateKeys(s);
     }
     const Vector2 m = menuInput::pointerPosition();
+    if (pad::reader().pressed(pad::FACE_X)) {
+        keysPage_ = padPage_ = true;
+        keyFocus_ = 0;
+        listening_ = -1;
+        return MenuAction::None;
+    }
     const Settings before = s;
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
@@ -3203,6 +3209,7 @@ MenuAction SettingsMenu::update(Settings& s) {
             return MenuAction::Back;
         }
         if (hoverButton_ == 2) {
+            padPage_ = false;
             keysPage_ = true;
             keyFocus_ = 0;
             listening_ = -1;
@@ -3218,6 +3225,7 @@ MenuAction SettingsMenu::update(Settings& s) {
         }
         if (hoverButton_ == 1) {
             Settings fresh;
+            std::copy(s.padKeys, s.padKeys + settings::ACTION_COUNT, fresh.padKeys);
             std::copy(s.keys, s.keys + settings::ACTION_COUNT, fresh.keys);   // keybinds have their own reset
             s = fresh;
         } else if (at >= 0) {
@@ -3366,7 +3374,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
     }
 
     button(g, backX(false), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
-    button(g, keysBtnX(), kSettingsButtonY, "KEYBINDS", false, hoverButton_ == 2);
+    button(g, keysBtnX(), kSettingsButtonY, "KEYBINDS  [X]", false, hoverButton_ == 2);
     button(g, resetX(false), kSettingsButtonY, "RESET DEFAULTS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
@@ -3391,6 +3399,17 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
                  : inside(m.x, m.y, resetX(true), kSettingsButtonY, kButtonW, kButtonH) ? 1 : -1;
 
     if (listening_ >= 0) {
+        if (padPage_) {
+            // B and RB are bindable here, so bypass their menu translations.
+            if (pad::reader().pausePressed() || GetKeyPressed() == KEY_ESCAPE) {
+                listening_ = -1;
+            } else if (int code = pad::reader().captureCode()) {
+                s.rebindPad(listening_, code);
+                listening_ = -1;
+                return MenuAction::SettingsChanged;
+            }
+            return MenuAction::None;
+        }
         // Waiting for the new key: ESC cancels, anything else (key or mouse button) binds.
         int code = settings::kKeyNone;
         for (int k = GetKeyPressed(); k != 0; k = GetKeyPressed()) {
@@ -3416,6 +3435,11 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         return MenuAction::None;
     }
 
+    if (IsKeyPressed(KEY_TAB) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
+        && inside(m.x, m.y, kPanelX, kPanelY, kPanelW, 64))) {
+        padPage_ = !padPage_;
+        return MenuAction::None;
+    }
     if (moved && at >= 0) {
         keyFocus_ = at;
     }
@@ -3438,14 +3462,16 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         return MenuAction::None;
     }
     if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE)) {
-        s.rebind(keyFocus_, settings::defaultKey(keyFocus_));   // (an unbound default clears the key)
+        if (padPage_) s.rebindPad(keyFocus_, pad::defaultCode(keyFocus_));
+        else s.rebind(keyFocus_, settings::defaultKey(keyFocus_));   // (an unbound default clears the key)
         return MenuAction::SettingsChanged;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverButton_ == 0) {
             keysPage_ = false;
         } else if (hoverButton_ == 1) {
-            s.resetKeys();
+            if (padPage_) s.resetPad();
+            else s.resetKeys();
             return MenuAction::SettingsChanged;
         } else if (at >= 0) {
             keyFocus_ = at;
@@ -3462,7 +3488,7 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
 
     g.setFont(32, true);
     g.setColor(pal::White);
-    centered(g, "KEYBINDS", WIDTH / 2.0, kPanelY + 50);
+    centered(g, padPage_ ? "CONTROLLER   [TAB / RB]" : "KEYBINDS   [TAB / RB]", WIDTH / 2.0, kPanelY + 50);
 
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
         const double x = keyColX(a);
@@ -3478,20 +3504,23 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
         g.drawString(settings::actionName(a), x, y + 19);
 
         const double bx = x + kKeyColW - kKeyBoxW;
-        const bool changed = s.keys[a] != settings::defaultKey(a);
+        const bool changed = padPage_ ? s.padKeys[a] != pad::defaultCode(a) : s.keys[a] != settings::defaultKey(a);
         g.setColor(waiting ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, 28));
         g.fillRoundRect(bx, y + 3, kKeyBoxW, kKeyRowH - 8, 12, 12);
         g.setFont(12, true);
         g.setColor(waiting ? RGBA(20, 18, 12) : changed ? kGold : pal::White);
-        centered(g, waiting ? "PRESS A KEY..." : keyName(s.keys[a]), bx + kKeyBoxW / 2.0, y + 18);
+        const std::string label = padPage_ ? (waiting ? "PRESS PAD..." : pad::codeName(s.padKeys[a]))
+                                           : (waiting ? "PRESS A KEY..." : keyName(s.keys[a]));
+        centered(g, label, bx + kKeyBoxW / 2.0, y + 18);
     }
 
     button(g, backX(true), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
-    button(g, resetX(true), kSettingsButtonY, "RESET KEYS", false, hoverButton_ == 1);
+    button(g, resetX(true), kSettingsButtonY, padPage_ ? "RESET PAD" : "RESET KEYS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
+    centered(g, padPage_ ? "A / ENTER  bind     Hold LB or VIEW for chords     MENU / ESC  cancel     BACKSPACE  restore"
+                         : "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
              WIDTH / 2.0, HEIGHT - 12);
 }
 

@@ -123,6 +123,9 @@ struct Settings {
     bool classicHud() const { return hud == HUD_CLASSIC; }
 
     int keys[ACTION_COUNT];
+    int padKeys[ACTION_COUNT];
+    void resetPad();
+    void rebindPad(int action, int code);
     // Not saved. load() sets them when the file was from an older version (it is saved again in the new format) and
     // when that left one of the player's actions unbound because its new default was already taken (the menu shows a
     // notice until the KEYBINDS page is opened).

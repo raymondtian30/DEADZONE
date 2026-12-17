@@ -125,8 +125,9 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
                 // loop, instead of turning the player (#557).
                 const auto& keys = game_.settings().keys;
                 const bool orbit = game_.orbitAllowed()
-                    && (frame.down.count(keys[settings::ACT_ORBIT]) > 0
-                        || (game_.unarmed() && frame.down.count(keys[settings::ACT_AIM]) > 0));
+                    && (pad::reader().actionDown(settings::ACT_ORBIT)
+                        || frame.down.count(keys[settings::ACT_ORBIT]) > 0
+                        || (game_.unarmed() && (frame.held.aimHeld || frame.down.count(keys[settings::ACT_AIM]) > 0)));
                 if (orbit) {
                     game_.addOrbit(frame.lookX, frame.lookY);
                 } else {

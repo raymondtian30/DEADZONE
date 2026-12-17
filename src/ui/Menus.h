@@ -308,6 +308,7 @@ private:
     int rowAt(double mx, double my) const;
     MenuAction updateKeys(settings::Settings& s);
     void drawKeys(Canvas& g, const settings::Settings& s) const;
+    bool padPage_ = false;
     bool keysPage_ = false;  // the KEYBINDS page instead of the sliders
     int listening_ = -1;     // action waiting for its next key press
     int keyFocus_ = 0;
