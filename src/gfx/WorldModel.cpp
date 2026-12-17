@@ -19,10 +19,51 @@ struct Part {
     std::vector<std::array<float, 8>> verts;
     std::vector<uint32_t> idx;
 };
+using Point = std::array<float, 3>;
+struct Twig { Point start, end; };
 struct Model {
+    std::vector<Twig> twigs;
     float size[3] = {};
     std::vector<Part> parts;
 };
+
+// The tree converter keeps leaf cards but decimates their twigs separately.
+// Join each outlying clump to surviving wood once per cached model, before
+// either renderer scales it. Nearby cards share a support.
+void supportCrown(Model& model) {
+    const auto distance2 = [](const auto& a, const auto& b) {
+        const float x = a[0]-b[0], y = a[1]-b[1], z = a[2]-b[2];
+        return x*x + y*y + z*z;
+    };
+    std::vector<Point> anchors;
+    for (const auto& cards : model.parts) {
+        if (!cards.cut || cards.verts.size() % 4 || cards.idx.size() != cards.verts.size()/4*6) continue;
+        for (size_t i = 0; i < cards.verts.size(); i += 4) {
+            const auto& a = cards.verts[i];
+            const auto& c = cards.verts[i+2];
+            const Point centre{(a[0]+c[0])*.5f, (a[1]+c[1])*.5f, (a[2]+c[2])*.5f};
+            const float overlap2 = distance2(a,c)*.10f;
+            if (std::any_of(anchors.begin(), anchors.end(), [&](const Point& p) {
+                    return distance2(centre,p) < overlap2;
+                })) continue;
+            anchors.push_back(centre);
+            Point root{};
+            float best = model.size[2]*model.size[2];
+            for (const auto& part : model.parts) {
+                if (part.cut) continue;
+                for (const auto& v : part.verts) {
+                    const float d = distance2(centre,v);
+                    if (d < best) {
+                        best = d;
+                        root = {v[0],v[1],v[2]};
+                    }
+                }
+            }
+            if (best > overlap2*.25f && best < model.size[2]*model.size[2])
+                model.twigs.push_back({root,centre});
+        }
+    }
+}
 
 std::map<std::string, Model> cache;
 std::vector<std::string> paths;
@@ -56,7 +97,10 @@ bool load(const std::string& path, Model& out) {
         if (std::any_of(part.idx.begin(), part.idx.end(), [nv](uint32_t i) { return i >= nv; })) return false;
         out.parts.push_back(std::move(part));
     }
-    return f.peek() == std::ifstream::traits_type::eof();
+    if (f.peek() != std::ifstream::traits_type::eof()) return false;
+    const auto name = base.substr(base.find_last_of("/\\") + 1);
+    if (name == "jacaranda_tree" || name == "island_tree_02") supportCrown(out);
+    return true;
 }
 
 int textureIndex(const std::string& path) {
@@ -107,6 +151,17 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
     if (recording) {
         recording->push_back({file, x0, y0, z0, x1, y1, z1, solidOnly, turns});
         return true;
+    }
+    if (!solidOnly && !model.twigs.empty()) {
+        const auto position = [&](Point p) {
+            for (int j = 0; j < (turns & 3); ++j) p = {-p[1], p[0], p[2]};
+            return Point{(x0+x1)*.5f+p[0]*sx, (y0+y1)*.5f+p[1]*sy, z0+p[2]*sz};
+        };
+        const float radius = (z1-z0)*.004f;
+        for (const Twig& twig : model.twigs) {
+            const Point a = position(twig.start), b = position(twig.end);
+            dst.limb(a.data(), b.data(), radius, radius*.56f, 4, 0x746454, w3d::kBark);
+        }
     }
     for (const Part& part : model.parts) {
         if (solidOnly && part.cut) continue;
