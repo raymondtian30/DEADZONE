@@ -55,6 +55,11 @@ public:
 private:
     const std::string& s_;
     size_t i_ = 0;
+    // #788: how deep in arrays and objects the parser is. Each level is a recursive call, so a corrupt or hostile
+    // file of thousands of '[' overflowed the stack; past kMaxDepth the parse fails instead. (Real glTF files nest
+    // a handful of levels.)
+    static constexpr int kMaxDepth = 64;
+    int depth_ = 0;
 
     void skip() {
         while (i_ < s_.size() && (s_[i_] == ' ' || s_[i_] == '\n' || s_[i_] == '\r' || s_[i_] == '\t')) {
@@ -62,6 +67,18 @@ private:
         }
     }
     bool value(Json& v) {
+        if (i_ < s_.size() && (s_[i_] == '{' || s_[i_] == '[')) {
+            if (depth_ >= kMaxDepth) {
+                return false;
+            }
+            depth_++;
+            const bool ok = valueAt(v);
+            depth_--;
+            return ok;
+        }
+        return valueAt(v);
+    }
+    bool valueAt(Json& v) {
         if (i_ >= s_.size()) {
             return false;
         }
