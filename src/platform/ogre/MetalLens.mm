@@ -172,9 +172,18 @@ fragment float4 lensPixel(Pixel in [[stage_in]], constant Uniforms& u [[buffer(0
     const float fr = uAberr * dot(q, q);
     const float2 uvR = 0.5 + (uvG - 0.5) * (1.0 + fr);
     const float2 uvB = 0.5 + (uvG - 0.5) * (1.0 - fr);
-    float3 col = float3(texture0.sample(trilinear, flip(clamp(uvR, 0.0, 1.0)), level(0.0)).r,
-                        texture0.sample(trilinear, flip(clamp(uvG, 0.0, 1.0)), level(0.0)).g,
-                        texture0.sample(trilinear, flip(clamp(uvB, 0.0, 1.0)), level(0.0)).b);
+    float3 tapR = texture0.sample(trilinear, flip(clamp(uvR, 0.0, 1.0)), level(0.0)).rgb;
+    float3 tapG = texture0.sample(trilinear, flip(clamp(uvG, 0.0, 1.0)), level(0.0)).rgb;
+    float3 tapB = texture0.sample(trilinear, flip(clamp(uvB, 0.0, 1.0)), level(0.0)).rgb;
+    // A small light on a dark field can land in just one radial tap.
+    // Restore the centre sample at both the point and its displaced ghosts.
+    float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
+    float3 levels = float3(dot(tapR, lumaWeights), dot(tapG, lumaWeights), dot(tapB, lumaWeights));
+    float peak = max(levels.x, max(levels.y, levels.z));
+    float floorL = min(levels.x, min(levels.y, levels.z));
+    float midL = levels.x + levels.y + levels.z - peak - floorL;
+    float pointMask = (1.0 - smoothstep(0.12, 0.30, midL)) * smoothstep(0.025, 0.14, peak - midL);
+    float3 col = mix(float3(tapR.r, tapG.g, tapB.b), tapG, pointMask);
 
     // Lightning painted into the picture before the lens (legacy's canvas colour 235, 240, 255).
     col = mix(col, float3(235.0, 240.0, 255.0) / 255.0, u.flash.x);
@@ -356,11 +365,14 @@ struct MetalLens::Impl {
             desc.storageMode = MTLStorageModePrivate;
             brightTex = [device newTextureWithDescriptor:desc];
         }
+        // focus() also calls size() before the lens pass, without knowing the tube state.
+        // Release the pair only in draw(), where the actual frame settings are known.
+        const NSUInteger hw = NSUInteger(std::max(1, logicalW)), hh = NSUInteger(std::max(1, logicalH));
         if (nvg)
             for (auto& h : history)
-                if (!h) {
+                if (!h || h.width != hw || h.height != hh) {
                     auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                                                                   width:frame.width height:frame.height
+                                                                                   width:hw height:hh
                                                                                mipmapped:NO];
                     desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
                     desc.storageMode = MTLStorageModePrivate;
@@ -438,6 +450,11 @@ void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* win
     id<MTLTexture> window = (__bridge id<MTLTexture>)windowPtr;
     I.load(device, window.pixelFormat);
     I.size(frame, logicalW, logicalH, p.nvg);
+    if (!p.nvg) {
+        I.history[0] = I.history[1] = nil;
+        I.historyValid = false;
+        I.historyCur = 0;
+    }
 
     // The frame into the mipmapped copy; mipmaps only when the blur or the tube read them.
     auto blit = [buffer blitCommandEncoder];

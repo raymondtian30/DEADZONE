@@ -73,7 +73,7 @@ struct MeshData {
     // at the middle fading to nothing at the rim. Drawn in the veil pass.
     void veilSpeck(const float* c, const float* right, const float* up, float r, uint32_t rgb, uint8_t alpha);
     // Cylinder lying along x or y (wheels).
-    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
+    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m, int exposedSide = 0);
     // One flat quad, corners in order, with its normal.
     void quad(const float* p0, const float* p1, const float* p2, const float* p3, const float* n, uint32_t rgb, Mat m,
               float glow = 0, uint8_t alpha = 255);
@@ -87,7 +87,8 @@ struct PointLight {
     float floorZ = 0;   // base of the storey containing this light
 };
 
-constexpr int kSoldierBones = 15;
+constexpr int kBindBones = 15; // MHSK v1
+constexpr int kSoldierBones = kBindBones + 4; // two finger joints per hand
 struct SkinActor {
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
@@ -186,6 +187,9 @@ public:
     // while the GPU draws; finish() waits for the pixels and fills the buffers (false: nothing was submitted).
     virtual void submit(const View& view) = 0;
     virtual bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) = 0;
+    // The last finished frame's colour as an OpenGL texture (rows bottom-up, alpha marks ground), valid until the
+    // next submit; 0 when there is none. Drawing it saves uploading rgbaOut again (#205).
+    virtual unsigned colorTexture() const { return 0; }
 };
 
 std::unique_ptr<WorldRenderer> makeWorldRenderer(const std::string& assetsDir);

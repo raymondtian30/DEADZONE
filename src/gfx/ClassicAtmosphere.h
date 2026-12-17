@@ -47,6 +47,13 @@ inline void atmosphere(const w3d::MeshData& mesh, double x, double y, double z, 
             const Point a = poly[0], b = poly[k - 1], c = poly[k];
             const double area = (b.u-a.u)*(c.v-a.v) - (b.v-a.v)*(c.u-a.u);
             if (std::abs(area) < 1e-7) continue;
+            // A pixel on a shared edge belongs to exactly one triangle. Drawing both
+            // doubles the mist or dust opacity along the spokes of the fan.
+            auto ownsEdge = [area](Point from, Point to) {
+                if (area < 0) std::swap(from, to);
+                return from.v < to.v || (from.v == to.v && from.u > to.u);
+            };
+            const bool ab = ownsEdge(a, b), bc = ownsEdge(b, c), ca = ownsEdge(c, a);
             // A distant dust triangle can slide between pixel centres for several
             // frames. Distribute its integrated opacity over the nearest samples.
             // Horizontal mist banks keep their regular perspective rasterization.
@@ -78,7 +85,9 @@ inline void atmosphere(const w3d::MeshData& mesh, double x, double y, double z, 
                     const double v = (dx*(c.v-a.v) - dy*(c.u-a.u)) / area;
                     const double w = (dy*(b.u-a.u) - dx*(b.v-a.v)) / area;
                     const double u = 1-v-w;
-                    if (u < 0 || v < 0 || w < 0) continue;
+                    constexpr double eps = 1e-10;
+                    if (u < -eps || v < -eps || w < -eps) continue;
+                    if ((u <= eps && !bc) || (v <= eps && !ca) || (w <= eps && !ab)) continue;
                     const int at = row * width + col;
                     const double inv = u*a.d + v*b.d + w*c.d;
                     if (depth[at] * inv <= 1) continue;

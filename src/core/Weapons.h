@@ -483,7 +483,11 @@ struct MeleeDef {
     const char* name;
     const char* blurb;
     double damage;
-    double reach;     // world units (a man is about 43 wide-ish; 43 units = 1 m)
+    // World units (43 units = 1 m) from the player's centre to the victim's edge (GameCombat: d > reach + radius
+    // misses). Deliberately longer than an arm and blade (108 is about 2.5 m): it stands for the lunge and step of a
+    // swing, so a melee attack connects at the distance it looks like it should on screen, where depth is hard to
+    // judge (#758).
+    double reach;
     double time;      // seconds for the whole swing
     double noiseDb;
     double stun;      // seconds the victim is staggered
