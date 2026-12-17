@@ -1860,10 +1860,13 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
         g.setColor(RGBA(255, 255, 255, 120 + static_cast<int>(60 * std::sin(time * 2))));
         centered(g, "?", px + pw / 2, py + ph / 2 + 24);
     } else {
-        // The map at its own proportions, centred in the frame.
-        const double s = std::min(pw / c.preview.width, ph / c.preview.height);
+        // Leave a dedicated record strip and a full marker radius on all
+        // four edges, even when the start lies on the map boundary.
+        constexpr double recordH = 28, margin = 4;
+        const double mapH = ph - recordH;
+        const double s = std::min((pw - 2*margin) / c.preview.width, (mapH - 2*margin) / c.preview.height);
         const double mw = c.preview.width * s, mh = c.preview.height * s;
-        const double ox = px + (pw - mw) / 2, oy = py + (ph - mh) / 2;
+        const double ox = px + (pw - mw) / 2, oy = py + (mapH - mh) / 2;
         const double sx = s, sy = s;
         g.setColor(zoneTint(c.preview.baseZone));
         g.fillRect(ox, oy, mw, mh);
@@ -1902,7 +1905,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
         centered(g, lines[k], x + kCardW / 2.0, py + ph + 30 + k * 19);
     }
 
-    // The map's record at this difficulty (#101): best grade on the preview, the targets met under it, best time below.
+    // The map's record at this difficulty (#101): grade and targets below the map, best time below the blurb.
     if (c.preview.walls.empty()) {
         return;   // RANDOM has no record of its own
     }
@@ -1910,15 +1913,15 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     const bool won = rec != profile.mapRecords.end() && rec->second.wins > 0;
     if (won && rec->second.bestGrade < prog::GRADE_COUNT) {
         g.setColor(RGBA(0, 0, 0, 190));
-        g.fillRoundRect(px + pw - 34, py + 4, 30, 30, 8, 8);
-        g.setFont(20, true);
+        g.fillRoundRect(px + pw - 25, py + ph - 25, 23, 23, 6, 6);
+        g.setFont(16, true);
         g.setColor(rec->second.bestGrade == prog::GRADE_S ? kGold : pal::White);
-        centered(g, prog::gradeName(rec->second.bestGrade), px + pw - 19, py + 27);
+        centered(g, prog::gradeName(rec->second.bestGrade), px + pw - 13.5, py + ph - 8);
     }
     const char* const kTargets[3] = {"GHOST", "NIGHT", "STORM"};
     const bool met[3] = {won && rec->second.ghost, won && rec->second.night, won && rec->second.storm};
     for (int k = 0; k < 3; k++) {
-        const double tx = px + 4 + k * 52, ty = py + ph - 20;
+        const double tx = px + 2 + k * 51, ty = py + ph - 21;
         g.setColor(met[k] ? RGBA(255, 196, 60, 220) : RGBA(0, 0, 0, 150));
         g.fillRoundRect(tx, ty, 48, 16, 6, 6);
         g.setFont(10, true);
