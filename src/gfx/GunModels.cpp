@@ -334,9 +334,31 @@ int fitted(const Params& p, int slot) {
 struct OpticFit {
     double aimH;
     double adsDepth;
+    double shift = 0;   // cm the optic was moved along the bore to stand on a rail (callers move the eye with it)
 };
 
-OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false, bool aimed = false) {
+// A model-file gun's top rail: the stretches (cm along the bore) where an optic's mount can stand. A gap between them
+// (the HK416's receiver rail and handguard rail) or the end of a short rail (the AUG's) is no place for its feet.
+using RailRuns = std::vector<std::pair<double, double>>;
+
+// How far (cm) to move a mount whose feet run from f0 to f1 so they stand wholly on one of the rails: the least move
+// to the nearest stretch they fit on, or 0 when they already stand on one (or fit on none).
+double shiftOntoRail(const RailRuns& rails, double f0, double f1) {
+    double best = 0;
+    bool found = false;
+    for (const auto& [r0, r1] : rails) {
+        if (f1 - f0 > r1 - r0 + 1e-6) continue;   // too long for this stretch
+        const double s = f0 < r0 ? r0 - f0 : f1 > r1 ? r1 - f1 : 0.0;
+        if (!found || std::fabs(s) < std::fabs(best)) {
+            best = s;
+            found = true;
+        }
+    }
+    return best;
+}
+
+OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false, bool aimed = false,
+                  const RailRuns* rails = nullptr) {
     const RGBA fr(52, 54, 62);
     // A handgun's red dot is the small slide-mounted model (micro_dot); any other optic on a handgun keeps the built-in one.
     // (The open reflex sight too: it has no built-in handgun model, and fell through to a scope's.)
@@ -346,7 +368,20 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
         const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8 || optic == attach::LPVO;
         // A scope keeps its eyepiece where it always was (about z0 - 1), whatever its length; a sight is centred.
-        const double zc = scope ? z0 - 1.0 + part->length * 0.5 : z0 + 6.0;
+        double zc = scope ? z0 - 1.0 + part->length * 0.5 : z0 + 6.0;
+        // Its feet (the lowest 4 mm of the model: the mount, or a scope's rings) on the gun's top rail (#410).
+        double shift = 0;
+        if (rails != nullptr && !rails->empty()) {
+            double yMin = 1e9, f0 = 1e9, f1 = -1e9;
+            for (const m3::Poly3& q : part->model.polys) for (int i = 0; i < q.n; i++) yMin = std::min(yMin, q.p[i].y);
+            for (const m3::Poly3& q : part->model.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].y <= yMin + 0.004) { f0 = std::min(f0, q.p[i].z); f1 = std::max(f1, q.p[i].z); }
+            if (f1 > f0) {
+                shift = shiftOntoRail(*rails, zc + f0 / kCm, zc + f1 / kCm);
+                zc += shift;
+            }
+        }
         const double aim = baseY + part->sightY;
         const bool looksThrough = scope || optic == attach::ACOG || optic == attach::PRISM_2X;
         if (looksThrough) {
@@ -362,7 +397,7 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             } else {
                 addPart(b, *part, Mat3{}, 0, baseY, zc);
             }
-            return {aim, (relief - zOc) * 0.01 / kEyeCloser};
+            return {aim, (relief - zOc) * 0.01 / kEyeCloser, shift};
         }
         addPart(b, *part, Mat3{}, 0, baseY, zc);
         if (optic == attach::RED_DOT || optic == attach::HOLO || optic == attach::MICRO_DOT || optic == attach::REFLEX) {
@@ -372,7 +407,7 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
         }
         const double depth = optic == attach::RED_DOT || optic == attach::MICRO_DOT || optic == attach::REFLEX ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
                 : sniperLong ? 0.40 : optic == attach::SCOPE4 ? 0.35 : 0.37;
-        return {aim, depth};
+        return {aim, depth - shift * 0.01, shift};
     }
     switch (optic) {
         case attach::MICRO_DOT:
@@ -756,6 +791,7 @@ struct CustomGun {
     double frontBackZ = 50;    // the back face of the front sight's top, cm (the tritium dot sits against it)
     double butt = -37, muzzle = 60, handZ = 30;   // cm, game axes
     double topH = 6.0;         // top of the receiver above the bore, cm: where optics sit
+    RailRuns topRail;          // the stretches of top rail along the bore, cm (fitOptic stands a mount's feet on one)
 };
 
 const char* modelFolder(int weapon) {
@@ -1143,6 +1179,22 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     }
     if (over.count("rail_top")) {
         cg->topH = (over["rail_top"] - boreY) * scale;   // the mount's top, when sights stand taller than it over the action
+        // The top rail's stretches: the body's points on the centre line at that height, split where they break off
+        // for more than a centimetre (only stretches 2 cm or longer count).
+        std::vector<double> zs;
+        for (const m3::Poly3& q : cg->body.polys) {
+            for (int c = 0; c < q.n; c++) {
+                const V3 v = q.p[c] * (1.0 / kCm);
+                if (std::fabs(v.x) < 1.3 && std::fabs(v.y - cg->topH) < 0.08) zs.push_back(v.z);
+            }
+        }
+        std::sort(zs.begin(), zs.end());
+        for (size_t i = 0; i < zs.size();) {
+            size_t j = i;
+            while (j + 1 < zs.size() && zs[j + 1] - zs[j] <= 1.0) j++;
+            if (zs[j] - zs[i] >= 2.0) cg->topRail.push_back({zs[i], zs[j]});
+            i = j + 1;
+        }
     }
     return cg;
 }
@@ -1195,6 +1247,12 @@ struct HandGun {
     bool has[kHandPartCount] = {};
     double hammerY = 0, hammerZ = 0;   // hammer pivot, cm, game axes
     double cylY = 0.6, chamberR = 2.65;   // revolver: cylinder axis height and the chambers' circle radius, cm
+    // Its own sights (#410), found in its parts, cm: the top of the front post and the back face of that top, and the
+    // same for the rear sight. The night-sight dots go there (the built-in pistol's spots missed by up to 7.5 mm).
+    bool sights = false;
+    bool frontOnSlide = true;   // the front post rides with the slide (false: on the frame, over the barrel)
+    double frontTop = 0, frontBack = 0, rearTop = 0, rearBack = 0;
+    double rearHalf = 0.9;      // half the rear sight's width at its top, cm (its dots sit on its two ears)
 };
 
 int partOfHandFile(const std::string& file) {
@@ -1247,6 +1305,56 @@ std::unique_ptr<HandGun> loadHandGun(int weapon) {
     hg->hammerZ = over["hammer_z"] * 100.0;
     if (over.count("cyl_y")) hg->cylY = over["cyl_y"] * 100.0;
     if (over.count("chamber_r")) hg->chamberR = over["chamber_r"] * 100.0;
+    {
+        // The sights: the highest point near the centre line in the front (or back) third of the slide (the frame on
+        // a gun without one), and the back face of that top. The rear sight may be a part of its own.
+        const m3::Model& top = hg->has[kSlide] ? hg->part[kSlide] : hg->part[kFrame];
+        double z0 = 1e9, z1 = -1e9;
+        for (const m3::Model* m : {&hg->part[kFrame], &hg->part[kSlide]})
+            for (const m3::Poly3& q : m->polys) for (int i = 0; i < q.n; i++) { z0 = std::min(z0, q.p[i].z); z1 = std::max(z1, q.p[i].z); }
+        const double third = (z1 - z0) / 3;
+        auto find = [](const m3::Model& m, double zLo, double zHi, double halfW, double& yTop, double& zBack) {
+            yTop = -1e9;
+            for (const m3::Poly3& q : m.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].z >= zLo && q.p[i].z <= zHi && std::fabs(q.p[i].x) <= halfW) yTop = std::max(yTop, q.p[i].y);
+            if (yTop < -1e8) return false;
+            zBack = 1e9;
+            for (const m3::Poly3& q : m.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].z >= zLo && q.p[i].z <= zHi && std::fabs(q.p[i].x) <= halfW && q.p[i].y >= yTop - 0.0015)
+                        zBack = std::min(zBack, q.p[i].z);
+            return true;
+        };
+        double fy = 0, fz = 0, ry = 0, rz = 0, fy2 = 0, fz2 = 0;
+        // The front post: on the slide, or on the frame over the barrel (the Desert Eagle's): the higher of the two.
+        bool front = z1 > z0 && hg->has[kSlide] && find(hg->part[kSlide], z1 - third, z1, 0.004, fy, fz);
+        if (z1 > z0 && find(hg->part[kFrame], z1 - third, z1, 0.004, fy2, fz2) && (!front || fy2 > fy)) {
+            front = true;
+            fy = fy2;
+            fz = fz2;
+            hg->frontOnSlide = false;
+        }
+        const bool rear = z1 > z0 && (hg->has[kRearSight] ? find(hg->part[kRearSight], -1e9, 1e9, 0.012, ry, rz)
+                                                         : find(top, z0, z0 + third, 0.012, ry, rz));
+        if (rear) {
+            // The rear sight's half-width at its top: where its two ears end.
+            const m3::Model& rm = hg->has[kRearSight] ? hg->part[kRearSight] : top;
+            double half = 0;
+            for (const m3::Poly3& q : rm.polys)
+                for (int i = 0; i < q.n; i++)
+                    if (q.p[i].y >= ry - 0.0015 && std::fabs(q.p[i].x) <= 0.012 && std::fabs(q.p[i].z - rz) < 0.01)
+                        half = std::max(half, std::fabs(q.p[i].x));
+            if (half > 0.002) hg->rearHalf = half * 100.0;
+        }
+        if (front && rear) {
+            hg->sights = true;
+            hg->frontTop = fy * 100.0;
+            hg->frontBack = fz * 100.0;
+            hg->rearTop = ry * 100.0;
+            hg->rearBack = rz * 100.0;
+        }
+    }
     return hg;
 }
 
@@ -1793,23 +1901,23 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         if (p.aimed && opticId != attach::IRON_SIGHTS && fileAttach(opticId)) {
             clearSightLine(b, railTop + fileAttach(opticId)->sightY, 0.9);
         }
-        const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong, false, p.aimedScope);
+        const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong, false, p.aimedScope, cg ? &cg->topRail : nullptr);
         aimH = of.aimH;
         // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it. (A scope or combat
         // sight is placed by its ocular, which z0 already includes.)
         const bool byOcular = opticId == attach::ACOG || opticId == attach::SCOPE4 || opticId == attach::SCOPE6
                 || opticId == attach::SCOPE8 || opticId == attach::LPVO || opticId == attach::PRISM_2X;
         out.adsDepth = of.adsDepth - (byOcular && fileAttach(opticId) ? 0.0 : opticSlide * 0.01);
-        out.opticMid = B::v(0, of.aimH + 1.2, z0 + 6.0);
+        out.opticMid = B::v(0, of.aimH + 1.2, z0 + 6.0 + of.shift);
         out.sight = B::v(0, aimH, -4);
     } else if (s.optic == 0) {
         // The carbine's own red dot: the same tube sight as the attachment.
-        const OpticFit of = fitOptic(b, attach::RED_DOT, railTop, -1.0, false);   // on the model's own rail
+        const OpticFit of = fitOptic(b, attach::RED_DOT, railTop, -1.0, false, false, false, cg ? &cg->topRail : nullptr);   // on the model's own rail
         aimH = of.aimH;
         out.sight = B::v(0, aimH, 0);
     } else if (s.optic == 2 && fileAttach(attach::SCOPE8)) {
         // The sniper's own scope is the 8x model, set on the rail the same way.
-        const OpticFit of = fitOptic(b, attach::SCOPE8, railTop, -2.0, true, false, p.aimedScope);
+        const OpticFit of = fitOptic(b, attach::SCOPE8, railTop, -2.0, true, false, p.aimedScope, cg ? &cg->topRail : nullptr);
         aimH = of.aimH;
         out.adsDepth = of.adsDepth;
         out.sight = B::v(0, aimH, -4);
@@ -2479,13 +2587,18 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             b.box(0.4, 3.6, sz0 + 0.2, 1.0, 5.0, sz0 + 2.2, kBlack);                  // rear sight, right
         }
         b.box(-0.25, 3.6, sz1 - 1.6, 0.25, 4.7, sz1 - 0.6, kBlack);                   // front sight
-        keep([&] {   // night-sight dots: kept on a model-file pistol, whose sights sit where these ones do
+        auto nightDots = [&] {
             b.box(-0.18, 4.25, sz1 - 1.66, 0.18, 4.65, sz1 - 1.3, RGBA(190, 255, 180));   // front dot, on the face you see
             if (opticId == attach::NONE) {
                 b.box(-0.9, 4.2, sz0 + 0.14, -0.5, 4.8, sz0 + 0.5, RGBA(190, 255, 180));   // rear dots, proud of the back face
                 b.box(0.5, 4.2, sz0 + 0.14, 0.9, 4.8, sz0 + 0.5, RGBA(190, 255, 180));
             }
-        });
+        };
+        if (hgun == nullptr || !hgun->sights) {
+            keep(nightDots);   // (kept on a model-file pistol whose sights were not found in its parts)
+        } else {
+            nightDots();       // (built-in sights only: a model-file pistol gets its own, on its own sights, below)
+        }
         if (machine) {
             for (int k = 0; k < 3; k++) {
                 b.box(-0.9, 3.4, sz1 - 9 + k * 1.3, 0.9, 3.9, sz1 - 8.2 + k * 1.3, kBlack);       // compensator ports
@@ -2569,6 +2682,19 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         b.M.appendXf(hgun->part[kSlide], Mat3{}, B::v(0, 0, -p.slide));
         if (opticId == attach::NONE) {
             b.M.appendXf(hgun->part[kRearSight], Mat3{}, B::v(0, 0, revolver ? 0.0 : -p.slide));
+        }
+        if (hgun->sights) {
+            // Night-sight dots on the model's own sights (#410): the front one on the post's back face, the rear pair
+            // either side of the notch, proud of its back face. They ride with the slide.
+            const double dz = revolver ? 0.0 : -p.slide;
+            const double ft = hgun->frontTop, fb = hgun->frontBack + (hgun->frontOnSlide ? dz : 0.0);
+            const double rt = hgun->rearTop, rb = hgun->rearBack + dz;
+            b.box(-0.18, ft - 0.45, fb - 0.36, 0.18, ft - 0.05, fb + 0.05, RGBA(190, 255, 180));
+            if (opticId == attach::NONE) {
+                const double c = hgun->rearHalf * 0.66, hw = std::min(0.2, hgun->rearHalf * 0.3);   // on the ears
+                b.box(-c - hw, rt - 0.6, rb - 0.36, -c + hw, rt - 0.1, rb + 0.05, RGBA(190, 255, 180));
+                b.box(c - hw, rt - 0.6, rb - 0.36, c + hw, rt - 0.1, rb + 0.05, RGBA(190, 255, 180));
+            }
         }
         if (hgun->has[kHammer]) {
             // Cocks back about its pin.
@@ -2966,8 +3092,12 @@ bool rasterGrenade(int kind, double cx, double cy, double r, double roll, double
         *lightScreen = m3::project(xf.apply(anchor), cam);
     }
     m3::Light light;
+    if (world != nullptr && world->hasLight) {
+        light = world->light;   // sun, lamps and flashlight where it lies, in colour (#534)
+    } else {
+        light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
+    }
     light.perPixel = r > 12;
-    light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
     // In the world its picture's depths scale to the grenade's own camera depth, so scenery nearer than any part of
     // it (a crate edge, a door frame) hides that part.
     const float* scene = world != nullptr && world->depth > 0 ? world->sceneDepth : nullptr;
