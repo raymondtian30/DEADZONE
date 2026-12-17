@@ -17,9 +17,6 @@ on:
         description: Pull request number (empty = every open PR)
         required: false
 
-concurrency:
-  group: automerge   # one at a time, so two PRs never merge onto the same stale main
-  cancel-in-progress: false
 
 permissions:
   contents: write        # merge, release
@@ -28,14 +25,40 @@ permissions:
   actions: write         # dispatch integration CI after a batch
 
 jobs:
+  # A push to a PR only marks its new tests. It is its own job without the merge queue's concurrency group: GitHub
+  # keeps one pending run per group and replaces it with each newer one, so these runs used to push out a pending
+  # CI-completion run, whose PR then waited for a sweep.
+  tests-started:
+    name: Mark tests started
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.event.action == 'synchronize' || github.event.action == 'opened' || github.event.action == 'reopened')
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Label
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr edit "$PR" --add-label "waiting on tests" --remove-label "tests failed" --remove-label "ready to merge" >/dev/null || true
+          echo "#$PR: tests started."
+
   run:
     name: Labels and merge
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
+    concurrency:
+      group: automerge   # one at a time, so two PRs never merge onto the same stale main
+      cancel-in-progress: false
     if: >-
-      github.event_name != 'workflow_run' ||
+      !(github.event_name == 'pull_request' &&
+        (github.event.action == 'synchronize' || github.event.action == 'opened' || github.event.action == 'reopened')) &&
+      (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0] != null) ||
-      github.event.workflow_run.event == 'workflow_dispatch'
+      github.event.workflow_run.event == 'workflow_dispatch')
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -121,6 +144,44 @@ jobs:
                 gh issue close "$issue" --reason completed
               fi
             done
+            # A fix PR that says `Fixes #<ci-failure issue>` also unblocks the PR that report is about: re-test it on
+            # the main that now has the fix, so it merges on green instead of waiting for a push.
+            for issue in $linked; do
+              failed=$(gh api "repos/$GH_REPO/issues/$issue" | jq -r '
+                select(.user.login == "github-actions[bot]" and .pull_request == null
+                  and any(.labels[]; .name == "ci-failure"))
+                | (.body // "") | capture("^<!-- ci-failure-pr:(?<n>[0-9]+) -->").n // empty')
+              if [ -n "$failed" ] && [ "$failed" != "$pr" ]; then
+                retest_fixed "$failed" "$pr" || echo "::warning::Could not re-test #$failed after its fix #$pr merged."
+              fi
+            done
+          }
+
+          # Merge main into a PR whose CI failure another PR just fixed, then dispatch CI on the result. A push with
+          # GITHUB_TOKEN starts no pull_request run, so the "Merge check <sha>" run is its CI (see consider).
+          retest_fixed() {
+            local n=$1 fix=$2 info old new attempt
+            info=$(gh pr view "$n" --json state,isDraft,labels,headRefOid,baseRefName,isCrossRepository)
+            if ! jq -e --arg hold "$HOLD" '.state == "OPEN" and .isDraft == false and .baseRefName == "main"
+                and .isCrossRepository == false and all(.labels[]; .name != $hold)' <<<"$info" >/dev/null; then
+              echo "  #$n is not an open, same-repository PR on main ready to merge: not re-tested."; return 0
+            fi
+            old=$(jq -r .headRefOid <<<"$info")
+            if ! gh api -X PUT "repos/$GH_REPO/pulls/$n/update-branch" -f expected_head_sha="$old" >/dev/null; then
+              echo "::warning::Could not merge main into #$n (conflict or moved head); a push will re-test it."; return 0
+            fi
+            new=$old
+            for attempt in {1..15}; do
+              new=$(gh pr view "$n" --json headRefOid --jq .headRefOid)
+              [ "$new" != "$old" ] && break
+              sleep 2
+            done
+            if [ "$new" = "$old" ]; then
+              echo "::warning::#$n did not move after merging main into it; a push will re-test it."; return 0
+            fi
+            gh workflow run ci.yml --ref main -f pr_head="$new"
+            add "$n" "$TESTING"
+            echo "  Merged main into #$n, whose CI failure #$fix fixed; CI dispatched before it merges."
           }
 
           # One PR: put its test labels right, then merge it if it is done, on main, and green on its exact head.
@@ -195,8 +256,14 @@ jobs:
               and all(.labels[]; .name != $hold)' <<<"$current" >/dev/null; then
               echo "  Changed, held, conflicting or pending. Skipping."; echo "::endgroup::"; return 0
             fi
-            if [ "$(jq -r .mergeable <<<"$current")" = CONFLICTING ]; then
-              branch=$(jq -r .headRefName <<<"$current")
+            branch=$(jq -r .headRefName <<<"$current")
+            bump=""
+            if [ "$(jq -r .mergeable <<<"$current")" = MERGEABLE ]; then
+              # Every merge that bumps the version gets its own release: a version main already has is moved on.
+              bump=$(python3 .github/readme_merge.py --needs-bump "$head" "$branch") || bump=""
+              [ -z "$bump" ] || echo "  v-line already taken on main: merging main in with a new version."
+            fi
+            if [ "$(jq -r .mergeable <<<"$current")" = CONFLICTING ] || [ -n "$bump" ]; then
               if ! resolved=$(python3 .github/readme_merge.py "$head" "$branch"); then
                 echo "::warning::Could not prepare README resolution for #$pr"
                 echo "::endgroup::"; return 0
@@ -245,7 +312,7 @@ jobs:
             if [ -z "$version" ]; then
               echo "  No version line on main: no release."
             elif gh release view "v$version" >/dev/null 2>&1; then
-              echo "  v$version is already released (this PR did not change the version): no release."
+              echo "  v$version is already released: no release (the PR did not change the version)."
             else
               notes=$(sed -E 's/^v[0-9]+\.[0-9]+\.[0-9]+ - //' <<<"$title")
               gh release create "v$version" --target "$(git rev-parse origin/main)" --title "v$version" \
@@ -255,21 +322,35 @@ jobs:
             echo "::endgroup::"
           }
 
-          # A push starts new tests: mark it at once (CI's own run is picked up when it finishes).
-          if [ "$EVENT" = pull_request ] && { [ "$ACTION" = synchronize ] || [ "$ACTION" = opened ] || [ "$ACTION" = reopened ]; }; then
-            gh pr edit "$PR_FROM_EVENT" --add-label "$TESTING" --remove-label "$FAILED" --remove-label "$READY" >/dev/null || true
-            echo "#$PR_FROM_EVENT: tests started."
-            exit 0
-          fi
+          # Each PR in its own subshell with errexit on: a failure (a GitHub API hiccup, a label call, a branch that
+          # cannot be deleted) ends that PR's turn only. It used to end the whole run, so one bad PR early in the
+          # queue stopped every PR after it from merging.
+          try() {
+            local rc
+            set +e
+            ( set -e; consider "$1" )
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then echo "::warning::PR #$1 stopped with status $rc; continuing with the others."; fi
+          }
           pr="${PR_FROM_EVENT:-$PR_FROM_INPUT}"
-          # Check the whole queue on CI completion. Concurrent events can be coalesced.
           if [ -n "$pr" ]; then
-            consider "$pr"
+            try "$pr"
+            # GitHub keeps one pending run in the concurrency group and drops the rest, and scheduled sweeps are
+            # often skipped, so a CI completion's own run can be lost. Also take every open PR whose latest CI
+            # finished green in the last day: one listing, and only those few PRs are checked.
+            recent=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=100" \
+              --jq '[.workflow_runs[] | select((.updated_at | fromdateiso8601) > (now - 86400)) | .pull_requests[].number]
+                    | unique | .[]' || true)
+            open=$(gh pr list --state open --limit 1000 --json number --jq '.[].number' || true)
+            for n in $(comm -12 <(printf '%s\n' $recent | sort -u) <(printf '%s\n' $open | sort -u) | sort -n); do
+              [ "$n" = "$pr" ] || try "$n"
+            done
           else
             # The sweep: every open PR, oldest first (a stacked PR's base merges before it).
             queue=$(gh pr list --state open --limit 1000 --json number --jq 'sort_by(.number) | .[].number')
             for n in $queue; do
-              consider "$n"
+              try "$n"
             done
           fi
       # Token-authored merges do not reliably generate push runs.

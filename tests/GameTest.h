@@ -390,6 +390,16 @@ struct GameTest {
     }
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
+    std::vector<Vec2> plannedPath(size_t i, Vec2 goal) {   // the route enemy i plans to goal this frame
+        Enemy& e = game.enemies[i];
+        game.setGoal(e, goal, 2);
+        game.pathBudget = 10;
+        game.longPathBudget = 1;
+        e.longWait = 1e9;
+        game.moveEnemy(e, 1.0 / 60);
+        return e.path;
+    }
+    bool damageNow(size_t i, double dmg) { return game.damageEnemy(game.enemies[i], dmg, game.player.x, game.player.y); }
     void kill(Enemy& e) { game.killEnemy(e, false); }
     void moraleHit(Enemy& e, double base) { game.moraleHit(e, base); }
     void surrender(Enemy& e) { game.surrender(e); }
@@ -579,7 +589,7 @@ struct GameTest {
     // A window of the floor being played on its building's outside wall: the middle of its glass, a point outside
     // it (`out` units out) and the pane key of its first pane.
     // clearStreet: only a window with open ground (no wall of the floor below) from just outside it out to `outward`.
-    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out, bool clearStreet = false) {
+    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out, bool clearStreet = false, bool needStandingRoom = false) {
         const IRect f = game.levelFootprint;
         for (size_t i = 0; i < game.walls.size(); i++) {
             if (!game.isWindowWall(static_cast<int>(i))) {
@@ -602,6 +612,12 @@ struct GameTest {
                 const double sx = alongX ? 0 : (cx < f.x + f.width / 2.0 ? -1 : 1), sy = alongX ? (cy < f.y + f.height / 2.0 ? -1 : 1) : 0;
                 if (clearStreet && game.groundWallHit(cx + sx * 40, cy + sy * 40, cx + sx * (out + 30), cy + sy * (out + 30), 0.0) >= 0) {
                     continue;
+                }
+                if (needStandingRoom) {
+                    const double ix = cx - sx * 40, iy = cy - sy * 40;
+                    if (!game.isFree(ix, iy, 22) || !game.floorFree(0, cx + sx * out, cy + sy * out, 22)) continue;
+                    if (std::any_of(game.stairs.begin(), game.stairs.end(),
+                                    [&](const Stair& st) { return st.rect.contains(ix, iy); })) continue;
                 }
                 glass = {cx, cy};
                 outward = {cx + sx * out, cy + sy * out};
@@ -800,6 +816,10 @@ struct GameTest {
         return n;
     }
     size_t bloodDroplets() { size_t n = 0; for (const Particle& p : game.particles) n += p.blood; return n; }
+    heldgun::Light sceneLightAt(double x, double y, double flash) const { return game.sceneLight(x, y, flash, false); }
+    heldgun::Light heldLightNow() const { return game.heldLight(); }
+    gunmodel::GrenadeInWorld grenadeLightAt(double x, double y) const { return game.grenadeInWorld(x, y, 0.05, 100, false); }
+    bool laserBeamShown() const { return game.laserBeamShown(); }
     void fitLaserKind(int kind) {   // 4 = flashlight (its own slot, apart from the laser)
         game.slotDef[game.player.weapon].light = kind == 4;
         game.slotDef[game.player.weapon].laser = kind == 4 ? 0 : kind;
@@ -884,9 +904,9 @@ struct GameTest {
         game.pixDepth.assign(game.pixDepth.size(), 1e9f);
         game.groundDepth.assign(game.pixDepth.size(), 1e9f);
         game.pixDepth[px] = wall;
-        game.groundDepth[px + 1] = ground;
+        game.groundDepth[px] = ground;
         game.floorDepthFresh = false;
-        return game.depthFor(otherFloor)[otherFloor ? px + 1 : px + 1];
+        return game.depthFor(otherFloor)[px];
     }
     void hurtCar(size_t i, double d) { game.damageCar(i, d, game.cars[i].x, game.cars[i].y); }
     void hurtWall(int i, double d) { game.damageWall(i, d, 0, 0, true); }

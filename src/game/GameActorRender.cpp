@@ -9,6 +9,8 @@
 #include "game/RayMath.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
+#include "gfx/SoldierGpu.h"
+#include "gfx/SoldierSkin.h"
 #include "gfx/Raster3D.h"
 
 using namespace cfg;
@@ -20,6 +22,57 @@ using namespace cfg;
 
 
 namespace {
+// Use the same bind mesh, palette and region colours for the preview and software passes.
+// Keep procedural attachments and a fallback for missing skin data or unsupported poses.
+m3::Model posedSoldier(const std::string& assetsDir, const SoldierPose& pose, const SoldierLook& look, int detail) {
+    static const auto mesh = w3d::loadSoldierSkin(assetsDir + "/models/soldier/body.mhsk");
+    if (mesh.empty() || (pose.handsUp && !pose.rag)) {
+        // The skin palette has no raised-hands pose yet.
+        return pose.rag ? buildSoldierRagdollModel(pose.rag, look, detail, pose.weapon)
+                        : buildSoldierModel(pose, look, detail);
+    }
+    w3d::SkinActor actor;
+    if (pose.rag) {
+        // Undo ragdollToModel in a local frame one soldier tall.
+        rag::P3 joints[rag::POINT_COUNT];
+        for (int i = 0; i < rag::POINT_COUNT; ++i) {
+            const auto& p = pose.rag[i];
+            joints[i] = {p.z, p.x, p.y};
+        }
+        actor = soldiergpu::ragdoll(joints, look, 0, 0, 0, 1);
+    } else {
+        actor = soldiergpu::actor(pose, look, 0, 0, 0, 0, 1);
+    }
+    m3::Model model;
+    model.polys.reserve(mesh.size() / 3);
+    for (size_t i = 0; i < mesh.size(); i += 3) {
+        m3::V3 points[3], normals[3];
+        for (int j = 0; j < 3; ++j) {
+            const auto& v = mesh[i + j];
+            float m[16]{};
+            for (int k = 0; k < 4; ++k) {
+                if (!v.weight[k]) continue;
+                const float* bone = actor.bones.data() + v.bone[k] * 16;
+                for (int n = 0; n < 16; ++n) m[n] += bone[n] * v.weight[k];
+            }
+            // Skin coordinates are right/forward/up, m3 uses right/up/forward.
+            auto transform = [&](float x, float y, float z, float w) {
+                return m3::V3{m[0]*x + m[4]*y + m[8]*z + m[12]*w,
+                              m[2]*x + m[6]*y + m[10]*z + m[14]*w,
+                              m[1]*x + m[5]*y + m[9]*z + m[13]*w};
+            };
+            points[j] = transform(v.x, v.y, v.z, 1) * actor.height;
+            normals[j] = m3::normalized(transform(v.nx, v.ny, v.nz, 0));
+        }
+        const int region = std::clamp(int(mesh[i].mat + 0.5f) / 128, 0, 5);
+        const float* c = actor.colors.data() + region * 3;
+        model.face(3, points, normals, RGBA(int(c[0]*255+.5), int(c[1]*255+.5), int(c[2]*255+.5)));
+    }
+    if (pose.rag) model.append(buildRagdollRifle(pose.rag, 1, pose.weapon));
+    else if (pose.armed) model.append(buildSoldierWeapon(pose, 1));
+    return model;
+}
+
 constexpr double kCorpseCullDist = 55;
 }
 
@@ -38,13 +91,19 @@ void Game::drawEnemies(Canvas& g) {
     // Up on an upper floor, the soldiers on the ground outside are seen through a window with no glass left in it.
     std::vector<std::pair<const Enemy*, double>> who;
     who.reserve(enemies.size());
+    // The adjacent mesh is displaced half a unit beyond a storey. Its terrain is
+    // local to that floor, except that ragdoll joints already contain their height.
+    auto addOnFloor = [&](const Enemy& enemy, int level, double drop) {
+        const double hill = enemy.dead && enemy.rag.active ? 0.0 : slopeHeightOn(level, enemy.x, enemy.y);
+        who.push_back({&enemy, drop * (1.0 + 0.5 / WALL_WORLD_HEIGHT) - hill});
+    };
     for (const Enemy& enemy : enemies) {
         who.push_back({&enemy, 0.0});
     }
     if (groundBelow() && !brokenPanes.empty() && gpuWorldFrame) {   // the raycaster has no street below to stand them on
         for (const Enemy& enemy : levels[0].enemies) {
             if (outsideBuilding(enemy.x, enemy.y)) {
-                who.push_back({&enemy, 1.0});
+                addOnFloor(enemy, 0, 1.0);
             }
         }
     }
@@ -59,7 +118,7 @@ void Game::drawEnemies(Canvas& g) {
                 nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
             }
             if (inThisBuilding && nearWell) {
-                who.push_back({&enemy, -static_cast<double>(otherDz)});
+                addOnFloor(enemy, otherLevel, -otherDz);
             }
         }
     }
@@ -71,7 +130,7 @@ void Game::drawEnemies(Canvas& g) {
                 continue;
             }
             for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) {
-                who.push_back({&enemy, -1.0});
+                addOnFloor(enemy, u.level, -1.0);
             }
         }
     }
@@ -175,8 +234,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.flash = false;   // (a hit shows as a jerk of the body, not a white flash: applyHitFlinch, #137)
     applyHitFlinch(enemy, pose);
     if (flashlightOn()) {
-        const double rel = normAng(std::atan2(enemy.y - cam.y, enemy.x - cam.x) - player.angle);
-        pose.brightness = std::min(255, static_cast<int>(pose.brightness * (1.0 + 0.7 * flashlightBoost(rel, distance))));
+        const double height = lift - drop + (enemy.dead ? 0.06 : 0.3);
+        const double beam = flashlightAt(enemy.x, enemy.y, height);
+        pose.brightness = std::min(255, pose.brightness + static_cast<int>(230 * beam));
     }
     // Out in the sun the shadow lies away from it, long when the sun is low, and fades in the shade.
     if (envLook.sunStrength > 0.05 && outdoor(zoneAt(enemy.x, enemy.y))) {
@@ -208,16 +268,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierLook look = lookForEnemy(enemy);
 
-    if (enemy.dead && settings_.gore && groundTilt->ok && !gpuWorldFrame) {
-        // A pool spreading under the body for the first few seconds. (The GPU floor draws the real pool, soft-edged,
-        // from the paint grid: this flat oval on top of it was a pixelated second pool.)
-        const double grow = std::min(1.0, enemy.deathT / 4.0);
-        const double w = pose.height * (0.18 + 0.5 * std::sqrt(grow));
-        g.setColor(RGBA(96, 8, 10, static_cast<int>(200 * pose.alpha)));
-        g.fillOval(pose.x - w, pose.feetY - w * 0.14, w * 2, w * 0.3);
-        g.setColor(RGBA(130, 14, 16, static_cast<int>(120 * pose.alpha)));
-        g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
-    }
+    // Both floors already draw the paint grid. A second screen-space pool obscures the splatter.
     if (groundTilt->ok && !onGpu) {
         drawSoldierShadow(g, pose);
     }
@@ -259,7 +310,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 // SOLDIER MODEL
 // ============================================================
 //
-// Soldiers are 3D figures (buildSoldierModel, SoldierModel.cpp) put through the same camera as the walls and
+// Soldiers are 3D figures (posedSoldier) put through the same camera as the walls and
 // rasterised with a depth buffer (Raster3D), so they turn smoothly as you walk round them and scenery in front
 // hides them pixel by pixel. Only the ground shadow is still painted flat.
 
@@ -297,87 +348,66 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
     const int lod = std::min(soldierDetailFor(pose.height), pose.maxDetail);
 
-    // Cache key for the model: hash of pose parameters that affect geometry.
-    // For ragdolls, use joint positions (which stabilize when the ragdoll sleeps).
-    // For regular soldiers, use walk, speed01, run, idle, raise, crouch, lean, aimPitch, weapon, lod.
-    uint64_t cacheKey = 0;
-    if (pose.rag) {
-        // Hash the joint positions (rounded to mm precision for stability)
-        uint64_t h = 1469598103934665603ull; // FNV offset basis
+    // #793: only bodies are cached. A living soldier's pose carries his idle clock (timeNow plus his id), so his
+    // key changed every frame: the cache never hit for him, rebuilt his model anyway, and churned the LRU so the
+    // bodies (whose ragdolls settle and do hit) were evicted. He is built into a reused scratch model instead.
+    // A body's key covers its joints (to the millimetre), the detail, the gun and the look: two bodies with the
+    // same joints but different uniforms no longer share each other's colours.
+    m3::Model* modelPtr = nullptr;
+    if (pose.rag == nullptr) {
+        PERF_SCOPE("soldier model build");
+        static thread_local m3::Model scratch;
+        scratch = buildSoldierModel(pose, look, lod);
+        modelPtr = &scratch;
+    } else {
+        uint64_t h = 1469598103934665603ull;   // FNV offset basis
+        auto mix = [&](uint64_t u) {
+            h ^= u + 0x9e3779b97f4a7c15ull;
+            h *= 1099511628211ull;
+        };
         for (int i = 0; i < rag::POINT_COUNT; ++i) {
             const m3::V3& j = pose.rag[i];
-            auto mix = [&](double v) {
-                uint64_t u = static_cast<uint64_t>(std::llround(v * 1000.0)) + 0x9e3779b97f4a7c15ull;
-                h ^= u;
-                h *= 1099511628211ull;
-            };
-            mix(j.x); mix(j.y); mix(j.z);
+            mix(static_cast<uint64_t>(std::llround(j.x * 1000.0)));
+            mix(static_cast<uint64_t>(std::llround(j.y * 1000.0)));
+            mix(static_cast<uint64_t>(std::llround(j.z * 1000.0)));
         }
-        cacheKey = h ^ (static_cast<uint64_t>(lod) << 48) ^ (static_cast<uint64_t>(pose.weapon) << 56);
-    } else {
-        // Hash the pose parameters
-        auto quantize = [](double v) { return static_cast<uint64_t>(std::llround(v * 1000.0)); };
-        uint64_t h = 1469598103934665603ull;
-        h ^= quantize(pose.walk) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.speed01) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.run) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.idle) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.raise) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.crouch) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.lean) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= quantize(pose.aimPitch) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= static_cast<uint64_t>(pose.weapon) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= static_cast<uint64_t>(lod) + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull;
-        h ^= static_cast<uint64_t>(pose.armed) * 2 + static_cast<uint64_t>(pose.handsUp) + 0x9e3779b97f4a7c15ull;
-        h *= 1099511628211ull;   // (a kneeling man with his hands up is not a crouched rifleman)
-        cacheKey = h;
-    }
+        mix(static_cast<uint64_t>(lod));
+        mix(static_cast<uint64_t>(pose.weapon));
+        mix(soldierLookKey(look));
+        const uint64_t cacheKey = h;
 
-    // Thread-local model cache (LRU, max 16 entries)
-    struct CachedModel {
-        uint64_t key = 0;
-        m3::Model model;
-        int lastUsed = 0;
-    };
-    static thread_local std::vector<CachedModel> modelCache;
-    static thread_local int frameCounter = 0;
-    frameCounter++;
-
-    m3::Model* modelPtr = nullptr;
-    // Look for cached model
-    for (auto& cm : modelCache) {
-        if (cm.key == cacheKey) {
-            cm.lastUsed = frameCounter;
-            modelPtr = &cm.model;
-            break;
-        }
-    }
-
-    m3::Model modelStorage; // fallback if not cached
-    if (!modelPtr) {
-        PERF_SCOPE("soldier model build");
-        // Reserve space to avoid reallocations (typical soldier ~3000-5000 polys)
-        modelStorage.polys.reserve(5000);
-        modelStorage = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
-                                           : buildSoldierModel(pose, look, lod);
-        modelPtr = &modelStorage;
-
-        // Add to cache if there's room, otherwise replace LRU
-        if (modelCache.size() < 16) {
-            modelCache.push_back({cacheKey, std::move(modelStorage), frameCounter});
-            modelPtr = &modelCache.back().model;
-        } else {
-            // Find LRU entry
-            int lruIdx = 0;
-            int lruFrame = frameCounter;
-            for (int i = 0; i < 16; ++i) {
-                if (modelCache[i].lastUsed < lruFrame) {
-                    lruFrame = modelCache[i].lastUsed;
-                    lruIdx = i;
-                }
+        // Thread-local model cache (LRU, max 16 entries)
+        struct CachedModel {
+            uint64_t key = 0;
+            m3::Model model;
+            int lastUsed = 0;
+        };
+        static thread_local std::vector<CachedModel> modelCache;
+        static thread_local int frameCounter = 0;
+        frameCounter++;
+        for (auto& cm : modelCache) {
+            if (cm.key == cacheKey) {
+                cm.lastUsed = frameCounter;
+                modelPtr = &cm.model;
+                break;
             }
-            modelCache[lruIdx] = {cacheKey, std::move(modelStorage), frameCounter};
-            modelPtr = &modelCache[lruIdx].model;
+        }
+        if (!modelPtr) {
+            PERF_SCOPE("soldier model build");
+            m3::Model built = buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon);
+            if (modelCache.size() < 16) {
+                modelCache.push_back({cacheKey, std::move(built), frameCounter});
+                modelPtr = &modelCache.back().model;
+            } else {
+                size_t lruIdx = 0;
+                for (size_t i = 1; i < modelCache.size(); ++i) {
+                    if (modelCache[i].lastUsed < modelCache[lruIdx].lastUsed) {
+                        lruIdx = i;
+                    }
+                }
+                modelCache[lruIdx] = {cacheKey, std::move(built), frameCounter};
+                modelPtr = &modelCache[lruIdx].model;
+            }
         }
     }
     const m3::Mat3 body = m3::Mat3::rotZ(topple) * m3::Mat3::scale(tall, tall * squash, tall);
@@ -449,13 +479,33 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     if (dist < 1 || w <= 0 || h <= 0) {
         return;
     }
-    // Only glass near the line to him can be in front of him.
-    std::vector<int> near;
-    const double ux = (wx - e.x) / dist, uy = (wy - e.y) / dist;
-    for (size_t i = 0; i < walls.size(); i++) {
-        if (!(wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) && !isWindowWall(static_cast<int>(i))) {
-            continue;
+    // #803: the glass walls (windows, car glass) are picked out of every wall once per frame, not once per soldier,
+    // and the scratch lists are reused instead of allocated on every call. (Thread-local: no shared state between
+    // threads; keyed on the game, its clock and the wall count, so a new frame or a changed map rebuilds it.)
+    struct GlassCache {
+        const Game* game = nullptr;
+        double at = -1;
+        size_t wallCount = 0;
+        std::vector<int> glass;
+    };
+    static thread_local GlassCache cache;
+    if (cache.game != this || cache.at != timeNow || cache.wallCount != walls.size()) {
+        cache.game = this;
+        cache.at = timeNow;
+        cache.wallCount = walls.size();
+        cache.glass.clear();
+        for (size_t i = 0; i < walls.size(); i++) {
+            if ((wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) || isWindowWall(static_cast<int>(i))) {
+                cache.glass.push_back(static_cast<int>(i));
+            }
         }
+    }
+    // Only glass near the line to him can be in front of him.
+    static thread_local std::vector<int> near;
+    near.clear();
+    const double ux = (wx - e.x) / dist, uy = (wy - e.y) / dist;
+    for (const int gi : cache.glass) {
+        const size_t i = static_cast<size_t>(gi);
         const IRect& r = walls[i];
         const IRect grown{r.x - 40, r.y - 40, r.width + 80, r.height + 80};
         double t0, t1;
@@ -492,7 +542,8 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     // pane's edge crosses (the corners disagree) are traced pixel by pixel, so the edge stays sharp.
     constexpr int B = 4;
     const int gw = (w + B - 1) / B + 1, gh = (h + B - 1) / B + 1;
-    std::vector<uint32_t> grid(static_cast<size_t>(gw) * gh);
+    static thread_local std::vector<uint32_t> grid;   // (#803: reused, not allocated per soldier)
+    grid.assign(static_cast<size_t>(gw) * gh, 0);
     for (int gy = 0; gy < gh; gy++) {
         for (int gx = 0; gx < gw; gx++) {
             grid[static_cast<size_t>(gy) * gw + gx] = glassAt(std::min(gx * B, w - 1), std::min(gy * B, h - 1));
@@ -523,13 +574,11 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     }
 }
 
-// A soldier wearing what the profile says, for the character screen: turning slowly on the spot.
-void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const {
+// A soldier wearing what the profile says, for the character screen: a fixed pose for comparing outfits.
+void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double yaw) const {
     SoldierPose pose;
-    pose.raise = 0.55;
-    pose.idle = time;
-    SoldierLook look = lookFromProfile(p);
-    look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
+    pose.armed = false;
+    const SoldierLook look = lookFromProfile(p);
 
     // Cache key: everything the figure is built from (the pose here is fixed; only the turn changes over time).
     const uint64_t lookKey = soldierLookKey(look);
@@ -555,7 +604,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
 
     m3::Model modelStorage;
     if (!modelPtr) {
-        modelStorage = buildSoldierModel(pose, look, 2);
+        modelStorage = posedSoldier(assetsDir, pose, look, 2);
         modelPtr = &modelStorage;
         if (previewCache.size() < 8) {
             previewCache.push_back({lookKey, std::move(modelStorage), frameCounter});
@@ -575,7 +624,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
 
     const double depth = 3.2;
     m3::Xform xf;
-    xf.r = m3::Mat3::rotY(kPi + 0.5 + 0.4 * std::sin(time * 0.45));
+    xf.r = m3::Mat3::rotY(kPi + 0.5 + yaw);
     xf.t = {0, 0, depth};
     m3::Camera cam;
     cam.f = height * depth;
@@ -586,7 +635,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     light.dir = {-0.45, 0.75, -0.5};
     light.ambient = 0.5;
     light.brightness = 1.05;
-    m3::RasterOut out;
+    static thread_local m3::RasterOut out;
     if (m3::rasterize(*modelPtr, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
     }

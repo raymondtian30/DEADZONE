@@ -205,6 +205,7 @@ bool Profile::load(const std::string& path) {
     if (path.empty()) {
         return false;
     }
+    discardOldSaveTemp(path);
     std::ifstream file(path);
     if (!file) return false;
     std::ostringstream buffer;

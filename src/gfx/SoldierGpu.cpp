@@ -24,18 +24,29 @@ M4 rotZ(float a) { M4 r=identity();float c=std::cos(a),s=std::sin(a);r.m[0]=c;r.
 M4 pivot(const M4& r,float x,float y,float z) { return mul(mul(trans(x,y,z),r),trans(-x,-y,-z)); }
 }
 
+namespace {
+M4 rootFrame(const SoldierPose& p) {
+    return mul(trans(0, 0, -.10f*float(p.crouch) + .004f*std::sin(float(p.idle)*2.4f)),
+               mul(rotX(-.08f*float(p.run)), rotY(.09f*float(p.lean))));
+}
+M4 spineFrame(const SoldierPose& p, const M4& root) {
+    return mul(root, pivot(rotZ(.025f*std::sin(float(p.walk)) + .018f*std::sin(float(p.idle))), 0,0,1.03f));
+}
+void poseHands(float* bones, const SoldierPose& pose);
+void openHands(float* bones);
+}
+
 constexpr float HU_S = 1.8f, HU_E = 0.9f;   // hands up: shoulder and elbow swing (#507)
 w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, float y,
                      float floorZ, float facing, float height) {
     w3d::SkinActor a;
     a.x=x; a.y=y; a.z=floorZ; a.facing=facing; a.height=height/1.66f;
     const float gait=static_cast<float>(pose.walk), run=static_cast<float>(pose.run);
-    const float crouch=static_cast<float>(pose.crouch), raise=static_cast<float>(pose.raise);
+    const float crouch=static_cast<float>(pose.crouch);
     const float stride=(0.35f+0.25f*run)*static_cast<float>(pose.speed01);
     M4 b[w3d::kSoldierBones];
-    b[0]=mul(trans(0,0,-0.10f*crouch+0.004f*std::sin(static_cast<float>(pose.idle)*2.4f)),
-             mul(rotX(-0.08f*run),rotY(0.09f*static_cast<float>(pose.lean))));
-    b[1]=mul(b[0],pivot(rotZ(0.025f*std::sin(gait)+0.018f*std::sin(static_cast<float>(pose.idle))),0,0,1.03f));
+    b[0] = rootFrame(pose);
+    b[1] = spineFrame(pose, b[0]);
     b[2]=mul(b[1],pivot(rotZ(-0.03f*std::sin(gait)),0,0,1.52f));
     for (int side=0;side<2;side++) {
         const float sign=side==0?1.0f:-1.0f;
@@ -44,20 +55,17 @@ w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, 
         b[leg]=mul(b[0],pivot(rotX(legSwing+0.28f*crouch),sign*0.101f,0.005f,0.866f));
         b[leg+1]=mul(b[leg],pivot(rotX(-std::max(0.0f,-legSwing)*0.65f-0.55f*crouch),sign*0.143f,0.037f,0.474f));
         b[leg+2]=mul(b[leg+1],pivot(rotX(-legSwing*0.15f),sign*0.181f,0.022f,0.069f));
-        const float armSwing=-legSwing*0.25f;
-        // Hands up (#507): the arms swung up from the bind pose's slant, the forearms bent up from the elbow.
-        const M4 shoulder=pose.handsUp ? rotY(-sign*HU_S)
-            : pose.armed
-            ? mul(rotZ(sign*(0.83f+0.12f*raise)),rotX(armSwing+0.20f+0.30f*raise+0.20f*static_cast<float>(pose.aimPitch)))
-            : rotY(sign*0.48f);
+        // Carried poses are solved from the attachment after the torso is posed.
+        const M4 shoulder = rotY(sign * (pose.handsUp ? -HU_S : 0.48f));
         b[arm]=mul(b[1],pivot(shoulder,sign*0.17f,0.019f,1.32f));
-        const M4 elbow=pose.handsUp ? rotY(-sign*HU_E)
-            : pose.armed ? mul(rotZ(sign*0.32f),rotX(-0.38f-0.25f*raise)) : rotY(sign*0.16f);
+        const M4 elbow = rotY(sign * (pose.handsUp ? -HU_E : 0.16f));
         b[arm+1]=mul(b[arm],pivot(elbow,sign*0.331f,0.020f,1.14f));
         b[arm+2]=b[arm+1];
     }
     for (int i=0;i<w3d::kSoldierBones;i++)
         std::copy(b[i].m,b[i].m+16,a.bones.begin()+i*16);
+    if (pose.armed && !pose.handsUp) poseHands(a.bones.data(), pose);
+    else openHands(a.bones.data());
     a.colors=colors(look);
     return a;
 }
@@ -153,7 +161,84 @@ V through(const float* m, V p) {
     return {m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
             m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]};
 }
+
+void openHands(float* bones) {
+    for (int i = 0; i < 4; ++i)
+        std::copy_n(bones + 16 * (i < 2 ? 5 : 8), 16, bones + 16 * (w3d::kBindBones + i));
+}
+
+// Bind-space metres, axes right / forward / up. Each wrist sits one palm
+// length behind its contact, leaving the fingers room to curl around it.
+constexpr V wristOffset[] = {{.039f, .202f, -.111f}, {-.062f, .404f, -.086f}};
+V add(V a, V b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+V mirror(V v, int side) { return {side ? -v.x : v.x, v.y, v.z}; }
+M4 carry(const SoldierPose& p) {
+    const float raise = std::clamp(float(p.raise), 0.f, 1.f);
+    const float sp = std::clamp(float(p.speed01), 0.f, 1.f);
+    const float run = sp * float(p.run), gait = float(p.walk), idle = float(p.idle);
+    const float down = (.55f - .23f*run)*(1-raise) - float(p.aimPitch)*raise
+                     + .012f*std::sin(idle*1.3f) + .025f*sp*std::cos(2*gait);
+    const float yaw = (.42f+.2f*run)*(1-raise) + .05f*raise + .016f*std::sin(idle*.9f)
+                    + .04f*sp*std::sin(gait);
+    M4 local = mul(trans(.065f, .105f, 1.19f + .116f*raise + .012f*sp*std::cos(2*gait)),
+                   mul(rotZ(yaw), rotX(-down)));
+    // Project the shared prop translation into both arms' reach. Clamping
+    // just the wrists would leave the support hand floating at full extension.
+    const float reach = len(sub(kElbow,kShoulder)) + len(sub(kWrist,kElbow)) - .002f;
+    for (int pass = 0; pass < 4; ++pass) {
+        for (int side = 0; side < 2; ++side) {
+            const V delta = sub(through(local.m, wristOffset[side]), mirror(kShoulder,side));
+            if (len(delta) <= reach) continue;
+            const V correction = scale(unit(delta), reach - len(delta));
+            local.m[12] += correction.x;
+            local.m[13] += correction.y;
+            local.m[14] += correction.z;
+        }
+    }
+    return mul(spineFrame(p, rootFrame(p)), local);
+}
+
+void poseHands(float* b, const SoldierPose& pose) {
+    const M4 prop = carry(pose);
+    const auto axis = [&](int i) { return V{prop.m[i], prop.m[i+1], prop.m[i+2]}; };
+    const V palm{0,.8f,-.6f};
+    for (int side = 0; side < 2; ++side) {
+        const int arm = side ? 6 : 3;
+        const V s = mirror(kShoulder,side), e = mirror(kElbow,side), w = mirror(kWrist,side);
+        const V shoulder = through(b+16,s), wrist = through(prop.m,wristOffset[side]);
+        const V d = sub(wrist,shoulder), dir = unit(d);
+        const float l1 = len(sub(e,s)), l2 = len(sub(w,e));
+        const float along = (l1*l1-l2*l2+dot(d,d)) / std::max(.0001f,2*len(d));
+        const V pole = mirror({.65f,-.15f,-1},side);
+        const V bend = unit(sub(pole,scale(dir,dot(dir,pole))));
+        const V elbow = add(add(shoulder,scale(dir,along)),scale(bend,std::sqrt(std::max(0.f,l1*l1-along*along))));
+        bone(b+16*arm,s,shoulder,between(unit(sub(e,s)),unit(sub(elbow,shoulder))));
+        bone(b+16*(arm+1),e,elbow,between(unit(sub(w,e)),unit(sub(wrist,elbow))));
+
+        const V forward = side ? axis(0) : axis(4);
+        const V inward = side ? axis(8) : scale(axis(0),-1);
+        const R3 hand = mulR(frame(forward,inward),transpose(frame(palm,mirror({-1,0,0},side))));
+        bone(b+16*(arm+2),w,wrist,hand);
+        const int finger = w3d::kBindBones + 2*side;
+        const V base = add(w,scale(palm,.078f)), tip = add(w,scale(palm,.118f));
+        const R3 curl = mulR(between(forward,inward),hand);
+        bone(b+16*finger,base,through(b+16*(arm+2),base),curl);
+        bone(b+16*(finger+1),tip,through(b+16*finger,tip),mulR(between(inward,scale(forward,-1)),curl));
+    }
+}
 } // namespace
+
+m3::Xform carryFrame(const SoldierPose& pose) {
+    const auto m = carry(pose);
+    // The dynamic model is right / up / forward in fractions of actor height.
+    m3::Xform frame;
+    constexpr int order[] = {0,2,1};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            frame.r.m[3*i+j] = m.m[4*order[j]+order[i]];
+    frame.t = {m.m[12]/1.66, m.m[14]/1.66, m.m[13]/1.66};
+    return frame;
+}
 
 bool ragdollSegment(int i, float p0[3], float p1[3], int& slot, int& parent, int& j0, int& j1) {
     if (i < 0 || i >= int(std::size(kSegments))) return false;
@@ -192,6 +277,7 @@ w3d::SkinActor ragdoll(const rag::P3* joints, const SoldierLook& look, float x, 
     std::copy(b + 112, b + 128, b + 128);
     std::copy(b + 160, b + 176, b + 176);         // feet follow the shins
     std::copy(b + 208, b + 224, b + 224);
+    openHands(b);
     return a;
 }
 
