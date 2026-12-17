@@ -166,6 +166,8 @@ void Game::resetRound() {
     player.holstered = false;   // #743: a new round starts with the gun in hand, even if the last ended holstered
     player.jumpH = player.jumpV = 0;
     player.fallHurts = false;
+    player.crouched = input.crouch = input.leanLeft = input.leanRight = false;
+    player.crouchAmount = player.lean = 0;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
