@@ -1,12 +1,17 @@
 // Headless lifetime checks for the Metal GameUi: profile saving on teardown and focus loss (P17a, P17b).
 #include "platform/ogre/GameUi.h"
 #include "TestRunner.h"
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 
 struct GameTest {
     static bool cooking(const Game& g) { return g.gDown; }
     static bool forward(const Game& g) { return g.input.forward; }
+    static void takeCheckpoint(Game& g, int stage) { g.takeCheckpoint(stage); }
+    static void thirdPerson(Game& g) { g.thirdPerson = true; }
+    static double orbitYaw(const Game& g) { return g.orbitYaw; }
+    static double yaw(const Game& g) { return g.player.angle; }
 };
 
 namespace {
@@ -67,6 +72,26 @@ TEST(menu_frames_flush_pending_profile_changes_without_a_gameplay_tick) {
     game.profile().money = 320;
     CHECK(ui.update(frame, kSize));
     CHECK(disk.load(kProfile) && disk.money == 240);
+}
+
+TEST(alt_enter_restores_borderless_without_deploying) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    platform::GameLaunch launch;
+    platform::GameUi ui(audio, game, launch);
+    auto prefs = game.settings();
+    prefs.displayMode = settings::DISPLAY_BORDERLESS;
+    game.setSettings(prefs);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.down = {342, 257};
+    frame.pressedCodes = {257};
+    CHECK(ui.update(frame, kSize));
+    CHECK(game.settings().displayMode == settings::DISPLAY_FULLSCREEN);
+    CHECK(!ui.playing());
+    CHECK(ui.update(frame, kSize));
+    CHECK(game.settings().displayMode == settings::DISPLAY_BORDERLESS);
+    CHECK(!ui.playing());
 }
 
 TEST(map_difficulty_click_applies_when_deploying) {
@@ -180,6 +205,56 @@ TEST(a_wheel_bound_backpack_opens_and_closes_from_the_wheel) {
     CHECK(ui.update(idle, kSize));
     CHECK(ui.update(frame, kSize));
     CHECK(ui.playing());    // and closed again
+}
+
+// Killed after reaching a later section's checkpoint: the Metal debrief offers RETRY FROM CHECKPOINT like the legacy
+// one, and Enter on it puts you back in play (#556).
+TEST(the_metal_debrief_retries_from_the_checkpoint_after_a_death) {
+    Audio audio;
+    GameOptions o = options("");
+    o.layout = 7;   // Border: three sections
+    o.seed = 42;
+    o.enemies = true;
+    Game game(audio, "assets", o);
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    GameTest::takeCheckpoint(game, 1);
+    game.forceMissionEnd(false);
+    CHECK(game.canRetryCheckpoint());
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    for (int i = 0; i < 100 && ui.playing(); ++i) CHECK(ui.update(frame, kSize));
+    CHECK(!ui.playing());   // on the debrief
+    for (int i = 0; i < 120; ++i) ui.update(frame, kSize);   // (let the report finish counting up)
+    platform::InputFrame enter = frame;
+    enter.pointerX = enter.pointerY = -100;
+    enter.pressedCodes = {257};   // Enter
+    CHECK(ui.update(enter, kSize));
+    CHECK(ui.playing());
+    CHECK(!game.playerDead());
+}
+
+// Third person: holding the orbit binding swings the camera, not the player (#557); without it the look turns him.
+TEST(orbit_input_moves_the_third_person_camera_not_the_player) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    GameTest::thirdPerson(game);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    frame.lookX = 100;
+    frame.down.insert(game.settings().keys[settings::ACT_ORBIT]);
+    const double yaw0 = GameTest::yaw(game);
+    CHECK(ui.update(frame, kSize));
+    CHECK(std::fabs(GameTest::yaw(game) - yaw0) < 1e-9);
+    CHECK(GameTest::orbitYaw(game) != 0);
+    platform::InputFrame look = frame;
+    look.down.clear();
+    CHECK(ui.update(look, kSize));
+    CHECK(GameTest::yaw(game) != yaw0);
 }
 
 int main(int argc, char** argv) {
