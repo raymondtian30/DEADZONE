@@ -68,5 +68,8 @@ bool Game::renderWorldGpu() {
 
 void Game::finishWorldGpu() {
     PERF_SCOPE("gpu wait+readback");
-    gpu->finish(worldRgba.data(), pixDepth.data(), groundDepth.data());
+    // The picture comes back to the CPU only when something there uses it this frame (#205): a canvas that cannot draw
+    // the GPU's texture, the aiming blur, or night vision done on the CPU. restoreNearer draws from the texture.
+    worldColourRead_ = !canvasGl_ || (ads01 >= 0.04 && !thirdPerson) || (nvgOn && profile_.nvg > 0 && !nvgShader_);
+    gpu->finish(worldColourRead_ ? worldRgba.data() : nullptr, pixDepth.data(), groundDepth.data());
 }
