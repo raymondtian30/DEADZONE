@@ -1570,7 +1570,9 @@ bool Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     // Being shot is credible evidence: they know the rough direction.
     const AwareState before = e.aw.state;
     e.aw.alarm();
-    if (!e.canSee) {
+    // (Hurt by a soldier's own frag, or a car or barrel a soldier's round set off: nothing about the player to learn,
+    // #739.)
+    if (!e.canSee && !enemyBlast_ && !enemyRound_) {
         // Shot by someone he cannot see: he knows the rough direction, vaguer the farther the shot came from (#109).
         double a = rand.nextDouble() * kPi * 2;
         const double err = bal::HIT_ERR_BASE + std::hypot(fromX - e.x, fromY - e.y) * bal::HIT_ERR_PER_DIST;
