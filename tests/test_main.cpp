@@ -17573,6 +17573,27 @@ TEST(the_magnifier_mount_key_round_trips_and_unknown_mount_keys_are_ignored) {
     std::remove(path.c_str());
 }
 
+// A bipod's clamp must sit on the under rail; its folded legs may reach past the rail's front, and only that clamp
+// decides where it can go (#526). Its whole length still keeps other parts off the same rail.
+TEST(a_bipod_clamp_sits_on_the_rail_while_its_legs_may_overhang) {
+    using namespace attach;
+    Fit f;
+    f[GRIP] = BIPOD;
+    int w = -1;
+    for (int g = 0; g < loadout::WEAPON_COUNT && w < 0; ++g)
+        if (fits(g, BIPOD) && (f.rails(g) & RAIL_UNDER)) w = g;
+    CHECK(w >= 0);
+    if (w < 0) return;
+    const RailGeom geo = railGeom(w);
+    const double front = geo.underEnd() - 4.0 - (geo.gripRef - 3.0);   // the clamp's front at the rail's end
+    CHECK(partSpan(w, BIPOD, front).z1 > geo.underEnd());               // the legs reach past it...
+    CHECK(f.spotFree(w, GRIP, SIDE_BOTTOM, front));                      // ...and that is allowed
+    CHECK(!f.spotFree(w, GRIP, SIDE_BOTTOM, front + kNotch));            // the clamp itself past the end is not
+    const double back = geo.r0 - (geo.gripRef - 3.0);
+    CHECK(f.spotFree(w, GRIP, SIDE_BOTTOM, back));
+    CHECK(!f.spotFree(w, GRIP, SIDE_BOTTOM, back - kNotch));
+}
+
 TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
     using namespace loadout;
     attach::Fit f;
