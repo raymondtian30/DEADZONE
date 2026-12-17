@@ -144,6 +144,44 @@ jobs:
                 gh issue close "$issue" --reason completed
               fi
             done
+            # A fix PR that says `Fixes #<ci-failure issue>` also unblocks the PR that report is about: re-test it on
+            # the main that now has the fix, so it merges on green instead of waiting for a push.
+            for issue in $linked; do
+              failed=$(gh api "repos/$GH_REPO/issues/$issue" | jq -r '
+                select(.user.login == "github-actions[bot]" and .pull_request == null
+                  and any(.labels[]; .name == "ci-failure"))
+                | (.body // "") | capture("^<!-- ci-failure-pr:(?<n>[0-9]+) -->").n // empty')
+              if [ -n "$failed" ] && [ "$failed" != "$pr" ]; then
+                retest_fixed "$failed" "$pr" || echo "::warning::Could not re-test #$failed after its fix #$pr merged."
+              fi
+            done
+          }
+
+          # Merge main into a PR whose CI failure another PR just fixed, then dispatch CI on the result. A push with
+          # GITHUB_TOKEN starts no pull_request run, so the "Merge check <sha>" run is its CI (see consider).
+          retest_fixed() {
+            local n=$1 fix=$2 info old new attempt
+            info=$(gh pr view "$n" --json state,isDraft,labels,headRefOid,baseRefName,isCrossRepository)
+            if ! jq -e --arg hold "$HOLD" '.state == "OPEN" and .isDraft == false and .baseRefName == "main"
+                and .isCrossRepository == false and all(.labels[]; .name != $hold)' <<<"$info" >/dev/null; then
+              echo "  #$n is not an open, same-repository PR on main ready to merge: not re-tested."; return 0
+            fi
+            old=$(jq -r .headRefOid <<<"$info")
+            if ! gh api -X PUT "repos/$GH_REPO/pulls/$n/update-branch" -f expected_head_sha="$old" >/dev/null; then
+              echo "::warning::Could not merge main into #$n (conflict or moved head); a push will re-test it."; return 0
+            fi
+            new=$old
+            for attempt in {1..15}; do
+              new=$(gh pr view "$n" --json headRefOid --jq .headRefOid)
+              [ "$new" != "$old" ] && break
+              sleep 2
+            done
+            if [ "$new" = "$old" ]; then
+              echo "::warning::#$n did not move after merging main into it; a push will re-test it."; return 0
+            fi
+            gh workflow run ci.yml --ref main -f pr_head="$new"
+            add "$n" "$TESTING"
+            echo "  Merged main into #$n, whose CI failure #$fix fixed; CI dispatched before it merges."
           }
 
           # One PR: put its test labels right, then merge it if it is done, on main, and green on its exact head.
