@@ -550,3 +550,10 @@ bool Game::heldItemCovers(double x, double y) const {
     if (px < 0 || py < 0 || px >= heldCover_.w || py >= heldCover_.h) return false;
     return (heldCover_.rgba[static_cast<size_t>(py) * heldCover_.w + px] >> 24) >= 128;
 }
+
+// Whether the laser's beam is drawn this frame: a visible laser, switched on, from the hip (the infrared one only
+// through night vision).
+bool Game::laserBeamShown() const {
+    const int laser = wdef().laser;
+    return laser > 0 && laser < 4 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0));
+}

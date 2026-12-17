@@ -16058,6 +16058,20 @@ TEST(the_held_gun_is_rebuilt_for_a_new_kit) {
     CHECK(t.heldGunPolys() == m4 && t.heldMuzzle().z == m4Muzzle.z);
 }
 
+// The infrared laser's beam and dot are drawn only through night vision; red and green always (#543).
+TEST(the_infrared_laser_beam_shows_only_through_night_vision) {
+    GameTest t;
+    t.setMap({});
+    t.fitLaserKind(1);
+    CHECK(t.laserBeamShown());
+    t.fitLaserKind(2);
+    CHECK(t.laserBeamShown());
+    t.fitLaserKind(3);
+    CHECK(!t.laserBeamShown());
+    t.wearNvgOn();
+    CHECK(t.laserBeamShown());
+}
+
 TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
