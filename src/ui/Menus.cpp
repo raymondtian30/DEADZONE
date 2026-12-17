@@ -28,7 +28,7 @@ namespace {
 constexpr int kCardW = 204;
 constexpr int kCardH = 290;
 constexpr int kCardGap = 14;
-constexpr int kCardY = 184;
+constexpr int kCardY = 184, kCardRestY = kCardY + 8;
 constexpr int kButtonY = 722;
 constexpr int kButtonW = 220;
 constexpr int kButtonH = 44;
@@ -97,7 +97,7 @@ RGBA zoneTint(ZoneType z) {
 
 MenuInput readMenuInput() {
     MenuInput in;
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     in.mx = m.x;
     in.my = m.y;
     in.esc = IsKeyPressed(KEY_ESCAPE);
@@ -244,10 +244,13 @@ MainMenu::MainMenu() {
 }
 
 int MainMenu::cardAt(double mx, double my) const {
-    if (my < kCardY || my >= kCardY + kCardH) {
-        return -1;
-    }
-    return listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    const int i = listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    if (i < 0) return -1;
+    const double top = i == selected_ ? kCardY : kCardRestY - cards_[i].hoverLift;
+    // Retain the resting bottom edge during lift, or a stationary cursor
+    // there would repeatedly lose and regain hover.
+    const double bottom = (i == selected_ ? kCardY : kCardRestY) + kCardH;
+    return my >= top && my < bottom ? i : -1;
 }
 
 namespace {
@@ -345,7 +348,6 @@ constexpr double kTimeX = 112, kWeatherX = 572;
 
 MenuAction MainMenu::updateMapTab(double mx, double my) {
     const int n = static_cast<int>(cards_.size());
-    hover_ = cardAt(mx, my);
     const int kScrollKeepSel = static_cast<int>(cards_.size());
     auto clampScroll = [&] {
         mapScroll_ = listscroll::clampOffset(mapScroll_, kScrollKeepSel, kCardW, kCardGap, kStripW);
@@ -375,6 +377,7 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
         mapScroll_ -= wheel * (kCardW + kCardGap);
         clampScroll();
     }
+    hover_ = cardAt(mx, my);
     hoverPill_ = -1;
     for (int i = 0; i <= env::TIME_COUNT; i++) {
         if (inside(mx, my, kTimeX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
@@ -675,6 +678,7 @@ constexpr double kSmithStageX = 316, kSmithStageW = 834;
 
 const char* const kRailNames[6] = {"TOP RAIL", "RIGHT RAIL", "LEFT RAIL", "UNDER RAIL", "MUZZLE", "MAGAZINE"};
 constexpr double kRailRowH = 26, kRailMenuW = 250;
+constexpr size_t kRailRows = static_cast<size_t>((HEIGHT - 60 - 10 - 30) / kRailRowH);
 // The handguard side each clickable rail is (the top rail carries the optic).
 constexpr int kSpotSide[6] = {-1, attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM, -1, -1};
 constexpr int kSpotCount = 6;
@@ -851,6 +855,19 @@ void MainMenu::takeSmithHandles(const Handles& hd, const attach::Fit& fit) const
     opticHy_ = hd.optic.y;
     laserHx_ = hd.laser.x;
     laserHy_ = hd.laser.y;
+    // Put hidden parts in a separate row below the preview. Horizontal
+    // movement still maps to the same rail position as the model.
+    auto farHandle = [](double& x, double& y) {
+        x = std::clamp(x, kSmithStageX + 125, kSmithStageX + kSmithStageW - 40);
+        y = 474;
+    };
+    if (laserFar_) farHandle(laserHx_, laserHy_);
+    if (lightFar_) farHandle(lightHx_, lightHy_);
+    if (hasLaserHandle_ && hasLightHandle_ && laserFar_ && lightFar_ && std::abs(laserHx_ - lightHx_) < 38) {
+        const double mid = (laserHx_ + lightHx_) * 0.5;
+        laserHx_ = mid - 19;
+        lightHx_ = mid + 19;
+    }
     const decltype(hd.optic)* const ends[6][2] = {{nullptr, nullptr}, {&hd.opticA, &hd.opticB}, {&hd.laserA, &hd.laserB},
                                                   {&hd.gripA, &hd.gripB}, {&hd.lightA, &hd.lightB}, {&hd.magA, &hd.magB}};
     for (int k = 1; k < 6; k++) {
@@ -897,6 +914,10 @@ double MainMenu::partDist(int mount, double mx, double my) const {
     double hx = 0, hy = 0;
     if (!smithHandle(mount, hx, hy)) {
         return 1e9;
+    }
+    // Hidden geometry must not intercept clicks on the visible side.
+    if ((mount == 2 && laserFar_) || (mount == 4 && lightFar_)) {
+        return std::hypot(mx - hx, my - hy);
     }
     // The nearer of its handle and the line along the part.
     const double ax = partAx_[mount], ay = partAy_[mount], bx = partBx_[mount], by = partBy_[mount];
@@ -957,11 +978,11 @@ std::vector<int> MainMenu::smithMenuIds() const {
 }
 
 bool MainMenu::smithMenuEntry(size_t i, double& x, double& y) const {
-    if (railMenu_ < 0 || i >= railEntries(smithWeapon_, railMenu_, menuFit_).size()) {
+    if (railMenu_ < 0 || i < railFirst_ || i - railFirst_ >= kRailRows || i >= railEntries(smithWeapon_, railMenu_, menuFit_).size()) {
         return false;
     }
     x = railMenuX_ + kRailMenuW / 2;
-    y = railMenuY_ + 24 + static_cast<double>(i) * kRailRowH + kRailRowH / 2;
+    y = railMenuY_ + 24 + static_cast<double>(i - railFirst_) * kRailRowH + kRailRowH / 2;
     return true;
 }
 
@@ -1024,7 +1045,7 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
 
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverSmithWeapon_ = -1;
-    if (inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
+    if (railMenu_ < 0 && inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
         scrollGunList(2, testMouse_ ? 0.0 : -GetMouseWheelMove(), WEAPON_COUNT);
     }
     for (int i = 0; i < WEAPON_COUNT; i++) {
@@ -1082,8 +1103,15 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fitNow);
-        for (size_t i = 0; i < entries.size(); i++) {
-            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + i * kRailRowH, kRailMenuW, kRailRowH)) {
+        const size_t last = entries.size() - std::min(entries.size(), kRailRows);
+        railFirst_ = std::min(railFirst_, last);
+        if (last && !testMouse_) {
+            const float wheel = GetMouseWheelMove();
+            if (wheel < 0 && railFirst_ < last) ++railFirst_;
+            if (wheel > 0 && railFirst_ > 0) --railFirst_;
+        }
+        for (size_t i = railFirst_; i < std::min(entries.size(), railFirst_ + kRailRows); i++) {
+            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + (i - railFirst_) * kRailRowH, kRailMenuW, kRailRowH)) {
                 hoverRailEntry_ = static_cast<int>(i);
             }
         }
@@ -1156,7 +1184,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     if (lmbPressed() && hoverSpot_ >= 0) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-        const double rows = static_cast<double>(railEntries(smithWeapon_, hoverSpot_, fitNow).size());
+        railFirst_ = 0;
+        const double rows = std::min(kRailRows, railEntries(smithWeapon_, hoverSpot_, fitNow).size());
         railMenuY_ = std::max(60.0, std::min(spotY_[hoverSpot_] - 20, 790.0 - 30 - rows * kRailRowH));   // (on screen: 60..790)
         return MenuAction::None;
     }
@@ -1213,7 +1242,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             const int slot = dragSlot(dragMount_);
             railMenu_ = kPartMenu + slot;
             railMenuX_ = std::min(mx + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-            const double rows = static_cast<double>(railEntries(smithWeapon_, railMenu_, fitNow).size());
+            railFirst_ = 0;
+            const double rows = std::min(kRailRows, railEntries(smithWeapon_, railMenu_, fitNow).size());
             railMenuY_ = std::max(60.0, std::min(my - 20, 790.0 - 30 - rows * kRailRowH));
         }
         dragMount_ = 0;
@@ -1368,18 +1398,28 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
     if (rails) {
-        // A part on the far side of the gun (a left-rail light seen from the right) is hidden by the gun: its handle is
-        // a faint ring, still draggable, rather than a solid one drawn over the receiver as if it were in front.
-        auto handle = [&](double x, double y, RGBA c, bool active, bool far = false) {
-            g.setColor(c.withAlpha(far ? (active ? 70 : 30) : (active ? 120 : 70)));
+        if ((hasLaserHandle_ && laserFar_) || (hasLightHandle_ && lightFar_)) {
+            g.setColor(RGBA(12, 18, 24, 235));
+            g.fillRoundRect(kSmithStageX + 16, 455, kSmithStageW - 32, 38, 8, 8);
+            g.setFont(11, true);
+            g.setColor(RGBA(215, 223, 230));
+            g.drawString("FAR SIDE", kSmithStageX + 28, 472);
+            g.setFont(9, false);
+            g.drawString("L LASER  F LIGHT", kSmithStageX + 28, 484);
+        }
+        auto handle = [&](double x, double y, RGBA c, bool active, const char* label = nullptr) {
+            g.setColor(c.withAlpha(active ? 120 : 70));
             g.fillOval(x - 15, y - 15, 30, 30);
-            g.setColor(far ? c.withAlpha(active ? 200 : 110) : c);
+            g.setColor(c);
             g.setStroke(2);
             g.drawOval(x - 9, y - 9, 18, 18);
-            if (!far) {
+            g.setStroke(1);
+            if (label) {
+                g.setFont(11, true);
+                centered(g, label, x, y + 4);
+            } else {
                 g.fillOval(x - 3, y - 3, 6, 6);
             }
-            g.setStroke(1);
         };
         if (hasOpticHandle_) {
             handle(opticHx_, opticHy_, RGBA(120, 200, 255), dragMount_ == 1);
@@ -1388,10 +1428,10 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             handle(gripHx_, gripHy_, RGBA(150, 240, 130), dragMount_ == 3);
         }
         if (hasLaserHandle_) {
-            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2, laserFar_);
+            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2, laserFar_ ? "L" : nullptr);
         }
         if (hasLightHandle_) {
-            handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4, lightFar_);
+            handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4, lightFar_ ? "F" : nullptr);
         }
         if (hasMagHandle_) {
             handle(magHx_, magHy_, RGBA(190, 160, 255), dragMount_ == 5);
@@ -1494,14 +1534,19 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
 
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
-        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + entries.size() * kRailRowH, 10, 245);
+        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + std::min(kRailRows, entries.size()) * kRailRowH, 10, 245);
         g.setFont(12, true);
         g.setColor(kGold);
         g.drawString(railMenu_ >= kPartMenu ? attach::def(fit[railMenu_ - kPartMenu]).name : kRailNames[railMenu_],
                      railMenuX_ + 12, railMenuY_ + 19);
-        for (size_t i = 0; i < entries.size(); i++) {
+        const size_t end = std::min(entries.size(), railFirst_ + kRailRows);
+        if (entries.size() > kRailRows) {
+            rightAligned(g, "SCROLL " + std::to_string(railFirst_ + 1) + "-" + std::to_string(end)
+                         + "/" + std::to_string(entries.size()), railMenuX_ + kRailMenuW - 10, railMenuY_ + 19);
+        }
+        for (size_t i = railFirst_; i < end; i++) {
             const RailEntry& e = entries[i];
-            const double y = railMenuY_ + 24 + i * kRailRowH;
+            const double y = railMenuY_ + 24 + (i - railFirst_) * kRailRowH;
             const bool hot = hoverRailEntry_ == static_cast<int>(i);
             if (hot) {
                 g.setColor(RGBA(255, 255, 255, 40));
@@ -1560,7 +1605,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         constexpr double kW = 210;
         const double h = 30 + 16.0 * std::max<size_t>(delta.size(), 1);
         const double px = railMenuX_ + kRailMenuW + 6 + kW <= WIDTH - 10 ? railMenuX_ + kRailMenuW + 6 : railMenuX_ - kW - 6;
-        const double py = std::max(60.0, std::min(railMenuY_ + 24 + hoverRailEntry_ * kRailRowH - 4, 790.0 - h));
+        const double py = std::max(60.0, std::min(railMenuY_ + 24 + (hoverRailEntry_ - static_cast<int>(railFirst_)) * kRailRowH - 4, 790.0 - h));
         panel(g, px, py, kW, h, 10, 245);
         g.setFont(11, true);
         g.setColor(kGold);
@@ -1643,7 +1688,7 @@ MenuAction MainMenu::update(Profile& profile) {
 }
 
 MenuAction MainMenu::updateFrame(Profile& profile) {
-    Vector2 m = GetMousePosition();
+    Vector2 m = menuInput::pointerPosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
     if (quitPrompt_.isOpen()) {
         return quitStep(readMenuInput());   // the prompt takes every key and click
@@ -1740,15 +1785,21 @@ void MainMenu::previewMap(int layout, const env::Setting& sky) {
     weatherSel_ = sky.weather >= 0 && sky.weather < env::WEATHER_COUNT ? sky.weather : env::WEATHER_COUNT;
 }
 
-std::vector<std::string> MainMenu::briefingLines() const {
+std::vector<std::string> MainMenu::briefingLines(bool freeRoam) const {
     const MapLayout& map = cards_[selected_].preview;
     std::vector<std::string> lines;
     if (selected_ == 0) {
         lines.emplace_back("RANDOM DEPLOYMENT");
         lines.emplace_back("Map and mission type will be revealed on arrival.");
     } else if (map.stages.empty()) {
-        lines.emplace_back("FREE ROAM");
-        lines.emplace_back("Explore the area at your own pace.");
+        if (freeRoam) {
+            lines.emplace_back("FREE ROAM");
+            lines.emplace_back("Explore the area at your own pace.");
+        } else {
+            lines.emplace_back("OPERATION  /  1 SECTION");
+            lines.emplace_back(Game::standardOperationTitle(map.layout));
+            lines.emplace_back("Return to the marked extraction point after clearing the area.");
+        }
         const double area = map.compound.width > 0 ? double(map.compound.width) * map.compound.height : double(map.width) * map.height;
         const int base = std::max(bal::ENEMY_COUNT, int(std::lround(bal::ENEMY_COUNT * area / (double(MAP_W) * MAP_H))));
         lines.push_back("Main garrison estimate: " + std::to_string(int(std::lround(base * difficulty::scales(difficultySel_).garrison))));
@@ -1760,10 +1811,10 @@ std::vector<std::string> MainMenu::briefingLines() const {
         }
         lines.push_back("OPERATION  /  " + objective::sectionCount(map.stages.size()) +
                         "  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
-        const std::vector<objective::Goal> goals = objective::pickGoals(map.objectiveKey(), int(map.stages.size()));
-        for (size_t i = 0; i < map.stages.size(); ++i)   // each section's title, or its goal there (#97)
-            lines.push_back(std::to_string(i + 1) + ". " + objective::goalLine(goals[i], map.stages[i].title));
-        lines.emplace_back("Extract at the marked point after the last section.");
+        // The preview has its own seed. Only the deployed layout knows the actual goals.
+        for (size_t i = 0; i < map.stages.size(); ++i)
+            lines.push_back(std::to_string(i + 1) + ". " + objective::placeOf(map.stages[i].title));
+        lines.emplace_back("Objectives confirmed on deployment. Extract after the last section.");
     }
     if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");
     else if (weatherSel_ == env::RAIN || weatherSel_ == env::STORM) lines.emplace_back("Rain masks movement noise.");
@@ -1773,13 +1824,13 @@ std::vector<std::string> MainMenu::briefingLines() const {
     return lines;
 }
 
-void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const {
+void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level, bool freeRoam) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
     const bool hot = i == hover_;
     const double ease = menuHover().at(uiease::HoverSet::key(-1 - i, -1), hot);   // (keyed by card, not by where it has scrolled)
-    double lift = sel ? 8 : 4 * ease;
-    y -= lift;
+    c.hoverLift = 4 * ease;
+    y = sel ? kCardY : y - c.hoverLift;
 
     if (sel) {
         double glow = 0.5 + 0.5 * std::sin(time * 3);
@@ -1842,7 +1893,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     if (i > 0) {
         g.setFont(11, true);
         g.setColor(kGold);
-        centered(g, c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
+        centered(g, freeRoam && c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
     }
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
@@ -1912,7 +1963,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level);
+        drawCard(g, static_cast<int>(k), x, kCardRestY, time, profile, level, game.freeRoamEnabled());
     }
     g.clearClip();
 
@@ -1952,7 +2003,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const auto brief = briefingLines();
+    const auto brief = briefingLines(game.freeRoamEnabled());
     for (size_t k = 0; k < brief.size(); ++k) {
         g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
@@ -2747,13 +2798,17 @@ struct SettingsRow {
     int section;
 };
 
-const char* const kSectionNames[4] = {"CONTROLS", "AUDIO", "COMFORT", "CONTROLLER"};
 // The settings come on pages (#98): the tabs under the title pick one. A section sits on one page.
-constexpr int kSettingsPages = 3;
-const char* const kPageNames[kSettingsPages] = {"GAME", "AUDIO", "CONTROLLER"};
-constexpr int kSectionPage[4] = {0, 1, 0, 2};
+const char* const kSectionNames[] = {"CONTROLS", "AUDIO", "COMFORT", "CONTROLLER", "WINDOW"};
+constexpr int kSectionPage[] = {0, 1, 0, 2, 3};
+const char* const kPageNames[] = {"GAME", "AUDIO", "CONTROLLER", "DISPLAY"};
+constexpr int kSettingsPages = sizeof(kPageNames) / sizeof(kPageNames[0]);
+constexpr int kSettingsSections = sizeof(kSectionNames) / sizeof(kSectionNames[0]);
+static_assert(sizeof(kSectionPage) / sizeof(kSectionPage[0]) == kSettingsSections);
 
-enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND,
+    R_DISPLAY_MODE, R_WINDOW_RESOLUTION,
+    R_COUNT };
 
 constexpr SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2789,6 +2844,8 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
     {"COLOR BLIND PALETTE", RowKind::Choice, settings::CB_COUNT, 2},
+    {"WINDOW MODE", RowKind::Choice, settings::DISPLAY_MODE_COUNT, 4},
+    {"WINDOWED RESOLUTION", RowKind::Choice, settings::kWindowResolutionCount, 4},
 };
 
 constexpr double kPanelW = 760;
@@ -2924,6 +2981,8 @@ int choiceValue(const Settings& s, int row) {
         case R_LENS: return s.lens;
         case R_HUD: return s.hud;
         case R_COLORBLIND: return s.colorblind;
+        case R_DISPLAY_MODE: return s.displayMode;
+        case R_WINDOW_RESOLUTION: return s.windowResolution;
         default: return s.lightning;
     }
 }
@@ -2942,11 +3001,21 @@ void setChoice(Settings& s, int row, int v) {
         case R_LENS: s.lens = v; break;
         case R_HUD: s.hud = v; break;
         case R_COLORBLIND: s.colorblind = v; break;
+        case R_DISPLAY_MODE: s.displayMode = v; break;
+        case R_WINDOW_RESOLUTION: s.windowResolution = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
 }
-const char* choiceName(int row, int i) {
+std::string choiceName(int row, int i) {
+    if (row == R_DISPLAY_MODE) {
+        constexpr const char* names[] = {"WINDOWED", "BORDERLESS", "FULLSCREEN"};
+        return names[i];
+    }
+    if (row == R_WINDOW_RESOLUTION) {
+        const auto size = settings::kWindowResolutions[i];
+        return std::to_string(size.width) + " x " + std::to_string(size.height);
+    }
     if (row == R_PAD_INVERT || row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row >= R_CROUCH_MODE && row <= R_AIM_MODE) return settings::holdModeName(i);
@@ -3084,7 +3153,13 @@ MenuAction SettingsMenu::update(Settings& s) {
     if (keysPage_) {
         return updateKeys(s);
     }
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
+    if (pad::reader().pressed(pad::FACE_X)) {
+        keysPage_ = padPage_ = true;
+        keyFocus_ = 0;
+        listening_ = -1;
+        return MenuAction::None;
+    }
     const Settings before = s;
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
@@ -3137,6 +3212,7 @@ MenuAction SettingsMenu::update(Settings& s) {
             return MenuAction::Back;
         }
         if (hoverButton_ == 2) {
+            padPage_ = false;
             keysPage_ = true;
             keyFocus_ = 0;
             listening_ = -1;
@@ -3152,6 +3228,7 @@ MenuAction SettingsMenu::update(Settings& s) {
         }
         if (hoverButton_ == 1) {
             Settings fresh;
+            std::copy(s.padKeys, s.padKeys + settings::ACTION_COUNT, fresh.padKeys);
             std::copy(s.keys, s.keys + settings::ACTION_COUNT, fresh.keys);   // keybinds have their own reset
             s = fresh;
         } else if (at >= 0) {
@@ -3212,7 +3289,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         centered(g, kPageNames[p], tabX(p) + kPageTabW / 2.0, kPageTabY + kPageTabH - 8);
     }
 
-    for (int sec = 0; sec < 4; sec++) {
+    for (int sec = 0; sec < kSettingsSections; sec++) {
         if (kSectionPage[sec] != page_) {
             continue;
         }
@@ -3293,12 +3370,13 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         g.drawString(page_ == 2 ? "Raise dead zones to prevent drift. A higher curve slows small movements for fine aim."
                                 : page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
                                   "flashes, OFF removes them."
+                                : page_ == 3 ? "ALT + ENTER toggles fullscreen. Windowed sizes fit within the desktop."
                                 : "EFFECTS: guns, footsteps, doors. VOICES: callouts, radio, cries. A moved slider plays a "
                                   "sample.", kPanelX + 36, y);
     }
 
     button(g, backX(false), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
-    button(g, keysBtnX(), kSettingsButtonY, "KEYBINDS", false, hoverButton_ == 2);
+    button(g, keysBtnX(), kSettingsButtonY, "KEYBINDS  [X]", false, hoverButton_ == 2);
     button(g, resetX(false), kSettingsButtonY, "RESET DEFAULTS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
@@ -3308,7 +3386,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {
     using settings::ACTION_COUNT;
-    const Vector2 m = GetMousePosition();
+    const Vector2 m = menuInput::pointerPosition();
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
     lastMy_ = m.y;
@@ -3323,6 +3401,17 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
                  : inside(m.x, m.y, resetX(true), kSettingsButtonY, kButtonW, kButtonH) ? 1 : -1;
 
     if (listening_ >= 0) {
+        if (padPage_) {
+            // B and RB are bindable here, so bypass their menu translations.
+            if (pad::reader().pausePressed() || GetKeyPressed() == KEY_ESCAPE) {
+                listening_ = -1;
+            } else if (int code = pad::reader().captureCode()) {
+                s.rebindPad(listening_, code);
+                listening_ = -1;
+                return MenuAction::SettingsChanged;
+            }
+            return MenuAction::None;
+        }
         // Waiting for the new key: ESC cancels, anything else (key or mouse button) binds.
         int code = settings::kKeyNone;
         for (int k = GetKeyPressed(); k != 0; k = GetKeyPressed()) {
@@ -3348,6 +3437,11 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         return MenuAction::None;
     }
 
+    if (IsKeyPressed(KEY_TAB) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
+        && inside(m.x, m.y, kPanelX, kPanelY, kPanelW, 64))) {
+        padPage_ = !padPage_;
+        return MenuAction::None;
+    }
     if (moved && at >= 0) {
         keyFocus_ = at;
     }
@@ -3370,14 +3464,16 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         return MenuAction::None;
     }
     if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE)) {
-        s.rebind(keyFocus_, settings::defaultKey(keyFocus_));   // (an unbound default clears the key)
+        if (padPage_) s.rebindPad(keyFocus_, pad::defaultCode(keyFocus_));
+        else s.rebind(keyFocus_, settings::defaultKey(keyFocus_));   // (an unbound default clears the key)
         return MenuAction::SettingsChanged;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverButton_ == 0) {
             keysPage_ = false;
         } else if (hoverButton_ == 1) {
-            s.resetKeys();
+            if (padPage_) s.resetPad();
+            else s.resetKeys();
             return MenuAction::SettingsChanged;
         } else if (at >= 0) {
             keyFocus_ = at;
@@ -3394,7 +3490,7 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
 
     g.setFont(32, true);
     g.setColor(pal::White);
-    centered(g, "KEYBINDS", WIDTH / 2.0, kPanelY + 50);
+    centered(g, padPage_ ? "CONTROLLER   [TAB / RB]" : "KEYBINDS   [TAB / RB]", WIDTH / 2.0, kPanelY + 50);
 
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
         const double x = keyColX(a);
@@ -3410,20 +3506,23 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
         g.drawString(settings::actionName(a), x, y + 19);
 
         const double bx = x + kKeyColW - kKeyBoxW;
-        const bool changed = s.keys[a] != settings::defaultKey(a);
+        const bool changed = padPage_ ? s.padKeys[a] != pad::defaultCode(a) : s.keys[a] != settings::defaultKey(a);
         g.setColor(waiting ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, 28));
         g.fillRoundRect(bx, y + 3, kKeyBoxW, kKeyRowH - 8, 12, 12);
         g.setFont(12, true);
         g.setColor(waiting ? RGBA(20, 18, 12) : changed ? kGold : pal::White);
-        centered(g, waiting ? "PRESS A KEY..." : keyName(s.keys[a]), bx + kKeyBoxW / 2.0, y + 18);
+        const std::string label = padPage_ ? (waiting ? "PRESS PAD..." : pad::codeName(s.padKeys[a]))
+                                           : (waiting ? "PRESS A KEY..." : keyName(s.keys[a]));
+        centered(g, label, bx + kKeyBoxW / 2.0, y + 18);
     }
 
     button(g, backX(true), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
-    button(g, resetX(true), kSettingsButtonY, "RESET KEYS", false, hoverButton_ == 1);
+    button(g, resetX(true), kSettingsButtonY, padPage_ ? "RESET PAD" : "RESET KEYS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
+    centered(g, padPage_ ? "A / ENTER  bind     Hold LB or VIEW for chords     MENU / ESC  cancel     BACKSPACE  restore"
+                         : "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
              WIDTH / 2.0, HEIGHT - 12);
 }
 
@@ -3488,7 +3587,7 @@ MenuAction DebriefMenu::update(double dt) {
     if (fresh) {
         return MenuAction::None;
     }
-    Vector2 m = GetMousePosition();
+    Vector2 m = menuInput::pointerPosition();
     const int at = itemAt(m.x, m.y);
     if (at >= 0) {
         hover_ = at;
