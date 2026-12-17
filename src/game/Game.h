@@ -1462,6 +1462,13 @@ private:
     static double flashlightCone(double relAngle) { return flashlightConeCos(std::cos(relAngle)); }
     static double flashlightConeCos(double c);                    // 0..1 across the beam
     static double flashlightFall(double dist) { return flashlight::fall(dist); }
+    // The floor ray in forward-depth units is (1, lateral, slope). invCos is its horizontal
+    // length. Use the full length for both the pitched beam angle and distance attenuation.
+    static double floorBeam(double forward, double invCos, double slope, double beamDot) {
+        if (beamDot <= 0) return 0;
+        const double length = std::sqrt(invCos * invCos + slope * slope);
+        return flashlightConeCos(beamDot / length) * flashlightFall(forward * length);
+    }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
         return flashlightOn() ? flashlight::beam(std::cos(relAngle), dist) : 0.0;
     }

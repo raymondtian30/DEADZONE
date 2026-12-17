@@ -13406,6 +13406,16 @@ TEST(a_grenade_in_hand_is_dark_at_night_and_bright_by_day) {
     CHECK(night < 0.6 && night >= 0.25);   // no longer the full-bright 1.0 it always was
 }
 
+TEST(classic_floor_beam_uses_the_slanted_range_and_tracks_pitch) {
+    const double steep = -std::atan2(80.0, 60.0), shallow = -std::atan2(80.0, 600.0);
+    CHECK(std::abs(GameTest::floorBeam(60, 0, 80, steep) - GameTest::fall(100)) < 1e-9);
+    CHECK(GameTest::floorBeam(60, 0, 80, shallow) == 0);
+    CHECK(GameTest::floorBeam(600, 0, 80, steep) == 0);
+    CHECK(GameTest::floorBeam(600, 0, 80, shallow) > 0);
+    CHECK(GameTest::floorBeam(600, 400, 80, shallow) == 0);
+    CHECK(GameTest::floorBeam(1199, 0, 80, 0) == 0);  // horizontal range alone is inside the cutoff
+}
+
 TEST(classic_flashlight_reaches_the_near_floor_only_when_aimed_down) {
     GameTest t(0, 1);
     t.setMap({});
