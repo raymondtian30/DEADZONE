@@ -23,9 +23,13 @@ on:
         type: string
         required: false
 
+# A newer push to a pull request (or a newer merge check of the same commit) replaces its older run. main's runs are
+# never cancelled: each merge pushed main and cancelled the run before it, so main itself never got a result. A
+# newer main run waits for the running one instead (GitHub keeps the latest pending one), so main always ends with
+# a result for a recent commit.
 concurrency:
   group: ci-${{ inputs.pr_head || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.pr_head != '' }}
 
 permissions:
   contents: read
@@ -52,7 +56,9 @@ jobs:
           if [ "$EVENT" != pull_request ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "Not a pull request: full run."; exit 0
           fi
-          gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[].filename' > files.txt
+          # A rename counts both paths: src/x.cpp renamed to docs/x.md removes code, so it is not documentation only.
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
           cat files.txt
           # Fail safe: an empty list, or any file that is not documentation, means a full run.
           if [ -s files.txt ] && ! grep -vqE '^(docs/.*|([^/]+/)*[^/]+\.md)$' files.txt && ! grep -qx 'README.md' files.txt; then
@@ -179,10 +185,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - *merge-pr
-      - name: Install numpy (the sound check)
-        run: python3 -m pip install --quiet numpy
+      - name: Install numpy (the sound check) and PyYAML (the workflow check)
+        run: python3 -m pip install --quiet numpy pyyaml
       - name: Check
         run: |
+          # The merge bot's and CI's own scripts and workflows (.github/test_*.py): run here, on the pull request, so a
+          # broken bot change is caught before it merges (they otherwise ran only after, from main).
+          git config --global user.name ci && git config --global user.email ci@example.invalid
+          python3 -B -m unittest discover -s .github -v
           python3 tools/ogre_glsl_pieces.py --check
           python3 tools/validate_world_models.py
           python3 tools/validate_soldier_skin.py
@@ -225,6 +235,7 @@ jobs:
     if: always()
     needs: [changes, build-and-test, sanitizer, asset-checks, shaders]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check every job
         env:

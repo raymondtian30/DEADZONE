@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from readme_merge import ADDED_MESSAGE, both_added, git, oid, prepare, resolve, resolved_tree, tested_parent
+from readme_merge import (ADDED_MESSAGE, both_added, git, merged_version, needs_bump, oid, prepare, release_version,
+                          resolve, resolved_tree, tested_parent)
 
 
 class ReadmeTests(unittest.TestCase):
@@ -111,3 +112,64 @@ class ReadmeTests(unittest.TestCase):
             git("push", "-q", "-f", "origin", "main", "topic")
             self.assertEqual(prepare(oid("rev-parse", "topic"), "topic"), "")
             os.chdir(old)
+
+    def test_version_edges(self):
+        v = lambda x: b"version " + x + b"\n"
+        # No version line on a side: the line is left as merged.
+        self.assertIsNone(merged_version(b"no version\n", v(b"1.0.0"), v(b"1.0.1")))
+        self.assertIsNone(merged_version(v(b"1.0.0"), v(b"1.0.0"), b"no version\n"))
+        # Two version lines are ambiguous: none is rewritten.
+        twice = v(b"1.0.0") + v(b"1.0.0")
+        self.assertEqual(resolve(twice, twice, twice), twice)
+        # A PR that moved its number down is still a bump: it lands above main.
+        self.assertEqual(merged_version(v(b"1.0.5"), v(b"1.0.4"), v(b"1.0.3")), b"1.0.6")
+        # The base had no version line (README added since): the PR's number above main's stands.
+        self.assertEqual(merged_version(v(b"1.0.5"), b"", v(b"1.1.0")), b"1.1.0")
+
+    def test_release_version_and_needs_bump(self):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(os.chdir, old)
+            os.chdir(tmp)
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "test")
+            git("config", "user.email", "test@example.org")
+            Path("README.md").write_text("version 1.0.0\n")
+            git("add", "README.md")
+            git("commit", "-qm", "base")
+            base = oid("rev-parse", "HEAD")
+            # A merge that did not touch the version line releases nothing.
+            git("switch", "-q", "-c", "docs")
+            Path("other").write_text("x")
+            git("add", "other")
+            git("commit", "-qm", "docs")
+            git("switch", "-q", "main")
+            git("merge", "-q", "--no-ff", "-m", "merge docs", "docs")
+            self.assertEqual(release_version("HEAD"), "")
+            # A merge that bumped it releases the new number, read from the merge commit itself.
+            git("switch", "-q", "-c", "bump")
+            Path("README.md").write_text("version 1.0.1\n")
+            git("commit", "-qam", "bump")
+            git("switch", "-q", "main")
+            git("merge", "-q", "--no-ff", "-m", "merge bump", "bump")
+            merge = oid("rev-parse", "HEAD")
+            self.assertEqual(release_version(merge), "1.0.1")
+            # A commit on main with no parent change to README (a later merge moved main on): still none for it.
+            Path("more").write_text("y")
+            git("add", "more")
+            git("commit", "-qm", "more")
+            self.assertEqual(release_version("HEAD"), "")
+            self.assertEqual(release_version(merge), "1.0.1")
+            # A root commit has no parent to compare with.
+            self.assertEqual(release_version(base), "")
+            # needs_bump: a branch that bumped to a number main already has; one with no README is never a bump.
+            git("switch", "-q", "-c", "late", base)
+            Path("README.md").write_text("version 1.0.1\n")
+            git("commit", "-qam", "late")
+            self.assertTrue(needs_bump("main", "late"))
+            git("switch", "-q", "-c", "nodoc", base)
+            git("rm", "-q", "README.md")
+            git("commit", "-qm", "no readme")
+            self.assertFalse(needs_bump("main", "nodoc"))
+            os.chdir(old)
+

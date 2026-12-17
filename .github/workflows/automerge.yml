@@ -87,9 +87,12 @@ jobs:
 
           cleanup_merged() {
             local pr=$1 head=$2 merged branch remote linked reports issue state children child
-            merged=$(gh pr view "$pr" --json state,headRefOid,headRefName,baseRefName,isCrossRepository,closingIssuesReferences)
-            jq -e --arg head "$head" '.state == "MERGED" and .baseRefName == "main" and
-              .headRefOid == $head and .isCrossRepository == false' <<<"$merged" >/dev/null
+            merged=$(gh pr view "$pr" --json state,headRefOid,headRefName,baseRefName,isCrossRepository,closingIssuesReferences) || return 1
+            # (Called with errexit off: every step that must hold is checked explicitly.)
+            if ! jq -e --arg head "$head" '.state == "MERGED" and .baseRefName == "main" and
+                .headRefOid == $head and .isCrossRepository == false' <<<"$merged" >/dev/null; then
+              echo "::warning::#$pr does not read as merged at ${head:0:7} yet: no cleanup."; return 1
+            fi
 
             # Only delete the merged tip. A contributor may already have reused the branch.
             branch=$(jq -r .headRefName <<<"$merged")
@@ -157,6 +160,28 @@ jobs:
             done
           }
 
+          release() {
+            local pr=$1 title=$2 merge version notes attempt
+            merge=""
+            for attempt in 1 2 3 4 5; do
+              merge=$(gh pr view "$pr" --json mergeCommit --jq '.mergeCommit.oid // empty') || merge=""
+              [ -n "$merge" ] && break
+              sleep 2
+            done
+            [ -n "$merge" ] || { echo "::warning::No merge commit for #$pr."; return 1; }
+            git fetch --quiet origin main
+            version=$(python3 .github/readme_merge.py --release-version "$merge")
+            if [ -z "$version" ]; then
+              echo "  The merge did not change the version: no release."
+            elif gh release view "v$version" >/dev/null 2>&1; then
+              echo "::warning::v$version already has a release, but #$pr's merge set it: check the version line."
+            else
+              notes=$(sed -E 's/^v[0-9]+\.[0-9]+\.[0-9]+ - //' <<<"$title")
+              gh release create "v$version" --target "$merge" --title "v$version" --notes "$notes (#$pr)"
+              echo "  Released v$version."
+            fi
+          }
+
           # Merge main into a PR whose CI failure another PR just fixed, then dispatch CI on the result. A push with
           # GITHUB_TOKEN starts no pull_request run, so the "Merge check <sha>" run is its CI (see consider).
           retest_fixed() {
@@ -182,6 +207,35 @@ jobs:
             gh workflow run ci.yml --ref main -f pr_head="$new"
             add "$n" "$TESTING"
             echo "  Merged main into #$n, whose CI failure #$fix fixed; CI dispatched before it merges."
+          }
+
+          # A CI run that will never finish on its own: cancelled with nothing newer on the same commit (a cancel by
+          # hand, a runner shutdown), or failed only in setup on its first attempt (brew, apt, pip or the network).
+          # Without this the PR sat in "waiting on tests" or "tests failed" until someone pushed again.
+          # Prints "rerun" when it started one. A real failure, a merge conflict in a merge check, or a run already
+          # retried twice is left alone.
+          rerun_if_stuck() {
+            local run=$1 id attempt conclusion age jobs
+            id=$(jq -r '.id // empty' <<<"$run")
+            [ -n "$id" ] || return 0
+            attempt=$(jq -r '.run_attempt // 1' <<<"$run")
+            conclusion=$(jq -r '.conclusion // ""' <<<"$run")
+            age=$(( $(date +%s) - $(jq -r '.updated_at | fromdateiso8601' <<<"$run") ))
+            if [ "$conclusion" = cancelled ] && [ "$attempt" -lt 3 ] && [ "$age" -gt 600 ]; then
+              gh api --silent -X POST "repos/$GH_REPO/actions/runs/$id/rerun" && echo rerun
+              return 0
+            fi
+            if { [ "$conclusion" = failure ] || [ "$conclusion" = timed_out ]; } && [ "$attempt" -eq 1 ]; then
+              jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100") || return 0
+              # Every failed job (the summary aside) failed in a setup step, or lost its runner before any step.
+              if jq -e '[.jobs[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .name != "CI passed"
+                    and (.name | test("not required yet") | not))] as $bad
+                  | ($bad | length) > 0 and all($bad[];
+                      ([.steps[] | select(.conclusion == "failure")][0].name // "Set up job")
+                      | test("^(Set up job|Run actions/checkout|Install |Post |Complete job)"))' <<<"$jobs" >/dev/null; then
+                gh api --silent -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" && echo rerun
+              fi
+            fi
           }
 
           # One PR: put its test labels right, then merge it if it is done, on main, and green on its exact head.
@@ -217,6 +271,11 @@ jobs:
             status=$(jq -r '.status // "none"' <<<"$run")
             conclusion=$(jq -r '.conclusion // ""' <<<"$run")
             echo "  CI on ${head:0:7}: $status $conclusion"
+            if [ "$status" = completed ] && [ "$conclusion" != success ] &&
+               [ "$(rerun_if_stuck "$run" || true)" = rerun ]; then
+              echo "  Stuck or setup-only failure: CI re-run started."
+              status=queued; conclusion=""
+            fi
             if [ "$status" = completed ] && [ "$conclusion" != cancelled ]; then
               [ "$(has "$info" "$TESTING")" = true ] && drop "$pr" "$TESTING"
               if [ "$conclusion" = success ]; then
@@ -305,20 +364,11 @@ jobs:
             fi
             echo "merged=true" >> "$GITHUB_OUTPUT"
             echo "  Merged #$pr."
-            cleanup_merged "$pr" "$head"
-            # The release, if the merged README names a new version.
-            git fetch --quiet origin main
-            version=$(git show origin/main:README.md | sed -n 's/^version //p' | head -1)
-            if [ -z "$version" ]; then
-              echo "  No version line on main: no release."
-            elif gh release view "v$version" >/dev/null 2>&1; then
-              echo "  v$version is already released: no release (the PR did not change the version)."
-            else
-              notes=$(sed -E 's/^v[0-9]+\.[0-9]+\.[0-9]+ - //' <<<"$title")
-              gh release create "v$version" --target "$(git rev-parse origin/main)" --title "v$version" \
-                --notes "$notes (#$pr)"
-              echo "  Released v$version."
-            fi
+            # The release first (a cleanup hiccup used to end the PR's turn before it, and the release was lost):
+            # the version this merge commit put on main, if it changed the version line. Read from the merge commit,
+            # not main's tip, which another merge may already have moved.
+            release "$pr" "$title" || echo "::warning::Release for #$pr failed; make it by hand (see CLAUDE.md)."
+            cleanup_merged "$pr" "$head" || echo "::warning::Cleanup after #$pr was incomplete."
             echo "::endgroup::"
           }
 
