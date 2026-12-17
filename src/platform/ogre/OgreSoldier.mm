@@ -74,6 +74,11 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
             out.colour[1] = v.g;
             out.colour[2] = v.b;
         }
+        if (material == float(w3d::kFabric)) {
+            out.colour[0] = uint8_t(out.colour[0] * v.r / 255);
+            out.colour[1] = uint8_t(out.colour[1] * v.g / 255);
+            out.colour[2] = uint8_t(out.colour[2] * v.b / 255);
+        }
         std::copy_n(v.bone, 4, out.joints);
         std::copy_n(v.weight, 4, out.weights);
         vertices.push_back(out);

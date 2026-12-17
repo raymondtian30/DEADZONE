@@ -97,6 +97,7 @@ void main() {
     if (uSkin != 0) {
         int region = clamp(vMatRaw / 128, 0, 5);
         if (vMatRaw < 768) vCol.rgb = uSkinColor[region];
+        if (vMatRaw % 64 == 9) vCol.rgb *= aCol.rgb;   // bind-space cloth shading
         vMatRaw = vMatRaw % 64;
     }
     vGlow = aGlow;
