@@ -7,6 +7,23 @@
 #include <cmath>
 
 namespace platform {
+bool SdlInput::applyDisplay(const settings::Settings& prefs) {
+    if (prefs.displayMode != settings::DISPLAY_WINDOWED) {
+        const Uint32 flags = prefs.displayMode == settings::DISPLAY_BORDERLESS
+                                 ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_FULLSCREEN;
+        return SDL_SetWindowFullscreen(window_, flags) == 0;
+    }
+    const int screen = SDL_GetWindowDisplayIndex(window_);
+    SDL_Rect bounds{};
+    if (screen < 0 || SDL_GetDisplayUsableBounds(screen, &bounds) != 0 ||
+        SDL_SetWindowFullscreen(window_, 0) != 0) return false;
+    const auto res = settings::kWindowResolutions[prefs.windowResolution];
+    const double scale = std::min({1.0, double(bounds.w) / res.width, double(std::max(1, bounds.h - 40)) / res.height});
+    SDL_SetWindowSize(window_, int(res.width * scale), int(res.height * scale));
+    SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED_DISPLAY(screen), SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+    return true;
+}
+
 namespace {
 int keyCode(SDL_Keycode key) {
     if (key >= SDLK_a && key <= SDLK_z) return 'A' + int(key - SDLK_a);
@@ -68,24 +85,25 @@ int buttonCode(Uint8 button) {
     }
 }
 
-int padButton(Uint8 button) {
+pad::Button padButton(Uint8 button) {
     switch (button) {
-    case SDL_CONTROLLER_BUTTON_A: return ' ';
-    case SDL_CONTROLLER_BUTTON_B: return 'C';
-    case SDL_CONTROLLER_BUTTON_X: return 'R';
-    case SDL_CONTROLLER_BUTTON_Y: return 'F';
-    case SDL_CONTROLLER_BUTTON_LEFTSTICK: return 340;
-    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return '3';
-    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return 'Q';
-    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return 'E';
-    case SDL_CONTROLLER_BUTTON_DPAD_UP: return '1';
-    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return '2';
-    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return '4';
-    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return '5';
-    default: return settings::kKeyNone;
+    case SDL_CONTROLLER_BUTTON_A: return pad::FACE_A;
+    case SDL_CONTROLLER_BUTTON_B: return pad::FACE_B;
+    case SDL_CONTROLLER_BUTTON_X: return pad::FACE_X;
+    case SDL_CONTROLLER_BUTTON_Y: return pad::FACE_Y;
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: return pad::L3;
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return pad::R3;
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return pad::LB;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return pad::RB;
+    case SDL_CONTROLLER_BUTTON_DPAD_UP: return pad::DPAD_UP;
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return pad::DPAD_DOWN;
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return pad::DPAD_LEFT;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return pad::DPAD_RIGHT;
+    case SDL_CONTROLLER_BUTTON_START: return pad::MENU;
+    case SDL_CONTROLLER_BUTTON_BACK: return pad::VIEW;
+    default: return pad::BTN_NONE;
     }
 }
-
 } // namespace
 
 SdlInput::SdlInput(SDL_Window* window)
@@ -130,19 +148,18 @@ bool SdlInput::setMouseCapture(bool capture) {
 InputFrame SdlInput::poll(const settings::Settings& bindings) {
     InputFrame frame;
     auto down = [&](int code) {
-        return held_.count(code) || padHeld_.count(code) || (code == 340 && held_.count(344));
+        return held_.count(code) || (code == 340 && held_.count(344));
     };
     std::array<bool, settings::ACTION_COUNT> active{};
     for (int a = 0; a < settings::ACTION_COUNT; ++a) active[a] = down(bindings.keys[a]);
-    auto change = [&](int code, bool held, bool pad = false) {
+    auto change = [&](int code, bool held) {
         if (code == settings::kKeyNone) return;
-        auto& source = pad ? padHeld_ : held_;
-        if (!pad && held != (source.count(code) != 0)) {
+        if (held != (held_.count(code) != 0)) {
             if (held) frame.pressedCodes.push_back(code);
             else frame.releasedCodes.insert(code);
         }
-        if (held) source.insert(code);
-        else source.erase(code);
+        if (held) held_.insert(code);
+        else held_.erase(code);
         for (int a = 0; a < settings::ACTION_COUNT; ++a) {
             const bool now = down(bindings.keys[a]);
             frame.pressed[a] |= now && !active[a];
@@ -168,8 +185,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
                 frame.releasedCodes.clear();
                 frame.pointerDx = frame.pointerDy = 0;
                 held_.clear();
-                padHeld_.clear();
-                moveX_ = moveY_ = stickX_ = stickY_ = 0;
+                controllerState_ = {};
                 frame.pressed.fill(false);
                 frame.escapePressed = false;
                 frame.lookX = frame.lookY = frame.wheel = 0;
@@ -178,8 +194,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
         }
         if (event.type == SDL_CONTROLLERDEVICEADDED && !controller_) openController();
         if (event.type == SDL_CONTROLLERDEVICEREMOVED && event.cdevice.which == controllerId_) {
-            while (!padHeld_.empty()) change(*padHeld_.begin(), false, true);
-            moveX_ = moveY_ = stickX_ = stickY_ = 0;
+            controllerState_ = {};
             SDL_GameControllerClose(controller_);
             controller_ = nullptr;
             controllerId_ = -1;
@@ -190,19 +205,18 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
         case SDL_CONTROLLERBUTTONDOWN:
         case SDL_CONTROLLERBUTTONUP:
             if (controller_ && event.cbutton.which == controllerId_)
-                change(padButton(event.cbutton.button), event.type == SDL_CONTROLLERBUTTONDOWN, true);
+                controllerState_.button[padButton(event.cbutton.button)] = event.type == SDL_CONTROLLERBUTTONDOWN;
             break;
         case SDL_CONTROLLERAXISMOTION: {
             if (!controller_ || event.caxis.which != controllerId_) break;
-            const int v = event.caxis.value;
-            constexpr int threshold = 12000;
+            const float v = event.caxis.value / 32768.f;
             switch (event.caxis.axis) {
-            case SDL_CONTROLLER_AXIS_LEFTX: moveX_ = v; break;
-            case SDL_CONTROLLER_AXIS_LEFTY: moveY_ = v; break;
-            case SDL_CONTROLLER_AXIS_TRIGGERLEFT: change(settings::kMouseBase + 1, v > threshold, true); break;
-            case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: change(settings::kMouseBase, v > threshold, true); break;
-            case SDL_CONTROLLER_AXIS_RIGHTX: stickX_ = v; break;
-            case SDL_CONTROLLER_AXIS_RIGHTY: stickY_ = v; break;
+            case SDL_CONTROLLER_AXIS_LEFTX: controllerState_.axis[pad::LEFT_X] = v; break;
+            case SDL_CONTROLLER_AXIS_LEFTY: controllerState_.axis[pad::LEFT_Y] = v; break;
+            case SDL_CONTROLLER_AXIS_RIGHTX: controllerState_.axis[pad::RIGHT_X] = v; break;
+            case SDL_CONTROLLER_AXIS_RIGHTY: controllerState_.axis[pad::RIGHT_Y] = v; break;
+            case SDL_CONTROLLER_AXIS_TRIGGERLEFT: controllerState_.button[pad::LT_BUTTON] = v > bal::PAD_TRIGGER_ON; break;
+            case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: controllerState_.button[pad::RT_BUTTON] = v > bal::PAD_TRIGGER_ON; break;
             }
             break;
         }
@@ -240,22 +254,22 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
     const Uint64 now = SDL_GetPerformanceCounter();
     const float dt = std::min(float(bal::MAX_FRAME_TIME), float(now - lastPoll_) / SDL_GetPerformanceFrequency());
     lastPoll_ = now;
-    pad::State sticks;
-    sticks.connected = controller_ && focused_;
-    sticks.axis[pad::LEFT_X] = moveX_ / 32768.f;
-    sticks.axis[pad::LEFT_Y] = moveY_ / 32768.f;
-    sticks.axis[pad::RIGHT_X] = stickX_ / 32768.f;
-    sticks.axis[pad::RIGHT_Y] = stickY_ / 32768.f;
-    pad::Reader analog;
-    analog.configureSticks(bindings);
-    analog.next(sticks, dt);
-    const auto look = analog.lookCounts(bindings, dt);
+    controllerState_.connected = controller_ && focused_;
+    auto& reader = pad::reader();
+    reader.configureSticks(bindings);
+    reader.next(controllerState_, dt, bindings.padKeys);
+    for (int a = 0; a < settings::ACTION_COUNT; ++a) {
+        frame.pressed[a] |= reader.actionPressed(a);
+        frame.released[a] |= reader.actionReleased(a);
+    }
+    frame.escapePressed |= reader.pausePressed();
+    const auto look = reader.lookCounts(bindings, dt);
     frame.lookX += look.x;
     frame.lookY += look.y;
     frame.dt = dt;
     frame.down = held_;
     frame.held = heldInput(bindings, down);
-    analog.addHeld(frame.held, bindings);
+    reader.addHeld(frame.held, bindings);
     frame.focused = focused_;
     frame.pointerX = pointerX_;
     frame.pointerY = pointerY_;

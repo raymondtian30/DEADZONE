@@ -6,7 +6,9 @@
 #include "core/PerfStats.h"
 #include "effects/Blast.h"
 #include "game/Game.h"
+#include "game/RayMath.h"
 #include "game/TiltScope.h"
+#include "game/RayMath.h"
 #include "gfx/Canvas.h"
 #include "gfx/WorldProjection.h"
 #include "game/WorldSprites.h"
@@ -136,6 +138,7 @@ void Game::renderBackdrop(Canvas& g, double dt) {
 // ============================================================
 
 void Game::renderScene(Canvas& g) {
+    canvasGl_ = g.canDrawGl();
     const Affine sceneTransform = g.getTransform();
     const Vec2 shift = shakeOffset();
     g.translate(shift.x, shift.y);
@@ -157,13 +160,19 @@ void Game::renderScene(Canvas& g) {
         PERF_SCOPE("renderWorldPixels");
         renderWorldPixels(horizon);
     }
+    bool cpuEdited = gpuWorldFrame && nvgOn && profile_.nvg > 0 && !nvgShader_;   // (CPU night vision recolours it)
     {
         PERF_SCOPE("applyAimFocus");
-        applyAimFocus();
+        cpuEdited = applyAimFocus() || cpuEdited;
     }
     {
+        // The GPU's own frame is drawn as it is, with no upload, unless the CPU changed the picture (#205).
         PERF_SCOPE("drawPixels upload");
-        g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        const bool direct = gpuWorldFrame && !cpuEdited && gpu
+                            && g.drawGlTexture(gpu->colorTexture(), WIDTH, HEIGHT, leanRoll() != 0);
+        if (!direct) {
+            g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+        }
     }
 
     drawThirdPersonPlayer(g);
@@ -211,9 +220,9 @@ void Game::renderScene(Canvas& g) {
 // Down the sights the eye holds the middle of the picture sharp and the rest of the view goes soft: the world
 // outside the sight picture is blurred in worldRgba, more the further out and the more the sights are up.
 // Not used behind a scope lens (the lens has its own ring) or in third person.
-void Game::applyAimFocus() {
+bool Game::applyAimFocus() {
     if (ads01 < 0.04 || thirdPerson) {
-        return;
+        return false;
     }
     constexpr int S = 4;
     constexpr int sw = WIDTH / S, sh = HEIGHT / S;
@@ -327,6 +336,7 @@ void Game::applyAimFocus() {
             }
         }
     });
+    return true;
 }
 
 void Game::renderWorldPixels(int horizon) {
@@ -341,13 +351,6 @@ void Game::renderWorldPixels(int horizon) {
         if (!(nvgOn && profile_.nvg > 0) || nvgShader_) {
             return;
         }
-        // Night vision works on worldPx (0x00RRGGBB): hand it the GPU frame.
-        parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
-            for (int i = yBegin * WIDTH; i < yEnd * WIDTH; i++) {
-                const uint32_t c = worldRgba[static_cast<size_t>(i)];
-                worldPx[static_cast<size_t>(i)] = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
-            }
-        });
     } else {
         const Vec2 e = eye();
         classicEyeHeight_ = eyeFrac();
@@ -360,6 +363,7 @@ void Game::renderWorldPixels(int horizon) {
                 drawWallColumn(i, horizon, e.x, e.y);
             }
         });
+        if (onStairs) drawClassicStairwell(horizon, e);
         w3d::MeshData veils;
         addAtmosphere(veils);
         classic::atmosphere(veils, e.x, e.y, classicEyeHeight_ * WALL_WORLD_HEIGHT, player.angle,
@@ -368,19 +372,22 @@ void Game::renderWorldPixels(int horizon) {
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
     // With night vision on, the image is amplified and re-tinted on the way.
-    const uint32_t* src = worldPx.data();
+    // The GPU already returned RGBA. Read it in place for software night vision
+    // instead of converting the entire frame into worldPx and reading it back.
+    const uint32_t* src = gpuWorldFrame ? worldRgba.data() : worldPx.data();
     uint32_t* dst = worldRgba.data();
     if (nvgOn && profile_.nvg > 0 && !nvgShader_) {   // (the lens shader's tube is far better: GameScene renderWorld)
         const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
         const int gain = static_cast<int>(nd.gain * nvgbat::flicker(nvgCharge, timeNow) * 256);
+        const int highWeight = gpuWorldFrame ? 29 : 77, lowWeight = gpuWorldFrame ? 77 : 29;
         const int tr = nd.tint.r, tg = nd.tint.g, tb = nd.tint.b;
         const uint32_t frame = static_cast<uint32_t>(timeNow * 30);
         parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
             for (int y = yBegin; y < yEnd; y++) {
                 for (int x = 0; x < WIDTH; x++) {
                     uint32_t c = src[y * WIDTH + x];
-                    int lum = (static_cast<int>((c >> 16) & 255) * 77 + static_cast<int>((c >> 8) & 255) * 150
-                               + static_cast<int>(c & 255) * 29) >> 8;
+                    int lum = (static_cast<int>((c >> 16) & 255) * highWeight + static_cast<int>((c >> 8) & 255) * 150
+                               + static_cast<int>(c & 255) * lowWeight) >> 8;
                     uint32_t h = (static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u)
                             ^ (frame * 83492791u);
                     int grain = static_cast<int>((h >> 13) & 31) - 15;
@@ -400,6 +407,68 @@ void Game::renderWorldPixels(int horizon) {
             dst[i] = 0xFF000000u | ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
         }
     });
+}
+
+// Look up through the active flight. The ceiling intersection must still be
+// inside the opening, then the destination floor owns the rest of the ray.
+void Game::drawClassicStairwell(int horizon, Vec2 e) {
+    if (horizon <= 0) return;
+    for (const Stair& s : stairs) {
+        if (!s.up || !s.rect.contains(e.x, e.y) || s.toLevel == curLevel ||
+            s.toLevel < 0 || s.toLevel >= static_cast<int>(levels.size())) continue;
+        const LevelData& upper = levels[s.toLevel];
+        if (upper.gridStart.empty()) return;
+        const double opening = std::max(0.0, 1.0 - classicEyeHeight_) * projScale();
+        const double ceiling = (2.0 - classicEyeHeight_) * projScale();
+        for (int x = 0; x < WIDTH; ++x) {
+            const double dx = viewDirX[x], dy = viewDirY[x];
+            const double exit = raymath::rayBoxExit(e.x, e.y, dx, dy, s.rect) / viewInvCos[x];
+            if (exit <= 0 || opening >= horizon * exit) continue;
+            double hit = VIEW_DIST;
+            RGBA tint(150, 146, 136);
+            raymath::traverseGrid(e.x, e.y, dx, dy, hit, upper.gridW, upper.gridH,
+                [&](size_t cell, double, double end) {
+                    for (int j = upper.gridStart[cell]; j < upper.gridStart[cell + 1]; ++j) {
+                        const size_t i = upper.gridItems[j];
+                        if (upper.wallHeight[i] < 0.999f || (upper.wallTint[i] & kTintStep)) continue;
+                        const double t = raymath::rayBoxEntry(e.x, e.y, dx, dy, upper.walls[i]);
+                        if (t > 0 && t < hit) {
+                            hit = t;
+                            tint = upper.wallMat[i] == WallMat::Brick ? RGBA(142, 95, 76) : RGBA(176, 171, 160);
+                        }
+                    }
+                    return hit <= end;
+                });
+            for (const DoorBox& door : upper.doorBoxes) {
+                if (!door.solid) continue;
+                const double t = raymath::rayBoxEntry(e.x, e.y, dx, dy, door.r);
+                if (t > 0 && t < hit) {
+                    hit = t;
+                    tint = pal::DoorWood;
+                }
+            }
+            const double wall = hit / viewInvCos[x];
+            const int shade = static_cast<int>(std::clamp(195.0 - wall * 0.08, 55.0, 195.0));
+            const uint32_t wallColour = shadeRgb(tint, shade);
+            for (int y = 0; y < std::min(HEIGHT, horizon); ++y) {
+                const double slope = horizon - y - 0.5;
+                const double crossing = opening / slope;
+                if (crossing >= exit || crossing >= wall) break;
+                const size_t at = static_cast<size_t>(y) * WIDTH + x;
+                if (pixDepth[at] < crossing) continue;
+                const double roof = ceiling / slope;
+                if (roof < wall) {
+                    const double along = roof * viewInvCos[x];
+                    const int wx = static_cast<int>(e.x + dx * along), wy = static_cast<int>(e.y + dy * along);
+                    worldPx[at] = ((wx & 255) < 3 || (wy & 255) < 3) ? 0x171c23 : 0x20252c;
+                } else {
+                    worldPx[at] = wallColour;
+                }
+                pixDepth[at] = static_cast<float>(std::min(roof, wall));
+            }
+        }
+        return;
+    }
 }
 
 void Game::drawWallColumn(int i, int horizon, double ex, double ey) {
@@ -430,6 +499,57 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey) {
         drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
     }
     drawArchLintels(i, horizon, ex, ey, rayAngle, hit.dist);
+
+    // On the upper landing the flight belongs to the floor below. Look
+    // through the actual stair opening instead of painting steps on a flat lid.
+    const double fish = std::cos(rayAngle - player.angle);
+    const double dx = std::cos(rayAngle) / fish, dy = std::sin(rayAngle) / fish;
+    const double projection = projScale();
+    for (const Stair& stair : stairs) {
+        if (stair.up || stair.toLevel < 0) continue;
+        const IRect& well = stair.rect;
+        const bool alongX = well.width > well.height;
+        const int len = alongX ? well.width : well.height;
+        constexpr int count = bal::STAIR_TREADS;
+        const int run = len / count;
+        double entry = 0, exit = VIEW_DIST;
+        if (run < 6 || !raymath::clipToBox(ex, ey, dx, dy, well, entry, exit) || exit <= entry) continue;
+        // Rays to a lower tread must also clear the lip at this floor's height.
+        const double eyeZ = classicEyeHeight_;
+        if (eyeZ <= 0 && entry > 0) continue;
+        const int lip = entry > 0 ? static_cast<int>(std::min(double(HEIGHT),
+            horizon + projection * eyeZ / entry + 0.5)) : HEIGHT;
+        const double light = lightAt(ZoneType::Interior) * litFactor(well.x + well.width * 0.5,
+                                                                     well.y + well.height * 0.5);
+        for (int k = 0; k < count; ++k) {
+            IRect step = well;
+            const int width = k == count - 1 ? len - k * run : run;
+            if (alongX) { step.x += k * run; step.width = width; }
+            else { step.y += k * run; step.height = width; }
+            double near = std::max(1.0, entry), far = exit;
+            if (!raymath::clipToBox(ex, ey, dx, dy, step, near, far) || near >= far) continue;
+            const double top = double(k + 1) / count - 1.0;
+            if (top >= eyeZ) continue;
+            const double rise = projection * (eyeZ - top);
+            const int first = std::max(0, int(std::ceil(horizon + rise / far - 0.5)));
+            const int last = std::min(lip, int(std::ceil(horizon + rise / near - 0.5)));
+            for (int y = first; y < last; ++y) {
+                const double dist = rise / (y + 0.5 - horizon);
+                const double across = alongX ? ey + dy * dist - well.y : ex + dx * dist - well.x;
+                const double edge = std::min(across, (alongX ? well.height : well.width) - across);
+                const bool nose = ((alongX ? ex + dx * dist - step.x : ey + dy * dist - step.y) < 3);
+                const int rgb = edge < 6 ? 0xc6a546 : nose ? 0xe1dbca : k % 2 ? 0x99978f : 0xa6a39b;
+                const uint32_t color = texturedWallRgb(rgb, light * (0.56 + 0.44 * (top + 1)),
+                    std::min(1.0, dist / (FOG_DIST * envLook.fogScale)), false, false, 1, 1, 1);
+                for (int x = xa; x < xb; ++x) {
+                    const int at = y * WIDTH + x;
+                    if (depth[at] <= dist) continue;
+                    worldPx[at] = color;
+                    depth[at] = static_cast<float>(dist);
+                }
+            }
+        }
+    }
 }
 
 // Wall above doorless openings, drawn over whatever the opening shows behind it (far to near). The opening is
@@ -652,7 +772,6 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         }
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
         lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
-        lit *= 1.0 + flashlightBoost(rayAngle - player.angle, correctedDistance);
         if (outdoor(z)) {
             tintR = envLook.tintR;
             tintG = envLook.tintG;
@@ -739,12 +858,21 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         return paneHasPiece(pane, u, v, it->second);
     };
 
+    const bool torch = flashlightOn() && hit.dist < flashlight::reach;
+    const double pitchCos = std::cos(player.pitch), pitchSin = std::sin(player.pitch);
+    const double rowScale = correctedDistance / focal();
     for (int y = y0; y < y1; y++) {
         if (open && y >= openY0 && y < openY1 && !pieceLeft(y)) {
             continue;
         }
+        double beam = 0;
+        if (torch) {
+            const double dz = (horizon - y - 0.5) * rowScale;
+            const double d = std::max(0.001, std::hypot(hit.dist, dz));
+            beam = flashlight::beam((correctedDistance * pitchCos + dz * pitchSin) / d, d);
+        }
         uint32_t c;
-        if (!textured && plainConcrete) {
+        if (!textured && plainConcrete && beam == 0) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
         } else {
             // Each storey uses its own window positions.
@@ -752,7 +880,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
             int texV = textured ? static_cast<int>(static_cast<long long>(y - base) * wallTexture.height / wallHeight) : 0;
             double v01 = (y - base) / static_cast<double>(wallHeight);
             int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV, y < sy ? upperRow : nullptr);
-            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
+            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit + beam, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
         }
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -910,9 +1038,28 @@ void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double f
     }
     const int w = x1 - x0;
     const int h = y1 - y0;
-    overlayBuf.resize(static_cast<size_t>(w) * h);
     const float limit = static_cast<float>(depthLimit - 10);
     const float* dep = depthFor(otherFloor);
+    if (gpuWorldFrame && !worldColourRead_ && gpu) {
+        // No CPU copy of the picture this frame: the GPU's own texture, masked to the nearer pixels (#205).
+        maskBuf_.resize(static_cast<size_t>(w) * h);
+        bool anyNear = false;
+        for (int y = 0; y < h; y++) {
+            const int row = (y0 + y) * WIDTH + x0;
+            uint8_t* out = maskBuf_.data() + static_cast<size_t>(y) * w;
+            for (int x = 0; x < w; x++) {
+                const bool nearer = dep[row + x] < limit;
+                out[x] = nearer ? 255 : 0;
+                anyNear = anyNear || nearer;
+            }
+        }
+        if (anyNear) {
+            PERF_SCOPE("restoreNearer masked");
+            g.drawGlTextureMasked(gpu->colorTexture(), WIDTH, HEIGHT, x0, y0, w, h, maskBuf_.data(), leanRoll() != 0);
+        }
+        return;
+    }
+    overlayBuf.resize(static_cast<size_t>(w) * h);
     bool any = false;
     for (int y = 0; y < h; y++) {
         const int row = (y0 + y) * WIDTH + x0;
@@ -1393,7 +1540,7 @@ void Game::drawGrenades(Canvas& g) const {
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
         g.setTransform(upright);
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
-        const double lit = thrownGrenadeLit(gr.x, gr.y);
+        const double lit = thrownGrenadeLit(gr.x, gr.y, gr.h);
         const double blink = worldsprites::fuseLight(gr, timeNow);
         if (tilted()) {
             // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.
