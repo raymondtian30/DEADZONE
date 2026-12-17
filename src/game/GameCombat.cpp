@@ -1506,10 +1506,17 @@ void Game::updateGame(double dt) {
             && input.forward && !input.back   // forward only (W+A / W+D diagonals too), never backwards or sideways
             && !input.fireHeld;   // pulling the trigger ends the sprint (the gun then comes up: sprintRecoverT)
     // (the sprint key as held, even with sprint on TOGGLE: holding the breath is always hold-to-use, #74)
-    breathHeld = scopedSniper && rawInput_.sprint && breathLeft > 0;
+    // #741: out of breath, the hold stays off until the key is let go (or the scope comes down). Each step regains a
+    // little breath, so the plain "breathLeft > 0" test turned the hold back on the next step and the sway flickered
+    // between held and free every sub-step while the key stayed down.
+    if (!scopedSniper || !rawInput_.sprint) {
+        breathSpent = false;
+    }
+    breathHeld = scopedSniper && rawInput_.sprint && breathLeft > 0 && !breathSpent;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
     if (breathLeft <= 0) {
         breathHeld = false;
+        breathSpent = true;
     }
     // The scope drifts with your pulse and breathing; holding your breath nearly stills it.
     {
