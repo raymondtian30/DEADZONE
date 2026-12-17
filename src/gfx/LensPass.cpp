@@ -53,6 +53,7 @@ uniform float uNvg;           // 1: night vision on
 uniform float uNvgGain;
 uniform vec3 uNvgTint;
 uniform sampler2D uPrev;      // last frame's picture; its alpha holds the tube's glow before the noise
+uniform float uAdapt;         // fraction of the new exposure to accept this frame
 uniform float uPersist;       // how much of last frame's glow is left (phosphor persistence; 0 none)
 uniform int uDropCount;
 uniform vec4 uDropA[64];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
@@ -211,7 +212,13 @@ void main() {
         float L = dot(col, lw);
         float haloL = dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 3.5).rgb, lw) * 0.55
                     + dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 5.5).rgb, lw) * 0.45;
+        // Store the adapted meter in one alpha texel outside the circular
+        // tube. The visible RGB and the phosphor inside the tube are untouched.
         float avgL = dot(textureLod(texture0, vec2(0.5), 14.0).rgb, lw);
+        if (uAdapt < 1.0) {
+            float previous = texelFetch(uPrev, ivec2(0), 0).a;
+            avgL = mix(previous, avgL, uAdapt);
+        }
         vec2 tp = (fragTexCoord * 2.0 - 1.0) * vec2(uAspect, 1.0);
         float tr = length(tp) / 0.97;                     // 1 at the tube's edge
         // The edge of the tube is out of focus. What is on the visor (it is in front of the tube) keeps its share:
@@ -223,7 +230,7 @@ void main() {
         v *= 1.0 - smoothstep(0.965, 1.0, tr);            // the tube's round field of view
         // Phosphor persistence: a bright thing that moved leaves a fading trace (the glow, not the noise).
         v = max(v, texture(uPrev, fragTexCoord).a * uPersist);
-        glowOut = v;
+        glowOut = (gl_FragCoord.x < 1.0 && gl_FragCoord.y < 1.0) ? avgL : v;
         vec2 pix = floor(fragTexCoord * uRes);
         float tq = mod(floor(uTime * 30.0), 89.0);
         float n = hash12(pix + vec2(tq * 13.0, tq * 29.0));
@@ -303,6 +310,7 @@ struct LensPass::Impl {
     int locLodBias = -1, locGrain = -1, locTime = -1, locRes = -1;
     int locNvg = -1, locNvgGain = -1, locNvgTint = -1, locPrev = -1, locPersist = -1;
     RenderTexture2D hist[2] = {};   // night vision: this frame's picture and the last one
+    int locAdapt = -1;
     int histCur = 0;
     bool histValid = false;
     int locAspect = -1, locDistort = -1, locAberr = -1, locGlare = -1, locDirtAmt = -1, locVig = -1, locBright = -1,
@@ -340,6 +348,7 @@ struct LensPass::Impl {
         locNvgGain = GetShaderLocation(lensSh, "uNvgGain");
         locNvgTint = GetShaderLocation(lensSh, "uNvgTint");
         locPrev = GetShaderLocation(lensSh, "uPrev");
+        locAdapt = GetShaderLocation(lensSh, "uAdapt");
         locPersist = GetShaderLocation(lensSh, "uPersist");
         locSoftScene = GetShaderLocation(lensSh, "uSoftScene");
         locSoftBias = GetShaderLocation(lensSh, "uSoftBias");
@@ -589,6 +598,10 @@ void LensPass::end(const lens::Params& p) {
     SetShaderValue(I.lensSh, I.locNvg, &nvgOn, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locNvgGain, &p.nvgGain, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locNvgTint, p.nvgTint, SHADER_UNIFORM_VEC3);
+    // Start with the current scene on activation or resize. A short flash
+    // then contributes only its share of a 150 ms exposure response.
+    const float adapt = toHist && I.histValid ? -std::expm1(-std::max(0.0f, p.dt) / 0.15f) : 1.0f;
+    SetShaderValue(I.lensSh, I.locAdapt, &adapt, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locPersist, &persist, SHADER_UNIFORM_FLOAT);
     SetShaderValueTexture(I.lensSh, I.locPrev, toHist && I.histValid ? I.hist[1 - I.histCur].texture : I.dirt);
     SetShaderValueTexture(I.lensSh, I.locBright, I.bright.texture);
