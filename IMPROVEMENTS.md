@@ -15,7 +15,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 000. **[P2] Waiting for the user**: which clothing items need rework (uniform, helmets, NVG, vest, gloves, pack, face gear, skin?) and what looks wrong; which gun/view shows the unaligned barrel (side and top views of the M4 look aligned; the first-person hip view angles the gun toward the crosshair by design).
 00b. **[P3] Gunsmith**: grip slide range is not per-gun (at the extremes it can sit in the support hand or push bipod legs past the handguard); check each railed gun in `gunview --bare`.
 00. **[P2] From reviewer's new-player angle**: spawn-grace badge in the HUD; a 'SEEN' marker when detection starts; extend first-time hints to the noise meter and flashlight.
-0. **[P1, mostly done] Review batch 2** (verdict: acceptable with fixes; F1-F5 fixed, see Done). Remaining from review: `mount_<w>_<k>` in Profile.cpp accepts k outside 0..2, no test for appearance-field clamping, flashlight floor beam ignores pitch, blood droplet can land through a wall. Original text: with `game-reviewer`: intimidate (hands-up pose, `surrendered` skipping in more loops), flashlight lighting passes, `ensureSafeSpawn`, appearance profile fields, blood particles. Several rendering changes have not been seen on screen.
+0. **[P1, mostly done] Review batch 2** (verdict: acceptable with fixes; F1-F5 fixed, see Done). Remaining from review: `mount_<w>_<k>` in Profile.cpp accepts k outside 0..2, no test for appearance-field clamping, blood droplet can land through a wall. Original text: with `game-reviewer`: intimidate (hands-up pose, `surrendered` skipping in more loops), flashlight lighting passes, `ensureSafeSpawn`, appearance profile fields, blood particles. Several rendering changes have not been seen on screen.
 0b. **[P2] Intimidate edge cases**: a surrendered soldier is still a listener/target in `deliverSound`, `radioReport`, `updateSquad` for the 1.4 s before removal; dropped weapons are not drawn on the ground; surrendering does not alert nearby soldiers except via the 72 dB shout.
 0c. **[P3] Gunsmith**: handles hidden while the gun is turned; consider a keyboard reset and remembering the view per weapon.
 0d. **[P3] Flashlight**: no light cone on sprites other than soldiers (grenades, particles), no beam glow on the lens in first person.
@@ -35,6 +35,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Done (autonomous workflow)
 
+- Display settings (#86) add saved windowed, borderless and fullscreen modes plus a windowed resolution picker to the raylib and SDL renderers.
 - Person-sized doorways (#184, v12.101.0). Interior doors are 64 units wide and exterior doors 100. Each door slides its own width and stands 0.6 storeys tall. The generator reserves the original approach, then extends the jambs after shifting the map to preserve room layouts and fit a whole navigation cell. Doorless arches and stage gates retain their original widths.
 - #23 partial (v12.100.41). T identifies internal magazines, drums, belt boxes and tubes and shows the current fire mode. NVG history uses logical resolution and is released when the effect is off.
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Flashlight.h"
+
 #include <limits>
 #include <map>
 #include <algorithm>
@@ -252,7 +254,7 @@ public:
     int subStep_ = 0;
     bool lastSubStep_ = true;
     double frameTime_ = -1;     // < 0: not inside advance
-    bool freshLevel_ = false;   // a level was just built: its first frame does not run the time it took to build
+    bool freshLevel_ = false;   // set on level load and cleared by the first advance
     bool levelPlayed_ = false;  // the level in hand has run a frame of play since it was built
     void render(Canvas& g);
     void drawHUD(Canvas& g, bool sharedDepth = false);
@@ -283,7 +285,8 @@ public:
     bool heldItem(HeldItem& out) const;
     // The light the player stands in (#210): sun colour and shadow, nearby lamps, flashlight and the sky or room
     // ambient, as the key direction in the viewmodel's view space. Colours carry the level (brightness stays 1).
-    heldgun::Light heldLight() const;
+    heldgun::Light heldLight(m3::V3 sample = {0, 0, 0.4}) const;
+    heldgun::Light sceneLight(double x, double y, double flash, bool muzzleOn) const;
     // One brightness (0.25..1.1) for a flat item held in view, such as a grenade in the throwing hand: the held
     // light's ambient and key averaged, so it is dark at night and in a dead room, and lifted by the flashlight.
     double heldItemLit() const;
@@ -440,11 +443,13 @@ public:
     bool tryMantle();   // climb onto a ledge or prop ahead instead of jumping (#147)
     void setDifficulty(int level) { difficulty_ = level >= 0 && level < difficulty::LEVEL_COUNT ? level : difficulty::REGULAR; }   // per mission, from the Map tab (#106)
     int garrisonCount(int base) const { return static_cast<int>(std::lround(base * diff().garrison)); }
+    bool freeRoamEnabled() const { return options.freeRoam; }
+    static const char* standardOperationTitle(int layout);
     int difficultyLevel() const { return difficulty_; }
     // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
     enum class UiSound { Hover, Click, Tab, Buy };
     void uiSound(UiSound s);
-    void previewChannel(int ch);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
+    void previewChannel(settings::VolumePreview preview);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
     // The music for the screen on show (#174): the platform layer calls it every frame, paused or not.
     void applyMusic(music::Mode mode);
     int musicLevel() const { return music_.level; }   // music::Level of the mission score
@@ -891,7 +896,7 @@ public:
     double aimFocusStrength() const { return ads01 < 0.04 || thirdPerson ? 0.0 : ads01 * 0.6; }
 private:
     // ---- GameFx.cpp: visuals ----
-    void applyAimFocus();   // blurs the world outside the sight picture while aiming
+    bool applyAimFocus();   // true when it blurred worldRgba this frame   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
     int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV, const windows::Row* upperRow = nullptr) const;
@@ -1053,7 +1058,9 @@ private:
     double otherFloorWallHit(int level, double x0, double y0, double x1, double y1, double h) const;
     // A player round flying in the floor up or down the stairwell: false when it stopped.
     bool flyWellRound(Bullet& bullet);
-    bool shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped);   // soldiers on a flight
+    // soldiers on a flight (only one met within `within` units along the legs: something nearer was hit first)
+    bool shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped,
+                       double within = 1e18);
     // Soldiers on the floor up or down a stairwell who can see you through it shoot at you.
     void updateWellFire(double dt);
     // Whether soldier e on `level` (a storey up, dz +1, or down, -1, through flight s) has a clear line to your eye.
@@ -1164,6 +1171,7 @@ private:
     void buildNav();
     void setGoal(Enemy& enemy, Vec2 goal, int gait);
     void clearGoal(Enemy& enemy);
+    double barricadeCost(int cx, int cy) const;
     bool arrived(const Enemy& enemy, double tolerance = 28) const;
     void moveEnemy(Enemy& enemy, double dt);
     bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24);
@@ -1274,7 +1282,9 @@ private:
     void updateRadio(double dt);
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     static void flinchEnemy(Enemy& e, double damage, double dx, double dy);
-    void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
+    // True when this damage killed him. Callers use that rather than reading `enemy` again afterwards (#524): the
+    // reference is into `enemies`, which the kill's knock-on effects must not be trusted to leave untouched.
+    bool damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
     void killEnemy(Enemy& enemy, bool headshot = false, bool byCar = false);   // byCar: no reward
     double carMaskDb(double x, double y) const;   // how far passing cars' engines raise the footstep threshold here
 
@@ -1451,9 +1461,16 @@ private:
     bool flashlightOn() const { return wdef().light && player.flashOn && !player.holstered && player.health > 0; }
     static double flashlightCone(double relAngle) { return flashlightConeCos(std::cos(relAngle)); }
     static double flashlightConeCos(double c);                    // 0..1 across the beam
-    static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
+    static double flashlightFall(double dist) { return flashlight::fall(dist); }
+    // The floor ray in forward-depth units is (1, lateral, slope). invCos is its horizontal
+    // length. Use the full length for both the pitched beam angle and distance attenuation.
+    static double floorBeam(double forward, double invCos, double slope, double beamDot) {
+        if (beamDot <= 0) return 0;
+        const double length = std::sqrt(invCos * invCos + slope * slope);
+        return flashlightConeCos(beamDot / length) * flashlightFall(forward * length);
+    }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
-        return flashlightOn() ? 1.5 * flashlightCone(relAngle) * flashlightFall(dist) : 0.0;
+        return flashlightOn() ? flashlight::beam(std::cos(relAngle), dist) : 0.0;
     }
     void buildShading();   // bakes sun shadows, corner darkening and room light pools into shadeGrid
     double shadeAt(double x, double y) const;   // 0..1 floor brightness multiplier at a world point
@@ -1534,6 +1551,7 @@ private:
     void fillWorldCamera(w3d::View& v) const;
     void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
+    void drawClassicStairwell(int horizon, Vec2 eye);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
                         int clipY0, int clipY1);
     // faceHint >= 0 draws the wall as a lintel over a doorway: 0 when the wall runs along X (its face looks along
@@ -1564,7 +1582,8 @@ private:
     void drawGrenades(Canvas& g) const;
     // How bright a grenade lying or flying at (x, y) is drawn (0.42..1.1): the scene's light there, lifted by the
     // flashlight beam when it is in it, as soldiers are.
-    double thrownGrenadeLit(double x, double y) const;
+    double flashlightAt(double x, double y, double height) const;
+    double thrownGrenadeLit(double x, double y, double height = 0.06) const;
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
     void drawDoorHintAt(Canvas& g, int idx, int x, int y) const;
@@ -1760,6 +1779,7 @@ private:
         double size;         // 1 = grenade
         uint32_t seed = 0;   // shapes its puffs (effects/Blast.h)
         double rise = 0;     // storeys over the player's floor (gone off on another floor while it ran, #31)
+        bool outside = false;   // source floor zone, captured before restoring the player floor
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
     uint32_t blastSeed_ = 0x2545F491u;   // advanced by each blast (addBlastEffect)
@@ -1940,6 +1960,7 @@ private:
     mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
     mutable heldgun::Mesh heldMesh_;          // heldGun_ as GPU triangles (C06c: rebuilt with it)
     mutable bool heldMeshValid_ = false;
+    mutable m3::Model meleeModel_;
     mutable heldgun::Mesh meleeMesh_;         // the melee weapon in hand as GPU triangles
     mutable std::vector<uint8_t> meleeMeshKey_;
     bool heldOnGpu_ = false;                  // drawHUD on the OGRE path: the first-person pass draws the 3D items
@@ -2053,7 +2074,7 @@ private:
     static constexpr double kScopeOcularRadius = 170;
     // C10b: every look a soldier of this game can wear (the enemies on all floors, and each type and variant a
     // reinforcement can bring), each also with the brighter hit flash colours; handed to the sink once per level.
-    std::vector<std::array<float, 18>> soldierLooks() const;
+    std::vector<w3d::SkinAppearance> soldierLooks() const;
     int soldierWarmLevel_ = -1;
     const void* soldierWarmSink_ = nullptr;
     std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
@@ -2086,6 +2107,8 @@ private:
     std::pair<int, int> wantedOtherFloor() const;
     bool tiltCam = false;         // the camera really tilts this frame (GPU world, not --classic)
     bool gpuFailed = false;       // the GPU renderer could not draw: the raycaster's slid view (and its pitch limit)
+    bool canvasGl_ = false;      // the canvas can draw GL textures (renderScene sets it each frame)
+    bool worldColourRead_ = true;   // worldRgba holds this frame's GPU picture (it is read back only when used, #205)
     bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
     bool offFloorSim = false;           // a floor other than the one played is being run: the player is not on it
     std::vector<double> offFloorT, offSquadT;   // per level: time not yet simulated, and its own squad timer
@@ -2098,6 +2121,7 @@ private:
     std::vector<uint32_t> gpuPaint, gpuZones;
     std::vector<uint8_t> gpuPaintKey, gpuZoneKey, gpuKeyScratch;   // the inputs gpuPaint / gpuZones were last built from
     std::vector<uint32_t> overlayBuf;
+    std::vector<uint8_t> maskBuf_;   // restoreNearer's mask on the GPU path
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray
     std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
