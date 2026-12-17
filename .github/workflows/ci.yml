@@ -105,7 +105,7 @@ jobs:
           ./build/mesh_reference > build/mesh-reference.txt
           ./build/mesh_reference --reverse | sort -n -s -k1,1 > build/mesh-reference-reverse.txt
           sort -n -s -k1,1 build/mesh-reference.txt | diff -u - build/mesh-reference-reverse.txt
-          ./build/mesh_reference --triangles 5 --max 520000 > build/mesh-triangles.txt
+          ./build/mesh_reference --triangles 5 --max 546000 > build/mesh-triangles.txt
 
       # The game itself: every map (layouts 0..8), night, rain, fog, storm, outside, aiming three guns, the classic
       # renderer and HUD, the menus, the debrief and the pause screen, each built and rendered for a few frames
