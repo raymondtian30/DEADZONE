@@ -12543,10 +12543,13 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     CHECK(actors.size() == 3);
     CHECK(armed.v.size() + 20 > before);   // his rifle is still there, now lying
     CHECK(t.legacySoldiers(listed) == 2 && listed == 2);
-    // ...except while it fades out: legacy cannot blend a skinned body, so drawSoldier3D fades the CPU figure.
+    // ...and while it fades out: legacy cannot blend a skinned body, so it stays whole (never the procedural figure,
+    // #541) until it is cleared.
     t.enemy(0).deathT = t.enemy(0).bodyLife - bal::BODY_FADE_TIME * 0.5;
-    CHECK(t.legacySoldiers(listed) == 1 && listed == 1);
+    CHECK(t.legacySoldiers(listed) == 2 && listed == 2);
     CHECK(t.syncSoldiersInto(armed).size() == 3);   // OGRE fades the skinned body itself
+    t.enemy(0).deathT = t.enemy(0).bodyLife + 0.1;
+    CHECK(t.legacySoldiers(listed) == 1 && listed == 1);   // cleared: gone from both
 }
 
 // #211: the Character tab caches its figure by soldierLookKey, so every part of the look must change the key (the

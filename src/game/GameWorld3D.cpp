@@ -1707,12 +1707,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies, as the same skinned body he wore alive. #211: the
             // legacy GPU renderer too, for this floor's bodies, so a soldier no longer turns into the procedural
-            // figure as he dies. Legacy has no blended skinned pass, so there a body fading out (its last
-            // BODY_FADE_TIME seconds) is left to drawSoldier3D, and so are the other floors' bodies (drawEnemies).
+            // figure as he dies. The other floors' bodies are left to drawEnemies, with their live soldiers.
             if ((bodies || own) && skins && enemy.rag.active) {
-                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent.
-                const float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
-                if (alpha <= 0 || (!bodies && alpha < 1)) return;
+                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent. Legacy has no
+                // blended skinned pass: it keeps the body whole until it is cleared rather than swapping it for the
+                // procedural figure to fade that (#541).
+                float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
+                if (alpha <= 0) return;
+                if (!bodies) alpha = 1;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
                 const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : otherHill;
