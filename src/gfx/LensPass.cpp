@@ -8,6 +8,15 @@
 #include "raylib.h"
 #include "rlgl.h"
 
+#if defined(__APPLE__)
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl3.h>
+#else
+#define GL_GLEXT_PROTOTYPES
+#include <GL/gl.h>
+#include <GL/glext.h>
+#endif
+
 namespace {
 
 // Keeps the bright parts of the picture (lamps, fire, muzzle flash, sunlit sky), half size; mipmapped
@@ -20,6 +29,7 @@ uniform float uThreshold;
 out vec4 finalColor;
 void main() {
     vec3 c = textureLod(texture0, fragTexCoord, 0.0).rgb;   // the picture may carry stale mipmaps (blur)
+    if (uThreshold < 0.0) { finalColor = vec4(c, 1.0); return; }
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float k = smoothstep(uThreshold, 1.0, max(l, max(c.r, max(c.g, c.b)) * 0.92));
     finalColor = vec4(c * k, 1.0);
@@ -40,6 +50,8 @@ uniform float uDirtAmt;
 uniform vec3 uVig;            // r0, r1, max
 uniform float uDesat;
 uniform float uBlur;
+uniform sampler2D uSoftScene;
+uniform float uSoftBias;
 uniform float uTunnel;
 uniform float uDim;
 uniform float uGrain;
@@ -50,6 +62,7 @@ uniform float uNvg;           // 1: night vision on
 uniform float uNvgGain;
 uniform vec3 uNvgTint;
 uniform sampler2D uPrev;      // last frame's picture; its alpha holds the tube's glow before the noise
+uniform float uAdapt;         // fraction of the new exposure to accept this frame
 uniform float uPersist;       // how much of last frame's glow is left (phosphor persistence; 0 none)
 uniform int uDropCount;
 uniform vec4 uDropA[64];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
@@ -132,9 +145,18 @@ void main() {
     float fr = uAberr * dot(q, q);
     vec2 uvR = 0.5 + (uvG - 0.5) * (1.0 + fr);
     vec2 uvB = 0.5 + (uvG - 0.5) * (1.0 - fr);
-    vec3 col = vec3(textureLod(texture0, clamp(uvR, 0.0, 1.0), 0.0).r,
-                    textureLod(texture0, clamp(uvG, 0.0, 1.0), 0.0).g,
-                    textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).b);
+    vec3 tapR = textureLod(texture0, clamp(uvR, 0.0, 1.0), 0.0).rgb;
+    vec3 tapG = textureLod(texture0, clamp(uvG, 0.0, 1.0), 0.0).rgb;
+    vec3 tapB = textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).rgb;
+    // A small light on a dark field can land in just one radial tap.
+    // Restore the centre sample at both the point and its displaced ghosts.
+    vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+    vec3 levels = vec3(dot(tapR, lumaWeights), dot(tapG, lumaWeights), dot(tapB, lumaWeights));
+    float peak = max(levels.x, max(levels.y, levels.z));
+    float floorL = min(levels.x, min(levels.y, levels.z));
+    float midL = levels.x + levels.y + levels.z - peak - floorL;
+    float pointMask = (1.0 - smoothstep(0.12, 0.30, midL)) * smoothstep(0.025, 0.14, peak - midL);
+    vec3 col = mix(vec3(tapR.r, tapG.g, tapB.b), tapG, pointMask);
 
     // Hurt: the picture goes soft, more toward the edges (and everywhere for a moment after a hit).
     // (Under night vision measured in the tube's round view, so tunnel vision and blur close in evenly.)
@@ -143,13 +165,13 @@ void main() {
     float soft = uBlur * (0.3 + 0.7 * smoothstep(0.15, 1.0, rEdge));
     if (soft > 0.01) {
         // Five taps at a lower mip, spread over the blur's width: soft, without the squares of one deep mip.
-        float lod = uLodBias + soft * 2.2;
+        float lod = uSoftBias + soft * 2.2;
         vec2 o = vec2(1.0 / uAspect, 1.0) * (0.004 + 0.012 * soft);
-        vec3 b = textureLod(texture0, clamp(uvG, 0.0, 1.0), lod).rgb * 0.28;
-        b += textureLod(texture0, clamp(uvG + vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
-        b += textureLod(texture0, clamp(uvG - vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
-        b += textureLod(texture0, clamp(uvG + vec2(-o.x * 0.3, o.y), 0.0, 1.0), lod).rgb * 0.18;
-        b += textureLod(texture0, clamp(uvG + vec2(o.x * 0.3, -o.y), 0.0, 1.0), lod).rgb * 0.18;
+        vec3 b = textureLod(uSoftScene, clamp(uvG, 0.0, 1.0), lod).rgb * 0.28;
+        b += textureLod(uSoftScene, clamp(uvG + vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
+        b += textureLod(uSoftScene, clamp(uvG - vec2(o.x, o.y * 0.3), 0.0, 1.0), lod).rgb * 0.18;
+        b += textureLod(uSoftScene, clamp(uvG + vec2(-o.x * 0.3, o.y), 0.0, 1.0), lod).rgb * 0.18;
+        b += textureLod(uSoftScene, clamp(uvG + vec2(o.x * 0.3, -o.y), 0.0, 1.0), lod).rgb * 0.18;
         col = mix(col, b, min(1.0, soft * 1.3));
     }
 
@@ -199,7 +221,13 @@ void main() {
         float L = dot(col, lw);
         float haloL = dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 3.5).rgb, lw) * 0.55
                     + dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 5.5).rgb, lw) * 0.45;
+        // Store the adapted meter in one alpha texel outside the circular
+        // tube. The visible RGB and the phosphor inside the tube are untouched.
         float avgL = dot(textureLod(texture0, vec2(0.5), 14.0).rgb, lw);
+        if (uAdapt < 1.0) {
+            float previous = texelFetch(uPrev, ivec2(0), 0).a;
+            avgL = mix(previous, avgL, uAdapt);
+        }
         vec2 tp = (fragTexCoord * 2.0 - 1.0) * vec2(uAspect, 1.0);
         float tr = length(tp) / 0.97;                     // 1 at the tube's edge
         // The edge of the tube is out of focus. What is on the visor (it is in front of the tube) keeps its share:
@@ -211,7 +239,7 @@ void main() {
         v *= 1.0 - smoothstep(0.965, 1.0, tr);            // the tube's round field of view
         // Phosphor persistence: a bright thing that moved leaves a fading trace (the glow, not the noise).
         v = max(v, texture(uPrev, fragTexCoord).a * uPersist);
-        glowOut = v;
+        glowOut = (gl_FragCoord.x < 1.0 && gl_FragCoord.y < 1.0) ? avgL : v;
         vec2 pix = floor(fragTexCoord * uRes);
         float tq = mod(floor(uTime * 30.0), 89.0);
         float n = hash12(pix + vec2(tq * 13.0, tq * 29.0));
@@ -280,7 +308,8 @@ void quad(unsigned tex, float x, float y, float w, float h) {
 
 struct LensPass::Impl {
     bool failed = false, loaded = false;
-    RenderTexture2D scene{}, bright{};
+    RenderTexture2D scene{}, bright{}, softScene{};
+    int locSoftScene = -1, locSoftBias = -1;
     int rw = 0, rh = 0, lw = 0, lh = 0;
     Shader brightSh{}, lensSh{};
     Texture2D dirt{};
@@ -290,11 +319,57 @@ struct LensPass::Impl {
     int locLodBias = -1, locGrain = -1, locTime = -1, locRes = -1;
     int locNvg = -1, locNvgGain = -1, locNvgTint = -1, locPrev = -1, locPersist = -1;
     RenderTexture2D hist[2] = {};   // night vision: this frame's picture and the last one
+    int locAdapt = -1;
     int histCur = 0;
     bool histValid = false;
     int locAspect = -1, locDistort = -1, locAberr = -1, locGlare = -1, locDirtAmt = -1, locVig = -1, locBright = -1,
         locDirt = -1;
     Matrix savedProj{}, savedView{};
+    GLuint msaa = 0, samples = 0;
+
+    void releaseSamples() {
+        if (msaa) glDeleteFramebuffers(1, &msaa);
+        if (samples) glDeleteRenderbuffers(1, &samples);
+        msaa = samples = 0;
+    }
+
+    // Only canvas colour is needed here. The world owns its own depth buffer.
+    void prepareSamples() {
+        releaseSamples();
+        GLint limit = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &limit);
+        if (limit < 2) return;
+        GLint draw, read, rb;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &rb);
+        glGenFramebuffers(1, &msaa);
+        glGenRenderbuffers(1, &samples);
+        if (msaa && samples) {
+            glBindFramebuffer(GL_FRAMEBUFFER, msaa);
+            glBindRenderbuffer(GL_RENDERBUFFER, samples);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, std::min(4, limit), GL_RGBA8, rw, rh);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, samples);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) releaseSamples();
+        } else {
+            releaseSamples();
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, rb);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    }
+
+    void resolveSamples() const {
+        if (!msaa) return;
+        rlDrawRenderBatchActive();
+        const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msaa);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scene.id);
+        glBlitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, scene.id);
+        if (scissor) glEnable(GL_SCISSOR_TEST);
+    }
 
     bool load() {
         loaded = true;
@@ -327,7 +402,10 @@ struct LensPass::Impl {
         locNvgGain = GetShaderLocation(lensSh, "uNvgGain");
         locNvgTint = GetShaderLocation(lensSh, "uNvgTint");
         locPrev = GetShaderLocation(lensSh, "uPrev");
+        locAdapt = GetShaderLocation(lensSh, "uAdapt");
         locPersist = GetShaderLocation(lensSh, "uPersist");
+        locSoftScene = GetShaderLocation(lensSh, "uSoftScene");
+        locSoftBias = GetShaderLocation(lensSh, "uSoftBias");
         locBlur = GetShaderLocation(lensSh, "uBlur");
         locTunnel = GetShaderLocation(lensSh, "uTunnel");
         locDim = GetShaderLocation(lensSh, "uDim");
@@ -345,6 +423,11 @@ struct LensPass::Impl {
         return true;
     }
 
+    void clearSoftScene() {
+        if (softScene.id) UnloadRenderTexture(softScene);
+        softScene = {};
+    }
+
     void clearHistory() {
         for (RenderTexture2D& t : hist) {
             if (t.id != 0) {
@@ -356,7 +439,7 @@ struct LensPass::Impl {
         histValid = false;
     }
 
-    // The picture at the window's real resolution; the bright copy at half the logical size, so the glare (read
+    // The picture at the frame target resolution; the bright copy at half the logical size, so the glare (read
     // at fixed mip levels) is as wide on a Retina screen as on a plain one.
     void sizeTo(int w, int h, int logicalW, int logicalH) {
         if (w == rw && h == rh && logicalW == lw && logicalH == lh && scene.id != 0) {
@@ -367,10 +450,14 @@ struct LensPass::Impl {
             UnloadRenderTexture(bright);
         }
         clearHistory();
+        clearSoftScene();
         rw = w;
         rh = h;
         sceneMips = 1;
         scene = LoadRenderTexture(w, h);
+        // High-DPI displays already rasterize above logical resolution.
+        if (scene.id && w <= logicalW && h <= logicalH) prepareSamples();
+        else releaseSamples();
         SetTextureFilter(scene.texture, TEXTURE_FILTER_BILINEAR);
         SetTextureWrap(scene.texture, TEXTURE_WRAP_CLAMP);
         bright = LoadRenderTexture(std::max(1, logicalW / 2), std::max(1, logicalH / 2));
@@ -378,6 +465,7 @@ struct LensPass::Impl {
     }
 
     void unload() {
+        releaseSamples();
         if (scene.id != 0) {
             UnloadRenderTexture(scene);
             UnloadRenderTexture(bright);
@@ -385,6 +473,7 @@ struct LensPass::Impl {
             bright = {};
         }
         clearHistory();
+        clearSoftScene();
         if (loaded && !failed) {
             UnloadShader(brightSh);
             UnloadShader(lensSh);
@@ -399,23 +488,27 @@ struct LensPass::Impl {
 LensPass::LensPass() : impl_(std::make_unique<Impl>()) {}
 LensPass::~LensPass() = default;
 
-bool LensPass::begin(int logicalW, int logicalH) {
+bool LensPass::begin(int logicalW, int logicalH, const RenderTexture* target) {
     Impl& I = *impl_;
     if (active_ || I.failed || (!I.loaded && !I.load())) {
         return false;
     }
-    const int rw = std::max(1, GetRenderWidth()), rh = std::max(1, GetRenderHeight());
+    const int rw = std::max(1, target ? target->texture.width : GetRenderWidth());
+    const int rh = std::max(1, target ? target->texture.height : GetRenderHeight());
+    target_ = target;
+    rlDrawRenderBatchActive();
+    I.savedProj = rlGetMatrixProjection();
+    I.savedView = rlGetMatrixModelview();
     I.sizeTo(rw, rh, logicalW, logicalH);
     if (I.scene.id == 0) {
         I.failed = true;
+        restoreTarget();
         return false;
     }
     I.lw = logicalW;
     I.lh = logicalH;
-    rlDrawRenderBatchActive();
-    I.savedProj = rlGetMatrixProjection();
-    I.savedView = rlGetMatrixModelview();
     BeginTextureMode(I.scene);
+    if (I.msaa) glBindFramebuffer(GL_FRAMEBUFFER, I.msaa);
     ClearBackground(BLACK);
     rlScalef(static_cast<float>(rw) / logicalW, static_cast<float>(rh) / logicalH, 1.0f);
     active_ = true;
@@ -431,16 +524,48 @@ void LensPass::scissor(int x, int y, int w, int h) const {
               static_cast<int>(h * sy));
 }
 
+void LensPass::restoreTarget() {
+    if (target_) {
+        BeginTextureMode(*target_);
+    }
+    rlSetMatrixProjection(impl_->savedProj);
+    rlSetMatrixModelview(impl_->savedView);
+}
+
 void LensPass::end(const lens::Params& p) {
     if (!active_) {
         return;
     }
     active_ = false;
     Impl& I = *impl_;
+    I.resolveSamples();
     EndTextureMode();
 
-    // The blur of being hurt reads the picture's mipmaps: made only while it is needed.
-    if (p.blur > 0.005f || p.nvg) {
+    // Only the blurred contribution needs mipmaps. On high-DPI screens
+    // downsample once to logical pixels, keeping the sharp scene at native size.
+    // Night vision already needs the full mip chain for metering and halos.
+    const bool blur = p.blur > 0.01f;
+    bool reduced = blur && !p.nvg && I.rw > I.lw && I.rh > I.lh;
+    if (reduced && !I.softScene.id) {
+        I.softScene = LoadRenderTexture(I.lw, I.lh);
+        if (I.softScene.id) SetTextureWrap(I.softScene.texture, TEXTURE_WRAP_CLAMP);
+    }
+    reduced = reduced && I.softScene.id && I.softScene.texture.id;
+    if (reduced) {
+        BeginTextureMode(I.softScene);
+        ClearBackground(BLACK);
+        // Force level zero even if the source still has mips from night vision.
+        BeginShaderMode(I.brightSh);
+        const float copy = -1.0f;
+        SetShaderValue(I.brightSh, I.locThreshold, &copy, SHADER_UNIFORM_FLOAT);
+        quad(I.scene.texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));
+        EndShaderMode();
+        EndTextureMode();
+        Texture2D& tex = I.softScene.texture;
+        rlGenTextureMipmaps(tex.id, tex.width, tex.height, tex.format, &tex.mipmaps);
+        SetTextureFilter(tex, TEXTURE_FILTER_TRILINEAR);
+    }
+    if ((blur && !reduced) || p.nvg) {
         int m = 1;
         rlGenTextureMipmaps(I.scene.texture.id, I.scene.texture.width, I.scene.texture.height, I.scene.texture.format, &m);
         if (I.sceneMips != m) {
@@ -492,8 +617,7 @@ void LensPass::end(const lens::Params& p) {
         BeginBlendMode(BLEND_CUSTOM);
     } else {
         I.histValid = false;
-        rlSetMatrixProjection(I.savedProj);
-        rlSetMatrixModelview(I.savedView);
+        restoreTarget();
         // The picture is opaque and covers the screen; written as it is (the shader may put the tube's glow in
         // alpha, which must not blend with what was there).
         rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
@@ -515,6 +639,11 @@ void LensPass::end(const lens::Params& p) {
     SetShaderValue(I.lensSh, I.locGrain, &p.grain, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locTime, &p.time, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locRes, res, SHADER_UNIFORM_VEC2);
+    const float softBias = reduced ? 0.0f : lodBias;
+    SetShaderValue(I.lensSh, I.locSoftBias, &softBias, SHADER_UNIFORM_FLOAT);
+    const int sceneUnit = 0;
+    if (reduced) SetShaderValueTexture(I.lensSh, I.locSoftScene, I.softScene.texture);
+    else SetShaderValue(I.lensSh, I.locSoftScene, &sceneUnit, SHADER_UNIFORM_INT);
     SetShaderValue(I.lensSh, I.locBlur, &p.blur, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locTunnel, &p.tunnel, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locDim, &p.dim, SHADER_UNIFORM_FLOAT);
@@ -529,6 +658,10 @@ void LensPass::end(const lens::Params& p) {
     SetShaderValue(I.lensSh, I.locNvg, &nvgOn, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locNvgGain, &p.nvgGain, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locNvgTint, p.nvgTint, SHADER_UNIFORM_VEC3);
+    // Start with the current scene on activation or resize. A short flash
+    // then contributes only its share of a 150 ms exposure response.
+    const float adapt = toHist && I.histValid ? -std::expm1(-std::max(0.0f, p.dt) / 0.15f) : 1.0f;
+    SetShaderValue(I.lensSh, I.locAdapt, &adapt, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locPersist, &persist, SHADER_UNIFORM_FLOAT);
     SetShaderValueTexture(I.lensSh, I.locPrev, toHist && I.histValid ? I.hist[1 - I.histCur].texture : I.dirt);
     SetShaderValueTexture(I.lensSh, I.locBright, I.bright.texture);
@@ -537,8 +670,7 @@ void LensPass::end(const lens::Params& p) {
     EndShaderMode();
     if (toHist) {
         EndTextureMode();
-        rlSetMatrixProjection(I.savedProj);
-        rlSetMatrixModelview(I.savedView);
+        restoreTarget();
         quad(I.hist[I.histCur].texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));   // still ONE, ZERO
         rlDrawRenderBatchActive();
         EndBlendMode();
