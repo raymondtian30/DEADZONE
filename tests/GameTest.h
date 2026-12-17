@@ -400,6 +400,7 @@ struct GameTest {
         return e.path;
     }
     bool damageNow(size_t i, double dmg) { return game.damageEnemy(game.enemies[i], dmg, game.player.x, game.player.y); }
+    void moveEnemyOnce(size_t i, double dt) { game.moveEnemy(game.enemies[i], dt); }
     void kill(Enemy& e) { game.killEnemy(e, false); }
     void moraleHit(Enemy& e, double base) { game.moraleHit(e, base); }
     void surrender(Enemy& e) { game.surrender(e); }
