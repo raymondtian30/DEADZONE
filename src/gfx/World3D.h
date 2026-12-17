@@ -73,7 +73,7 @@ struct MeshData {
     // at the middle fading to nothing at the rim. Drawn in the veil pass.
     void veilSpeck(const float* c, const float* right, const float* up, float r, uint32_t rgb, uint8_t alpha);
     // Cylinder lying along x or y (wheels).
-    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
+    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m, int exposedSide = 0);
     // One flat quad, corners in order, with its normal.
     void quad(const float* p0, const float* p1, const float* p2, const float* p3, const float* n, uint32_t rgb, Mat m,
               float glow = 0, uint8_t alpha = 255);
@@ -89,7 +89,20 @@ struct PointLight {
 
 constexpr int kBindBones = 15; // MHSK v1
 constexpr int kSoldierBones = kBindBones + 4; // two finger joints per hand
+struct SkinStyle {
+    int helmet = 0, face = 0, pack = 0, nvg = 0;
+    bool down = false;
+    int key() const { return (((helmet * 5 + face) * 4 + pack) * 3 + nvg) * 2 + down; }
+};
+struct SkinAppearance {
+    std::array<float, 18> colors;
+    SkinStyle style;
+    bool operator==(const SkinAppearance& other) const {
+        return colors == other.colors && style.key() == other.style.key();
+    }
+};
 struct SkinActor {
+    SkinStyle style;
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
     std::array<float, 18> colors{}; // uniform, pants, vest, helmet, gear, skin (RGB, 0..1)
@@ -164,6 +177,11 @@ public:
     // C10b: the looks (SkinActor::colors) the level's soldiers can wear, handed over when it loads, flash variants
     // included, so a sink that keeps a GPU body per look builds them then and not in the first fight.
     virtual void prewarmSoldiers(const std::vector<std::array<float, 18>>&) {}
+    virtual void prewarmAppearances(const std::vector<SkinAppearance>& looks) {
+        std::vector<std::array<float,18>> colors;
+        for (const auto& look : looks) colors.push_back(look.colors);
+        prewarmSoldiers(colors);
+    }
     // C08e: a sink that draws the helicopter as geometry (wantsWorldSprites) gets it here, every frame, apart from the
     // dynamic mesh.
     virtual void setVehicles(const MeshData&) {}
@@ -187,6 +205,9 @@ public:
     // while the GPU draws; finish() waits for the pixels and fills the buffers (false: nothing was submitted).
     virtual void submit(const View& view) = 0;
     virtual bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) = 0;
+    // The last finished frame's colour as an OpenGL texture (rows bottom-up, alpha marks ground), valid until the
+    // next submit; 0 when there is none. Drawing it saves uploading rgbaOut again (#205).
+    virtual unsigned colorTexture() const { return 0; }
 };
 
 std::unique_ptr<WorldRenderer> makeWorldRenderer(const std::string& assetsDir);
