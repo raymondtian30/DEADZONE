@@ -7,6 +7,7 @@
 #include "effects/Blast.h"
 #include "game/Game.h"
 #include "game/TiltScope.h"
+#include "game/RayMath.h"
 #include "gfx/Canvas.h"
 #include "gfx/WorldProjection.h"
 #include "game/WorldSprites.h"
@@ -437,6 +438,57 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey) {
         drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
     }
     drawArchLintels(i, horizon, ex, ey, rayAngle, hit.dist);
+
+    // On the upper landing the flight belongs to the floor below. Look
+    // through the actual stair opening instead of painting steps on a flat lid.
+    const double fish = std::cos(rayAngle - player.angle);
+    const double dx = std::cos(rayAngle) / fish, dy = std::sin(rayAngle) / fish;
+    const double projection = projScale();
+    for (const Stair& stair : stairs) {
+        if (stair.up || stair.toLevel < 0) continue;
+        const IRect& well = stair.rect;
+        const bool alongX = well.width > well.height;
+        const int len = alongX ? well.width : well.height;
+        constexpr int count = bal::STAIR_TREADS;
+        const int run = len / count;
+        double entry = 0, exit = VIEW_DIST;
+        if (run < 6 || !raymath::clipToBox(ex, ey, dx, dy, well, entry, exit) || exit <= entry) continue;
+        // Rays to a lower tread must also clear the lip at this floor's height.
+        const double eyeZ = classicEyeHeight_;
+        if (eyeZ <= 0 && entry > 0) continue;
+        const int lip = entry > 0 ? static_cast<int>(std::min(double(HEIGHT),
+            horizon + projection * eyeZ / entry + 0.5)) : HEIGHT;
+        const double light = lightAt(ZoneType::Interior) * litFactor(well.x + well.width * 0.5,
+                                                                     well.y + well.height * 0.5);
+        for (int k = 0; k < count; ++k) {
+            IRect step = well;
+            const int width = k == count - 1 ? len - k * run : run;
+            if (alongX) { step.x += k * run; step.width = width; }
+            else { step.y += k * run; step.height = width; }
+            double near = std::max(1.0, entry), far = exit;
+            if (!raymath::clipToBox(ex, ey, dx, dy, step, near, far) || near >= far) continue;
+            const double top = double(k + 1) / count - 1.0;
+            if (top >= eyeZ) continue;
+            const double rise = projection * (eyeZ - top);
+            const int first = std::max(0, int(std::ceil(horizon + rise / far - 0.5)));
+            const int last = std::min(lip, int(std::ceil(horizon + rise / near - 0.5)));
+            for (int y = first; y < last; ++y) {
+                const double dist = rise / (y + 0.5 - horizon);
+                const double across = alongX ? ey + dy * dist - well.y : ex + dx * dist - well.x;
+                const double edge = std::min(across, (alongX ? well.height : well.width) - across);
+                const bool nose = ((alongX ? ex + dx * dist - step.x : ey + dy * dist - step.y) < 3);
+                const int rgb = edge < 6 ? 0xc6a546 : nose ? 0xe1dbca : k % 2 ? 0x99978f : 0xa6a39b;
+                const uint32_t color = texturedWallRgb(rgb, light * (0.56 + 0.44 * (top + 1)),
+                    std::min(1.0, dist / (FOG_DIST * envLook.fogScale)), false, false, 1, 1, 1);
+                for (int x = xa; x < xb; ++x) {
+                    const int at = y * WIDTH + x;
+                    if (depth[at] <= dist) continue;
+                    worldPx[at] = color;
+                    depth[at] = static_cast<float>(dist);
+                }
+            }
+        }
+    }
 }
 
 // Wall above doorless openings, drawn over whatever the opening shows behind it (far to near). The opening is
