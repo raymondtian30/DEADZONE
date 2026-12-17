@@ -184,6 +184,15 @@ gunmodel::GrenadeInWorld Game::grenadeInWorld(double x, double y, double h, doub
     w.fog = envLook.fog;
     w.depth = depth;
     w.sceneDepth = depthTest && pixDepth.size() == static_cast<size_t>(cfg::WIDTH) * cfg::HEIGHT ? pixDepth.data() : nullptr;
+    // Lit as the gun in hand is, from where it lies: sun (and a building's shadow), lamps in sight, the flashlight's
+    // beam on it (#534).
+    double flash = 0;
+    if (flashlightOn()) {
+        const double rel = normAng(std::atan2(y - player.y, x - player.x) - player.angle);
+        flash = std::min(1.0, flashlightBoost(rel, std::hypot(x - player.x, y - player.y)));
+    }
+    w.light = heldLightM3(sceneLight(x, y, flash, false));
+    w.hasLight = true;
     return w;
 }
 
@@ -194,7 +203,10 @@ const float* Game::depthFor(bool otherFloor) const {
     if (!floorDepthFresh || floorDepth.size() != pixDepth.size()) {
         floorDepth.resize(pixDepth.size());
         for (size_t i = 0; i < pixDepth.size(); i++) {
-            floorDepth[i] = std::min(pixDepth[i], groundDepth[i]);
+            // Allow half a world unit of contact at the floor. The resolved depth
+            // can sample a slightly nearer point than the software foot pixel.
+            // Keep wall, railing and door depths exact.
+            floorDepth[i] = std::min(pixDepth[i], groundDepth[i] + 0.5f);
         }
         floorDepthFresh = true;
     }
