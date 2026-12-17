@@ -44,6 +44,9 @@ def latest(pr, main, merges):
     if (merge and merge["head_sha"] == main and direct and direct["status"] == "completed"
             and direct["conclusion"] == "success"):
         return merge
+    # A head the bot pushed (main merged in) has no pull_request run: its merge check is its CI.
+    if merge and merge["head_sha"] == main and not direct:
+        return merge
     return direct
 
 
