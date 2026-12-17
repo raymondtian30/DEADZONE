@@ -441,9 +441,18 @@ struct GlCanvasPass::Gl {
     float fr = uAberr * dot(q, q);
     float2 uvR = 0.5 + (uvG - 0.5) * (1.0 + fr);
     float2 uvB = 0.5 + (uvG - 0.5) * (1.0 - fr);
-    float3 col = float3(textureLod(texture0, sceneUV(clamp(uvR, 0.0, 1.0)), 0.0).r,
-                        textureLod(texture0, sceneUV(clamp(uvG, 0.0, 1.0)), 0.0).g,
-                        textureLod(texture0, sceneUV(clamp(uvB, 0.0, 1.0)), 0.0).b);
+    float3 tapR = textureLod(texture0, sceneUV(clamp(uvR, 0.0, 1.0)), 0.0).rgb;
+    float3 tapG = textureLod(texture0, sceneUV(clamp(uvG, 0.0, 1.0)), 0.0).rgb;
+    float3 tapB = textureLod(texture0, sceneUV(clamp(uvB, 0.0, 1.0)), 0.0).rgb;
+    // A small light on a dark field can land in just one radial tap.
+    // Restore the centre sample at both the point and its displaced ghosts.
+    float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
+    float3 levels = float3(dot(tapR, lumaWeights), dot(tapG, lumaWeights), dot(tapB, lumaWeights));
+    float peak = max(levels.x, max(levels.y, levels.z));
+    float floorL = min(levels.x, min(levels.y, levels.z));
+    float midL = levels.x + levels.y + levels.z - peak - floorL;
+    float pointMask = (1.0 - smoothstep(0.12, 0.30, midL)) * smoothstep(0.025, 0.14, peak - midL);
+    float3 col = mix(float3(tapR.r, tapG.g, tapB.b), tapG, pointMask);
 
     // Lightning painted into the picture before the lens (legacy's canvas colour 235, 240, 255).
     col = mix(col, float3(235.0, 240.0, 255.0) / 255.0, u.flash.x);
