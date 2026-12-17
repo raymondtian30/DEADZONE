@@ -110,14 +110,10 @@ def box(lo, hi, color, bone, mat=0.0, region=4):
     for a,b,c,d,n in faces:
         for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),mat+128*region,[bone,0,0,0],[1,0,0,0])
 
-box((-.19,-.14,1.00),(.19,.14,1.28),(61,67,49,255),1,region=2)
-box((-.16,-.165,1.02),(.16,-.138,1.24),(81,83,60,255),1,region=2)
-box((-.22,.135,1.02),(.22,.21,1.28),(54,59,44,255),1,region=4)
-for x in (-.105,0,.105):
-    box((x-.044,-.205,.98),(x+.044,-.164,1.075),(66,71,51,255),1)
-for x in (-.13,.13):
-    box((x-.04,-.13,.78),(x+.04,-.02,.88),(45,49,38,255),9 if x>0 else 12)
-    box((x-.045,-.15,.37),(x+.045,-.02,.45),(44,48,39,255),10 if x>0 else 13)
+# Use the same bind-space builder for full exports and equipment-only updates.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from soldier_equipment import equipment
+verts.extend(equipment())
 box((-.09,-.095,1.57),(.09,.075,1.655),(65,69,51,255),2,region=3)
 box((-.098,-.125,1.565),(.098,-.095,1.59),(48,51,40,255),2,region=3)
 
@@ -135,54 +131,10 @@ for ring in range(5):
         for t,a in ((t0,a0),(t0,a1),(t1,a1),(t0,a0),(t1,a1),(t1,a0)):
             add(shell(t,a),normal(t,a),(255,255,255,255),384.0,[2,0,0,0],[1,0,0,0])
 
-# Boots: closed boot shape weighted to foot and toe bones.
-# Left foot (bone 11), right foot (bone 14)
-def boot(lo, hi, color, bone, region=1):
-    x0,y0,z0 = lo; x1,y1,z1 = hi
-    faces = [((x0,y0,z0),(x0,y1,z0),(x0,y1,z1),(x0,y0,z1),(-1,0,0)),
-             ((x1,y0,z0),(x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(1,0,0)),
-             ((x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(0,0,-1)),
-             ((x0,y0,z1),(x0,y1,z1),(x1,y1,z1),(x1,y0,z1),(0,0,1)),
-             ((x0,y0,z0),(x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(0,-1,0)),
-             ((x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1),(0,1,0))]
-    for a,b,c,d,n in faces:
-        for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),128*region,[bone,0,0,0],[1,0,0,0])
-
-# Left boot (weighted to left foot bone 11)
-boot((-.11,-.18,-.02),(.11,.05,.10),(50,40,30,255),11)
-# Right boot (weighted to right foot bone 14)
-boot((-.11,-.18,-.02),(.11,.05,.10),(50,40,30,255),14)
-
-# Cuffs at wrists (weighted to wrist bones 5 and 8)
-def cuff(lo, hi, color, bone, region=1):
-    x0,y0,z0 = lo; x1,y1,z1 = hi
-    faces = [((x0,y0,z0),(x0,y1,z0),(x0,y1,z1),(x0,y0,z1),(-1,0,0)),
-             ((x1,y0,z0),(x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(1,0,0)),
-             ((x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(0,0,-1)),
-             ((x0,y0,z1),(x0,y1,z1),(x1,y1,z1),(x1,y0,z1),(0,0,1)),
-             ((x0,y0,z0),(x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(0,-1,0)),
-             ((x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1),(0,1,0))]
-    for a,b,c,d,n in faces:
-        for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),128*region,[bone,0,0,0],[1,0,0,0])
-
-# Left cuff (bone 5 - left wrist)
-cuff((-.08,-.06,1.02),(.08,.06,1.08),(50,40,30,255),5)
-# Right cuff (bone 8 - right wrist)
-cuff((-.08,-.06,1.02),(.08,.06,1.08),(50,40,30,255),8)
-
-# Collar at neck (weighted to head bone 2)
-def collar(lo, hi, color, bone, region=0):
-    x0,y0,z0 = lo; x1,y1,z1 = hi
-    faces = [((x0,y0,z0),(x0,y1,z0),(x0,y1,z1),(x0,y0,z1),(-1,0,0)),
-             ((x1,y0,z0),(x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(1,0,0)),
-             ((x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(0,0,-1)),
-             ((x0,y0,z1),(x0,y1,z1),(x1,y1,z1),(x1,y0,z1),(0,0,1)),
-             ((x0,y0,z0),(x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(0,-1,0)),
-             ((x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1),(0,1,0))]
-    for a,b,c,d,n in faces:
-        for p in (a,b,c,a,c,d): add(p,n,(255,255,255,255),128*region,[bone,0,0,0],[1,0,0,0])
-
-collar((-.15,-.10,1.39),(.15,.10,1.45),(50,40,30,255),2)
+# Fit the extremities in game axes, after the Blender-to-MHSK reflection.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from soldier_finishing import finish
+finish(verts)
 
 os.makedirs(os.path.dirname(output), exist_ok=True)
 with open(output,"wb") as f:

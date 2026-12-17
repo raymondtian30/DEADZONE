@@ -539,23 +539,10 @@ void Game::drawMelee(Canvas& g) const {
     if (heldOnGpu_) {
         return;   // C06a: the first-person pass draws the blade (heldItem)
     }
-    double t = meleeProgress();
-    if (t < 0) {
-        if (!meleeEquipped) {
-            return;
-        }
-        t = 0;   // out and ready between swings
+    HeldItem item;
+    if ((player.meleeT > 0 || meleeEquipped) && heldItem(item)) {
+        drawHeldModel(g, meleeModel_, item.xf, item.lens, heldLightM3(item.light));
     }
-    using namespace m3;
-    const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
-    const RGBA sleeve(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18), std::min(255, u.uniformDark.b + 18));
-    const Model model = gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve);
-
-    const Xform xf = gunmodel::meleePose(t);
-    const Camera cam = viewmodelCamera();
-    Light light;
-    light = heldLightM3(heldLight());
-    drawHeldModel(g, model, xf, cam, light);
 }
 
 // A gun with its attachments, turning slowly side-on, for the gunsmith. (cx, cy) is the middle of it
