@@ -547,6 +547,23 @@ void main() {
 }
 )";
 
+// After the resolve (#205): each pixel's distance along the view axis from the depth buffer, negated where the colour's
+// alpha marks ground, in one float. finish() reads this single buffer instead of colour and depth.
+const char* kDistFs = R"(#version 330 core
+uniform sampler2D uDepth;
+uniform sampler2D uColor;
+uniform float uA;
+uniform float uBz;
+out vec4 frag;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float d = texelFetch(uDepth, p, 0).r;
+    float a = texelFetch(uColor, p, 0).a;
+    float dist = d < 0.99999 ? uBz / ((2.0 * d - 1.0) - uA) : 1e9;
+    frag = vec4(a < 0.5 ? -dist : dist, 0.0, 0.0, 1.0);
+}
+)";
+
 const std::string kSkyFs = std::string("#version 330 core\n") + tonemap::glsl() + R"(
 uniform vec3 uRight;
 uniform vec3 uUp;
@@ -889,7 +906,8 @@ private:
 
 struct Renderer::Impl {
     bool tried = false, ok = false;
-    GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0;
+    GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0, distProg = 0;
+    GLuint distFbo = 0, distTex = 0;   // the distance pass's target (R32F)
     GLuint leafProg = 0, shadowLeafProg = 0;   // the same with the leaf cards' cut-out (GpuMesh leaves)
     GLuint albTex = 0, nrmTex = 0, modelAlbTex = 0;
     size_t modelTexCount = 0;
@@ -913,7 +931,7 @@ struct Renderer::Impl {
     SkinMesh skin;
     std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
-    std::vector<float> readDepth;
+    std::vector<float> readDepth;   // (the distance pass's floats)
     // The last submitted frame, read back in finish() once its fence has passed.
     GLsync fence = nullptr;
     GLuint timer = 0;     // --perf GPU timer query
@@ -970,7 +988,8 @@ bool Renderer::Impl::init() {
     }
     skyProg = link(kSkyVs, kSkyFs.c_str());
     shadowProg = link(kShadowVs, kShadowFs);
-    if (mainProg == 0 || skyProg == 0 || shadowProg == 0) {
+    distProg = link(kSkyVs, kDistFs);
+    if (mainProg == 0 || skyProg == 0 || shadowProg == 0 || distProg == 0) {
         return false;
     }
     glGenVertexArrays(1, &skyVao);
@@ -1141,9 +1160,12 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     if (hiFbo != 0) {
         glDeleteFramebuffers(1, &hiFbo);
         glDeleteFramebuffers(2, loFbos);
-        GLuint rbs[4] = {hiColor, hiDepth, loDepths[0], loDepths[1]};
-        glDeleteRenderbuffers(4, rbs);
+        glDeleteFramebuffers(1, &distFbo);
+        GLuint rbs[2] = {hiColor, hiDepth};
+        glDeleteRenderbuffers(2, rbs);
         glDeleteTextures(2, loColors);
+        glDeleteTextures(2, loDepths);
+        glDeleteTextures(1, &distTex);
     }
     fboW = w;
     fboH = h;
@@ -1171,12 +1193,24 @@ void Renderer::Impl::ensureTargets(int w, int h) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        loDepths[i] = makeRb(GL_DEPTH_COMPONENT24, w, h);
+        glGenTextures(1, &loDepths[i]);   // a texture, so the distance pass can read it
+        glBindTexture(GL_TEXTURE_2D, loDepths[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glGenFramebuffers(1, &loFbos[i]);
         glBindFramebuffer(GL_FRAMEBUFFER, loFbos[i]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, loColors[i], 0);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, loDepths[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, loDepths[i], 0);
     }
+    glGenTextures(1, &distTex);
+    glBindTexture(GL_TEXTURE_2D, distTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, w, h, 0, GL_RED, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glGenFramebuffers(1, &distFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, distFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, distTex, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
     lo = 0;
     loFbo = loFbos[0];
@@ -1576,6 +1610,25 @@ void Renderer::submit(const View& v) {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, I.loFbo);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    // Distance (negative on ground) from the resolved depth and colour, read back in finish() as one buffer (#205).
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, I.distFbo);
+    glViewport(0, 0, v.w, v.h);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glUseProgram(I.distProg);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, I.loDepths[I.lo]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, I.loColor);
+    glUniform1i(I.loc(I.distProg, "uDepth"), 1);
+    glUniform1i(I.loc(I.distProg, "uColor"), 2);
+    glUniform1f(I.loc(I.distProg, "uA"), A);
+    glUniform1f(I.loc(I.distProg, "uBz"), Bz);
+    glBindVertexArray(I.skyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glActiveTexture(GL_TEXTURE0);
     // A fence behind the frame: finish() waits on it and only then reads the pixels back. (glReadPixels itself
     // blocks until the GPU is done, even into a pixel buffer on macOS, so it must not be issued here.)
     if (I.fence != nullptr) {
@@ -1605,7 +1658,6 @@ bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
     Impl& I = *impl_;
     I.pending = false;
     const int w = I.pendW, h = I.pendH;
-    const float A = I.pendA, Bz = I.pendBz;
     const size_t count = static_cast<size_t>(w) * h;
     {
         PERF_SCOPE("w3d wait for GPU");
@@ -1625,32 +1677,34 @@ bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
         PERF_SCOPE("w3d glReadPixels");
         GLint readFbo = 0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, I.loFbo);
-        I.readColor.resize(count);
-        I.readDepth.resize(count);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
-        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, I.readColor.data());
-        glReadPixels(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, I.readDepth.data());
+        I.readDepth.resize(count);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, I.distFbo);
+        glReadPixels(0, 0, w, h, GL_RED, GL_FLOAT, I.readDepth.data());
+        if (rgbaOut != nullptr) {   // colour only when the CPU will use it this frame (#205)
+            I.readColor.resize(count);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, I.loFbo);
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, I.readColor.data());
+        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
     }
 
     PERF_SCOPE("w3d flip+depth convert");
-    // GL rows run bottom-up; depth goes back to distance along the view axis.
-    const uint32_t* color = I.readColor.data();
-    const float* depth = I.readDepth.data();
+    // GL rows run bottom-up. The distance pass put the view-axis distance in, negated on ground.
+    const uint32_t* color = rgbaOut != nullptr ? I.readColor.data() : nullptr;
+    const float* dist = I.readDepth.data();
     parallelFor(0, h, [&](int yBegin, int yEnd) {
         for (int y = yBegin; y < yEnd; y++) {
             const size_t src = static_cast<size_t>(h - 1 - y) * w, dst = static_cast<size_t>(y) * w;
             for (int x = 0; x < w; x++) {
-                const uint32_t c = color[src + x];
-                rgbaOut[dst + x] = c | 0xFF000000u;
-                const float d = depth[src + x];
-                const bool solid = d < 0.99999f;
-                const float dist = solid ? Bz / ((2 * d - 1) - A) : 1e9f;
-                const bool groundPx = (c >> 24) < 128;
-                depthOut[dst + x] = groundPx ? 1e9f : dist;
+                if (color != nullptr) {
+                    rgbaOut[dst + x] = color[src + x] | 0xFF000000u;
+                }
+                const float d = dist[src + x];
+                const bool groundPx = d < 0;
+                depthOut[dst + x] = groundPx ? 1e9f : d;
                 if (groundOut) {
-                    groundOut[dst + x] = groundPx ? dist : 1e9f;
+                    groundOut[dst + x] = groundPx ? -d : 1e9f;
                 }
             }
         }

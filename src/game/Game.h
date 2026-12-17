@@ -2107,6 +2107,8 @@ private:
     std::pair<int, int> wantedOtherFloor() const;
     bool tiltCam = false;         // the camera really tilts this frame (GPU world, not --classic)
     bool gpuFailed = false;       // the GPU renderer could not draw: the raycaster's slid view (and its pitch limit)
+    bool canvasGl_ = false;      // the canvas can draw GL textures (renderScene sets it each frame)
+    bool worldColourRead_ = true;   // worldRgba holds this frame's GPU picture (it is read back only when used, #205)
     bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
     bool offFloorSim = false;           // a floor other than the one played is being run: the player is not on it
     std::vector<double> offFloorT, offSquadT;   // per level: time not yet simulated, and its own squad timer
@@ -2119,6 +2121,7 @@ private:
     std::vector<uint32_t> gpuPaint, gpuZones;
     std::vector<uint8_t> gpuPaintKey, gpuZoneKey, gpuKeyScratch;   // the inputs gpuPaint / gpuZones were last built from
     std::vector<uint32_t> overlayBuf;
+    std::vector<uint8_t> maskBuf_;   // restoreNearer's mask on the GPU path
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray
     std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
