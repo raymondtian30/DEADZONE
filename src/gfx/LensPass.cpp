@@ -8,6 +8,15 @@
 #include "raylib.h"
 #include "rlgl.h"
 
+#if defined(__APPLE__)
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl3.h>
+#else
+#define GL_GLEXT_PROTOTYPES
+#include <GL/gl.h>
+#include <GL/glext.h>
+#endif
+
 namespace {
 
 // Keeps the bright parts of the picture (lamps, fire, muzzle flash, sunlit sky), half size; mipmapped
@@ -316,6 +325,51 @@ struct LensPass::Impl {
     int locAspect = -1, locDistort = -1, locAberr = -1, locGlare = -1, locDirtAmt = -1, locVig = -1, locBright = -1,
         locDirt = -1;
     Matrix savedProj{}, savedView{};
+    GLuint msaa = 0, samples = 0;
+
+    void releaseSamples() {
+        if (msaa) glDeleteFramebuffers(1, &msaa);
+        if (samples) glDeleteRenderbuffers(1, &samples);
+        msaa = samples = 0;
+    }
+
+    // Only canvas colour is needed here. The world owns its own depth buffer.
+    void prepareSamples() {
+        releaseSamples();
+        GLint limit = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &limit);
+        if (limit < 2) return;
+        GLint draw, read, rb;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &rb);
+        glGenFramebuffers(1, &msaa);
+        glGenRenderbuffers(1, &samples);
+        if (msaa && samples) {
+            glBindFramebuffer(GL_FRAMEBUFFER, msaa);
+            glBindRenderbuffer(GL_RENDERBUFFER, samples);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, std::min(4, limit), GL_RGBA8, rw, rh);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, samples);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) releaseSamples();
+        } else {
+            releaseSamples();
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, rb);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    }
+
+    void resolveSamples() const {
+        if (!msaa) return;
+        rlDrawRenderBatchActive();
+        const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msaa);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scene.id);
+        glBlitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, scene.id);
+        if (scissor) glEnable(GL_SCISSOR_TEST);
+    }
 
     bool load() {
         loaded = true;
@@ -401,6 +455,9 @@ struct LensPass::Impl {
         rh = h;
         sceneMips = 1;
         scene = LoadRenderTexture(w, h);
+        // High-DPI displays already rasterize above logical resolution.
+        if (scene.id && w <= logicalW && h <= logicalH) prepareSamples();
+        else releaseSamples();
         SetTextureFilter(scene.texture, TEXTURE_FILTER_BILINEAR);
         SetTextureWrap(scene.texture, TEXTURE_WRAP_CLAMP);
         bright = LoadRenderTexture(std::max(1, logicalW / 2), std::max(1, logicalH / 2));
@@ -408,6 +465,7 @@ struct LensPass::Impl {
     }
 
     void unload() {
+        releaseSamples();
         if (scene.id != 0) {
             UnloadRenderTexture(scene);
             UnloadRenderTexture(bright);
@@ -450,6 +508,7 @@ bool LensPass::begin(int logicalW, int logicalH, const RenderTexture* target) {
     I.lw = logicalW;
     I.lh = logicalH;
     BeginTextureMode(I.scene);
+    if (I.msaa) glBindFramebuffer(GL_FRAMEBUFFER, I.msaa);
     ClearBackground(BLACK);
     rlScalef(static_cast<float>(rw) / logicalW, static_cast<float>(rh) / logicalH, 1.0f);
     active_ = true;
@@ -479,6 +538,7 @@ void LensPass::end(const lens::Params& p) {
     }
     active_ = false;
     Impl& I = *impl_;
+    I.resolveSamples();
     EndTextureMode();
 
     // Only the blurred contribution needs mipmaps. On high-DPI screens
