@@ -6,6 +6,7 @@
 #include "core/PerfStats.h"
 #include "effects/Blast.h"
 #include "game/Game.h"
+#include "game/RayMath.h"
 #include "game/TiltScope.h"
 #include "game/RayMath.h"
 #include "gfx/Canvas.h"
@@ -361,6 +362,7 @@ void Game::renderWorldPixels(int horizon) {
                 drawWallColumn(i, horizon, e.x, e.y);
             }
         });
+        if (onStairs) drawClassicStairwell(horizon, e);
         w3d::MeshData veils;
         addAtmosphere(veils);
         classic::atmosphere(veils, e.x, e.y, classicEyeHeight_ * WALL_WORLD_HEIGHT, player.angle,
@@ -404,6 +406,68 @@ void Game::renderWorldPixels(int horizon) {
             dst[i] = 0xFF000000u | ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
         }
     });
+}
+
+// Look up through the active flight. The ceiling intersection must still be
+// inside the opening, then the destination floor owns the rest of the ray.
+void Game::drawClassicStairwell(int horizon, Vec2 e) {
+    if (horizon <= 0) return;
+    for (const Stair& s : stairs) {
+        if (!s.up || !s.rect.contains(e.x, e.y) || s.toLevel == curLevel ||
+            s.toLevel < 0 || s.toLevel >= static_cast<int>(levels.size())) continue;
+        const LevelData& upper = levels[s.toLevel];
+        if (upper.gridStart.empty()) return;
+        const double opening = std::max(0.0, 1.0 - classicEyeHeight_) * projScale();
+        const double ceiling = (2.0 - classicEyeHeight_) * projScale();
+        for (int x = 0; x < WIDTH; ++x) {
+            const double dx = viewDirX[x], dy = viewDirY[x];
+            const double exit = raymath::rayBoxExit(e.x, e.y, dx, dy, s.rect) / viewInvCos[x];
+            if (exit <= 0 || opening >= horizon * exit) continue;
+            double hit = VIEW_DIST;
+            RGBA tint(150, 146, 136);
+            raymath::traverseGrid(e.x, e.y, dx, dy, hit, upper.gridW, upper.gridH,
+                [&](size_t cell, double, double end) {
+                    for (int j = upper.gridStart[cell]; j < upper.gridStart[cell + 1]; ++j) {
+                        const size_t i = upper.gridItems[j];
+                        if (upper.wallHeight[i] < 0.999f || (upper.wallTint[i] & kTintStep)) continue;
+                        const double t = raymath::rayBoxEntry(e.x, e.y, dx, dy, upper.walls[i]);
+                        if (t > 0 && t < hit) {
+                            hit = t;
+                            tint = upper.wallMat[i] == WallMat::Brick ? RGBA(142, 95, 76) : RGBA(176, 171, 160);
+                        }
+                    }
+                    return hit <= end;
+                });
+            for (const DoorBox& door : upper.doorBoxes) {
+                if (!door.solid) continue;
+                const double t = raymath::rayBoxEntry(e.x, e.y, dx, dy, door.r);
+                if (t > 0 && t < hit) {
+                    hit = t;
+                    tint = pal::DoorWood;
+                }
+            }
+            const double wall = hit / viewInvCos[x];
+            const int shade = static_cast<int>(std::clamp(195.0 - wall * 0.08, 55.0, 195.0));
+            const uint32_t wallColour = shadeRgb(tint, shade);
+            for (int y = 0; y < std::min(HEIGHT, horizon); ++y) {
+                const double slope = horizon - y - 0.5;
+                const double crossing = opening / slope;
+                if (crossing >= exit || crossing >= wall) break;
+                const size_t at = static_cast<size_t>(y) * WIDTH + x;
+                if (pixDepth[at] < crossing) continue;
+                const double roof = ceiling / slope;
+                if (roof < wall) {
+                    const double along = roof * viewInvCos[x];
+                    const int wx = static_cast<int>(e.x + dx * along), wy = static_cast<int>(e.y + dy * along);
+                    worldPx[at] = ((wx & 255) < 3 || (wy & 255) < 3) ? 0x171c23 : 0x20252c;
+                } else {
+                    worldPx[at] = wallColour;
+                }
+                pixDepth[at] = static_cast<float>(std::min(roof, wall));
+            }
+        }
+        return;
+    }
 }
 
 void Game::drawWallColumn(int i, int horizon, double ex, double ey) {
