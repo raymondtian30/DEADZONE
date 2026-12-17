@@ -349,6 +349,12 @@ double Game::hitSoundPitch(bool head, double jitter01) {
 }
 
 void Game::confirmHit(const Bullet& bullet, bool head, bool kill) {
+    // #740: accuracy counts at most one hit per trigger pull, as shots are counted (shootOne). The pellets of one
+    // shotgun shot share their feedback, so only the first to land counts: nine pellets on one pull used to show
+    // as 900% in the debrief and gave full accuracy marks at half a hit per pull.
+    if (!bullet.feedback || !bullet.feedback->hit) {
+        shotsHit++;
+    }
     if (auto* feedback = bullet.feedback.get()) {
         if (feedback->hit) {
             // Upgrade the first contact without replaying its tick or restarting the marker.
