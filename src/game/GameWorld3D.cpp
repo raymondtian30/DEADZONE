@@ -224,7 +224,8 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
     }
 }
 
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut) {
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut, bool hatchback,
+             bool wrecked) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
     const float wheelR = std::min(top * 0.22f, wid * 0.2f);
@@ -243,46 +244,76 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     m.box(L - 2, -W * 0.45f, sill + 10, L + 0.6f, W * 0.45f, belt - 12, 0x16171a, kDiamond, 0, false);
     m.box(L + 0.5f, -9, sill + 2, L + 2.6f, 9, sill + 8, 0xf2f0e6, kPlastic, 0, false);
     m.box(-L - 2.6f, -9, sill + 10, -L - 0.5f, 9, sill + 16, 0xf2f0e6, kPlastic, 0, false);
-    // Lights: white at the front, red at the back.
+    // Burnt-out cars keep the lamp housings, with sooted lenses and no glow.
     for (float sy : {-1.0f, 1.0f}) {
-        m.box(L - 5, sy * W * 0.62f - 6, belt - 14, L + 0.6f, sy * W * 0.62f + 6, belt - 9, 0xfff4d0, kGlass, 0.6f, false);
-        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 14, -L + 3, sy * W * 0.66f + 6, belt - 9, 0xd02020, kGlass, 0.4f, false);
+        m.box(L - 5, sy * W * 0.62f - 6, belt - 14, L + 0.6f, sy * W * 0.62f + 6, belt - 9,
+              wrecked ? 0x363432 : 0xfff4d0, wrecked ? kPlastic : kGlass, wrecked ? 0.0f : 0.6f, false);
+        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 14, -L + 3, sy * W * 0.66f + 6, belt - 9,
+              wrecked ? 0x391f1e : 0xd02020, wrecked ? kPlastic : kGlass, wrecked ? 0.0f : 0.4f, false);
     }
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
     const float inset = wid * 0.07f, roof = top - 3;
     const float rake = len * 0.12f;
+    // Both styles keep the cabin footprint. The hatch has a steeper back and a longer roof.
+    const float rear = c0 + rake * (hatchback ? 0.16f : 0.7f);
     // The shell ends at belt - 1. A recessed rubber gasket bridges it to
     // the panes so the glass bottom never shares the paint's depth plane.
     const float glassBase = belt + 0.5f;
     const float trim = W - inset + 0.9f;
     m.box(c0 - 0.6f, -trim, belt - 2, c1 + 0.6f, trim, glassBase + 0.45f, 0x191d20, kRubber, 0, false);
     const float glass[8][3] = {{c0, -W + inset, glassBase}, {c1, -W + inset, glassBase}, {c1, W - inset, glassBase}, {c0, W - inset, glassBase},
-                               {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
-                               {c1 - rake, W - inset - 4, roof}, {c0 + rake * 0.7f, W - inset - 4, roof}};
+                               {rear, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
+                               {c1 - rake, W - inset - 4, roof}, {rear, W - inset - 4, roof}};
     if (glassOut) {
         // Shot out: no pane, just the dark inside of the cabin showing through the frame.
         const float in = 3.0f;
         const float cab[8][3] = {{c0 + in, -W + inset + in, belt}, {c1 - in, -W + inset + in, belt}, {c1 - in, W - inset - in, belt},
-                                 {c0 + in, W - inset - in, belt}, {c0 + rake * 0.7f + in, -W + inset + 4 + in, roof - 1},
+                                 {c0 + in, W - inset - in, belt}, {rear + in, -W + inset + 4 + in, roof - 1},
                                  {c1 - rake - in, -W + inset + 4 + in, roof - 1}, {c1 - rake - in, W - inset - 4 - in, roof - 1},
-                                 {c0 + rake * 0.7f + in, W - inset - 4 - in, roof - 1}};
+                                 {rear + in, W - inset - 4 - in, roof - 1}};
         hexa(m, cab, 0x0c0d0f, kPlastic);
         // Glass left in the corners of the frame.
-        m.box(c0 + rake * 0.7f, -W + inset + 3, roof - 4, c0 + rake * 0.7f + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
+        m.box(rear, -W + inset + 3, roof - 4, rear + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
     } else {
         hexa(m, glass, 0x24303c, kGlass);
     }
     // Roof: a painted panel over the glass with its edges rounded off (chamfered toward the crown), not a flat slab.
     {
-        const float r0 = c0 + rake * 0.7f - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
+        const float r0 = rear - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
         const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
                                    {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
         hexa(m, roofC, paint, kPlastic);
     }
+    if (hatchback) {
+        // A shallow spoiler over the rear glass with a high-mounted stop lamp.
+        m.box(rear - 4, -W + inset + 4, roof, rear + 3, W - inset - 4, top, paint, kPlastic, 0, false);
+        m.box(rear - 4.3f, -8, roof + 0.5f, rear - 4, 8, top - 0.5f, 0x922222, kGlass, 0, false);
+    }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
-        const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
-        m.box(mx - 2.5f, std::min(y0, y1), belt - 1, mx + 2.5f, std::max(y0, y1), roof, paint, kPlastic, 0, false);   // B pillar
+        // Door shut lines and lower trim stop short of the wheel wells.
+        const float side = sy * (W - 0.3f);
+        const float left = axles[0] + archR + 1, right = axles[1] - archR - 1;
+        for (float x : {left, mx, right}) {
+            m.box(x - 0.35f, side - 0.5f, sill + 3, x + 0.35f, side + 0.5f, belt - 8,
+                  0x222326, kRubber, 0, false);
+        }
+        m.box(left, side - 0.7f, sill + 2, right, side + 0.7f, sill + 4, 0x222326, kRubber, 0, false);
+        // Follow the glass inward to the roof. A vertical centre post
+        // would float clear of the narrower roof at its upper end.
+        auto pillar = [&](float foot, float crown, float half) {
+            const float y = sy * (W - inset), upper = y - sy * 4;
+            const float z = belt - 1;
+            const float frame[8][3] = {
+                {foot - half, y - 1, z}, {foot + half, y - 1, z},
+                {foot + half, y + 1, z}, {foot - half, y + 1, z},
+                {crown - half, upper - 1, roof}, {crown + half, upper - 1, roof},
+                {crown + half, upper + 1, roof}, {crown - half, upper + 1, roof}};
+            hexa(m, frame, paint, kPlastic);
+        };
+        pillar(c0 + 1, rear + 1, 2.0f);   // follows the hatchback's steeper back too
+        pillar(mx, mx, 2.5f);
+        pillar(c1 - 1, c1 - rake - 1, 1.5f);
         m.box(c1 - 6, sy > 0 ? W - 2 : -W - 6, belt - 2, c1 - 1, sy > 0 ? W + 6 : -W + 2, belt + 5, 0x1e1f22, kPlastic, 0, false);   // mirror
         m.box(-L + len * 0.3f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, -L + len * 0.3f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
               belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, rear
@@ -295,12 +326,14 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
         const float acr = (w % 2 == 0) ? -W + 5 : W - 5;
         const float side = (w % 2 == 0) ? -1.0f : 1.0f;
         m.wheel(along, acr, wheelR, wheelR, 6, true, 20, 0x18181a, kRubber);
-        m.wheel(along, acr + side * 1.2f, wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic);
-        m.wheel(along, acr + side * 6.6f, wheelR, wheelR * 0.16f, 0.8f, true, 8, 0x5a5e64, kPlastic);   // hub cap
+        // The backs of the hub, cap and nuts are buried in the wheel.
+        const int outward = side < 0 ? -1 : 1;
+        m.wheel(along, acr + side * 1.2f, wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic, outward);
+        m.wheel(along, acr + side * 6.6f, wheelR, wheelR * 0.16f, 0.8f, true, 8, 0x5a5e64, kPlastic, outward);   // hub cap
         for (int k = 0; k < 5; k++) {
             const float a = 6.2831853f * k / 5;
             m.wheel(along + std::cos(a) * wheelR * 0.3f, acr + side * 6.4f, wheelR + std::sin(a) * wheelR * 0.3f, wheelR * 0.05f, 0.7f, true, 6,
-                    0x303236, kPlastic);   // wheel nuts
+                    0x303236, kPlastic, outward);   // wheel nuts
         }
     }
     // Exhaust tail pipe, number-plate light and a roof aerial.
@@ -1283,11 +1316,13 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
     static std::map<uint32_t, w3d::MeshData> bodies;
     for (const Car& c : cars) {
         const uint32_t rgb = c.wrecked ? 0x1c1b1au : kCarPaints[c.paint % 5];
-        const uint32_t key = (rgb << 1) | (c.glassOut ? 1u : 0u);
+        const bool hatchback = (c.paint % 5) % 2 != 0;
+        const uint32_t key = (rgb << 2) | (hatchback ? 2u : 0u) | (c.glassOut ? 1u : 0u);
         auto it = bodies.find(key);
         if (it == bodies.end()) {
             w3d::MeshData car;
-            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut);
+            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut, hatchback,
+                    c.wrecked);
             it = bodies.emplace(key, std::move(car)).first;
         }
         placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
@@ -1691,12 +1726,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies, as the same skinned body he wore alive. #211: the
             // legacy GPU renderer too, for this floor's bodies, so a soldier no longer turns into the procedural
-            // figure as he dies. Legacy has no blended skinned pass, so there a body fading out (its last
-            // BODY_FADE_TIME seconds) is left to drawSoldier3D, and so are the other floors' bodies (drawEnemies).
+            // figure as he dies. The other floors' bodies are left to drawEnemies, with their live soldiers.
             if ((bodies || own) && skins && enemy.rag.active) {
-                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent.
-                const float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
-                if (alpha <= 0 || (!bodies && alpha < 1)) return;
+                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent. Legacy has no
+                // blended skinned pass: it keeps the body whole until it is cleared rather than swapping it for the
+                // procedural figure to fade that (#541).
+                float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
+                if (alpha <= 0) return;
+                if (!bodies) alpha = 1;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
                 const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : otherHill;
@@ -1796,7 +1833,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         const float pz=static_cast<float>(std::max(player.jumpH,supportAt(player.x,player.y,22))*WALL_WORLD_HEIGHT);
         const float pf=static_cast<float>(player.angle-orbitYaw);
         const float ph=static_cast<float>((0.52-0.2*player.crouchAmount)*WALL_WORLD_HEIGHT);
-        actors.push_back(soldiergpu::actor(pose,lookFromProfile(profile_),px,py,pz,pf,ph));
+        SoldierLook look = lookFromProfile(profile_);
+        look.nvgDown = nvgOn;
+        actors.push_back(soldiergpu::actor(pose,look,px,py,pz,pf,ph));
         if (pose.armed) {
             soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),px,py,pz,pf,ph);
         }
@@ -1856,14 +1895,14 @@ void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& o
     }
 }
 
-// C10b: see Game.h. A look is the colours appendSoldiers sends (normal and impact flash).
-std::vector<std::array<float, 18>> Game::soldierLooks() const {
-    std::vector<std::array<float, 18>> out;
+// C10b: see Game.h. A look is the equipment and colours appendSoldiers sends (normal and impact flash).
+std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
+    std::vector<w3d::SkinAppearance> out;
     auto add = [&out](const Enemy& enemy) {
         SoldierLook look = lookForEnemy(enemy);
         for (int flash = 0; flash < 2; ++flash) {
             if (flash) flashSoldier(look);
-            const auto c = soldiergpu::colors(look);
+            const w3d::SkinAppearance c{soldiergpu::colors(look), soldiergpu::style(look)};
             if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
         }
     };
@@ -1923,7 +1962,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
         if (soldierWarmLevel_ != curLevel || soldierWarmSink_ != &sink) {
             soldierWarmLevel_ = curLevel;
             soldierWarmSink_ = &sink;
-            sink.prewarmSoldiers(soldierLooks());
+            sink.prewarmAppearances(soldierLooks());
         }
         gpuSoldierActors.clear();
         skinScratch_.clear();
@@ -2179,10 +2218,12 @@ void Game::fillWorldView(w3d::View& v) const {
             toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
 
-        // Weight distance before subtracting radius so a penalty cannot boost nearby lights.
+        // Rank each fixture at its actual height. Penalise distance before
+        // subtracting the radius so a negative score cannot reward a lamp behind us.
+        p.z += dz;
         const double dx = l.x - v.ex;
         const double dy = l.y - v.ey;
-        double score = std::hypot(dx, dy);
+        double score = std::hypot(dx, dy, p.z - v.ez);
 
         // Weight down lights behind the camera (> 90 degrees off view direction)
         const double toLight = std::atan2(dy, dx);
@@ -2196,7 +2237,6 @@ void Game::fillWorldView(w3d::View& v) const {
             score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
         }
 
-        p.z += dz;
         p.floorZ = dz;
         candidates.push_back({score - l.radius, p, index, 1.0f});
     };
@@ -2299,20 +2339,6 @@ void Game::fillWorldView(w3d::View& v) const {
         }
     }
 
-    // Fade out lights that were selected but aren't anymore
-    for (int idx : prevSelected) {
-        bool stillSelected = false;
-        for (int newIdx : newSelected) {
-            if (newIdx == idx) {
-                stillSelected = true;
-                break;
-            }
-        }
-        if (!stillSelected) {
-            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
-        }
-    }
-
     prevSelected = newSelected;
 
     // Build final light list with faded strengths
@@ -2347,7 +2373,7 @@ void Game::fillWorldView(w3d::View& v) const {
         p.y = static_cast<float>(f.y);
         p.floorZ = static_cast<float>(f.rise * (kH + 0.5f));
         p.z = static_cast<float>(bl.z) + p.floorZ;
-        p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
+        p.radius = static_cast<float>(f.outside ? bl.radius : -bl.radius);
         p.r = static_cast<float>(bl.r);
         p.g = static_cast<float>(bl.g);
         p.b = static_cast<float>(bl.b);

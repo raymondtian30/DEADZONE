@@ -139,19 +139,23 @@ void limb(Model& m, V3 root, V3 joint, V3 end, V3 bendHint, const LimbStation* u
     struct Ring {
         V3 p[12], n[12];
     };
-    auto ring = [&](V3 centre, V3 axis, const LimbStation& st) {
+    auto ring = [&](V3 centre, V3 axis, const LimbStation& st, bool upperBone = true) {
         V3 front = bendOut - axis * m3::dot(bendOut, axis);
         if (m3::length(front) < 1e-6) {
             front = m3::cross(axis, std::fabs(axis.y) < 0.9 ? V3{0, 1, 0} : V3{1, 0, 0});
         }
         front = m3::normalized(front);
         const V3 across = m3::cross(axis, front);
+        const double bend = upperBone ? st.t-1 : st.t;
+        const double fold = std::max(0.0, 1.0 - std::abs(std::abs(bend)-0.15)*7.0);
+        const double seam = upper == kUpperArm && upperBone ? std::max(0.0, 1.0 - std::abs(st.t-.15)*8.0) : 0;
+        const double ease = (upperBone ? 1.0 : std::min(1.0, (1-st.t)*4)) * (.006 + .005*fold + .003*seam);
         Ring r;
         for (int i = 0; i < sides; i++) {
             const double a = 2 * kPi * i / sides, ca = std::cos(a), sa = std::sin(a);
-            const double rf = ca >= 0 ? st.out : st.in;
-            r.p[i] = centre + front * (ca * rf) + across * (sa * st.side);
-            r.n[i] = m3::normalized(front * (ca / rf) + across * (sa / st.side));
+            const double rf = (ca >= 0 ? st.out : st.in) + ease, side = st.side + ease;
+            r.p[i] = centre + front * (ca * rf) + across * (sa * side);
+            r.n[i] = m3::normalized(front * (ca / rf) + across * (sa / side));
         }
         return r;
     };
@@ -169,14 +173,16 @@ void limb(Model& m, V3 root, V3 joint, V3 end, V3 bendHint, const LimbStation* u
     rings.push_back(ring(joint, jointAxis, limbAt(upper, nUpper, 1.0)));
     for (int k = 1; k < nt; k++) {   // the lower bone, from the joint on
         centres.push_back(lerp(joint, end, ts[k]));
-        rings.push_back(ring(centres.back(), d2, limbAt(lower, nLower, ts[k])));
+        rings.push_back(ring(centres.back(), d2, limbAt(lower, nLower, ts[k]), false));
     }
     for (size_t k = 0; k + 1 < rings.size(); k++) {
         for (int i = 0; i < sides; i++) {
             const int j = (i + 1) % sides;
             const V3 p[4] = {rings[k].p[i], rings[k].p[j], rings[k + 1].p[j], rings[k + 1].p[i]};
             const V3 n[4] = {rings[k].n[i], rings[k].n[j], rings[k + 1].n[j], rings[k + 1].n[i]};
-            m.face(4, p, n, c);
+            const bool seam = upper == kUpperArm && k == 0;
+            const bool crease = k == static_cast<size_t>(nt - 1);
+            m.face(4, p, n, seam || crease ? scaled(c, .79) : c);
         }
     }
     // Domed ends: a fan to a point a little beyond each end.
@@ -523,6 +529,7 @@ static void addTorso(Model& up, const SoldierLook& lk, int detail) {
         up.ellipsoid({s * 0.118, 0.272, 0.0}, {0.052, 0.046, 0.058}, 8, 5, lk.uniform);   // shoulders
     }
     plain(up);
+    up.cylinder({0, .078, 0}, {0, .096, 0}, .107, .1, 12, lk.uniformDark);
     up.box({-0.1, 0.045, -0.067}, {0.1, 0.08, 0.067}, gear);   // belt
     if (detail) {
         up.box({-0.014, 0.05, 0.067}, {0.014, 0.075, 0.072}, RGBA(120, 116, 100));   // buckle
