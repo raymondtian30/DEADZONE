@@ -9,6 +9,7 @@
 #include "core/Cosmetics.h"
 #include "game/Game.h"
 #include "gfx/GunModels.h"
+#include "gfx/SoldierGpu.h"
 
 using m3::Mat3;
 using m3::Model;
@@ -355,14 +356,22 @@ Model buildHead(const SoldierLook& lk, int detail) {
     h.bevel = detail >= 2 ? 0.004 : 0.0;
     const RGBA skin = lk.skin;
     const RGBA wrap = lk.face == 1 ? lk.gear : skin;   // balaclava
-    const bool realFace = detail >= 1 && lk.face != 1 && appendRealFace(h, skin);
+    // At inspection distance the cropped MHHD surface exposes its open
+    // jaw and overlaps the visor. Use a closed skull and jaw with a known
+    // brow depth so the eyewear can wrap around them without intersections.
+    const bool realFace = detail == 1 && lk.face != 1 && appendRealFace(h, skin);
     if (!realFace) {
-        h.ellipsoid({0, 0, 0}, {0.056, 0.068, 0.062}, 12, 8, wrap);
-        h.ellipsoid({0, -0.034, 0.014}, {0.046, 0.04, 0.05}, 10, 6, wrap);   // jaw and chin
-        h.box({-0.008, -0.022, 0.054}, {0.008, 0.01, 0.072}, scaled(skin, 0.94));   // nose
+        const int sides = detail >= 2 ? 20 : 10;
+        h.ellipsoid({0, 0.003, -0.004}, {0.056, 0.068, 0.064}, sides, sides / 2, wrap);
+        h.ellipsoid({0, -0.026, 0.012}, {0.049, 0.045, 0.046}, sides, sides / 2, wrap);
+        if (lk.face != 1 && lk.face != 2) {
+            h.ellipsoid({0, -0.017, 0.057}, {0.009, 0.019, 0.011}, 10, 6, scaled(skin, 0.96));
+            h.ellipsoid({0, -0.029, 0.061}, {0.011, 0.007, 0.011}, 10, 6, scaled(skin, 0.91));
+            h.ellipsoid({0, -0.044, 0.054}, {0.016, 0.0025, 0.003}, 12, 4, scaled(skin, 0.63));
+        }
     }
     if (lk.face == 1) {
-        h.box({-0.042, 0.0, 0.05}, {0.042, 0.024, 0.063}, skin);   // eye slit
+        h.ellipsoid({0, -0.006, 0.047}, {0.042, 0.014, 0.014}, 12, 6, skin);
     }
     if (lk.face == 2) {   // scarf pulled up over the nose
         h.ellipsoid({0, -0.03, 0.016}, {0.06, 0.048, 0.064}, 10, 6, scaled(lk.vest, 0.95));
@@ -379,10 +388,20 @@ Model buildHead(const SoldierLook& lk, int detail) {
     if (!nvgDown) {
         // Shooting glasses (or the darker sunglasses): a wraparound band across the eyes.
         const RGBA lens = lk.face == 3 ? RGBA(6, 6, 9) : RGBA(16, 24, 28);
-        h.box({-0.05, 0.0, 0.05}, {0.05, 0.026, 0.066}, lens);
-        if (detail) {
-            h.box({-0.044, 0.016, 0.0661}, {-0.012, 0.022, 0.0665}, RGBA(90, 128, 136));   // glint
+        const double front = realFace ? 0.075 : 0.068;
+        const RGBA frame(24, 26, 27);
+        for (int side : {-1, 1}) {
+            const double x = side * 0.026;
+            h.ellipsoid({x, -0.006, front}, {0.025, 0.014, 0.006}, 12, 6, frame);
+            h.ellipsoid({x, -0.006, front + 0.003}, {0.022, 0.011, 0.005}, 12, 6, lens);
+            h.cylinder({side * 0.048, -0.003, front}, {side * 0.058, -0.002, 0.004},
+                       0.003, 0.003, 6, frame);
+            if (detail) {
+                h.ellipsoid({x - 0.005, -0.002, front + 0.0075}, {0.009, 0.0015, 0.001},
+                            8, 4, RGBA(90, 128, 136));
+            }
         }
+        h.cylinder({-0.008, -0.004, front}, {0.008, -0.004, front}, 0.003, 0.003, 6, frame);
     }
     const bool hat = lk.helmetStyle == 1 || lk.helmetStyle == 5;
     if (!hat) {
@@ -542,7 +561,10 @@ static void addTorso(Model& up, const SoldierLook& lk, int detail) {
             up.cylinder({pw * 0.6, 0.31, -0.13}, {pw * 0.75, 0.52, -0.15}, 0.004, 0.003, 4, RGBA(26, 26, 28));
         }
     }
-    up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
+    const RGBA neck = lk.face == 1 ? lk.gear : scaled(lk.skin, 0.88);
+    up.cylinder({0, 0.293, 0}, {0, 0.382, 0.008}, 0.048, 0.036, 12, neck);
+    up.cylinder({0, 0.281, 0}, {0, 0.333, 0.004}, 0.078, 0.053, 14, lk.uniformDark);
+    up.cylinder({0, 0.326, 0.004}, {0, 0.337, 0.004}, 0.059, 0.056, 14, lk.uniform);
 }
 
 uint64_t soldierLookKey(const SoldierLook& look) {
@@ -733,23 +755,8 @@ namespace {
 Model soldierWeapon(const SoldierPose& p, int /*detail*/, const Model& rifle) {
     Model out;
     if (!p.armed) return out;
-    const double sp = std::clamp(p.speed01, 0.0, 1.0);
-    const double run = std::clamp(p.run, 0.0, 1.0) * sp;
-    const double raise = std::clamp(p.raise, 0.0, 1.0);
-    const double carry = run * (1 - raise);
-    const double hold = std::sin(p.idle * 1.3) * 0.012 + std::sin(p.idle * 1.7) * 0.009;
-    double down = lerp(lerp(0.6, 0.32, carry), -p.aimPitch, raise) + hold * (0.4 + 0.6 * raise);
-    down += std::cos(2 * p.walk) * lerp(0.025, 0.05, run) * sp * (1 - 0.6 * raise);
-    down -= 0.24 * run * raise;
-    const double yaw = lerp(lerp(-0.42, -0.62, carry), -0.05, raise)
-                     + std::sin(p.idle * 0.9 + 0.7) * 0.016
-                     + std::sin(p.walk) * 0.05 * sp * (1 - 0.7 * raise);
-    const Mat3 R = Mat3::rotY(yaw) * Mat3::rotX(-down);
-    V3 butt = lerp(lerp(V3{0.1, 0.18, 0.1}, V3{0.08, 0.23, 0.12}, carry), V3{0.06, 0.25, 0.08}, raise);
-    butt.y += (std::fabs(std::cos(p.walk)) - 0.5) * 0.014 * sp * (1 + run);
-    Model gun;
-    gun.appendXf(rifle, R, butt);
-    out.appendXf(gun, Mat3::rotZ(-p.lean * 0.22), {0, 0.49 - 0.2 * std::clamp(p.crouch, 0.0, 1.0), 0});
+    const auto carry = soldiergpu::carryFrame(p);
+    out.appendXf(rifle, carry.r, carry.t);
     return out;
 }
 }

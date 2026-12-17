@@ -201,6 +201,9 @@ void MapGenerator::dropStreetPropsIndoors() {
             for (const BuildingInfo& b : buildings_) {
                 indoors = indoors || b.r.contains(r.x + r.width / 2.0, r.y + r.height / 2.0);
             }
+            for (const Shed& s : sheds_) {   // (a warehouse hall too: the scatter's cars and containers stay outside)
+                indoors = indoors || (s.r.contains(r.x + r.width / 2.0, r.y + r.height / 2.0) && !(s.cars && m == WallMat::Car));
+            }
         }
         return indoors;
     });
@@ -292,6 +295,7 @@ void MapGenerator::refitInteriors() {
         // puts a doorway in front of a flight, or leaves part of the floor out of reach of it, is tried again; after
         // many tries the floor is one open room.
         const Rng mainStream = rand_;
+        const double shellReach = flights.empty() ? reachFromOutside(L, b.r) : 1.0;   // (0 for a shell with no way in)
         const double scale = b.kind == BuildingKind::Shop || b.kind == BuildingKind::Bar ? 1.6
                 : b.kind == BuildingKind::Workshop || b.kind == BuildingKind::Storehouse ? 1.4
                 : b.kind == BuildingKind::House ? 0.85 : 1.0;
@@ -339,6 +343,9 @@ void MapGenerator::refitInteriors() {
             for (const Stair* st : flights) {
                 good = good && openingsCrowdedByStair(L, st->rect) == 0 && reachShare(L, b.r, st->rect, st->up) >= 0.9;
             }
+            // (With no flight, the floor must be reached from the street instead, as well as the bare shell is: no
+            // room shut off by partitions or furniture.)
+            good = good && (!flights.empty() || reachFromOutside(L, b.r) >= std::min(0.9, shellReach));
             if (good) {
                 break;
             }
@@ -531,6 +538,7 @@ void MapGenerator::buildWarehouse() {
          {{hall.y + 34 + 200 + rand_.nextInt(std::max(1, annexY1 - hall.y - 500)), 150, false},
           randomGap(annexY1 + 40, hall.y + hall.height - 34, kDoorReserve)});
     L.zones.push_back({hall, ZoneType::Warehouse});
+    sheds_.push_back({hall});
     warehouseRacks({hall.x + 34, hall.y + 34, hall.width - 68, hall.height - 68});
     // Staging area by the loading bays: pallets of goods waiting to ship.
     scatter({hall.x + 120, hall.y + hall.height - 300, hall.width - 240, 230}, range(5, 7), kCrates | kBoxes, 70);
@@ -946,6 +954,9 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
     }
     runTint_ = 0;
     L.zones.push_back({r, zone});
+    if (zone == ZoneType::Warehouse) {
+        sheds_.push_back({r});
+    }
 
     IRect in{r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT};
     officeRooms_ = zone == ZoneType::Interior;
@@ -1581,7 +1592,7 @@ void MapGenerator::furnishOffice(const Room& room) {
 }
 
 // One piece of furniture (w by h, either way round) somewhere in a room, clear of walls, doors and what is there.
-bool MapGenerator::placeFurniture(const IRect& a, int w, int h, WallMat m, float height, int clearance) {
+bool MapGenerator::placeFurniture(const IRect& a, int w, int h, WallMat m, float height, int clearance, uint8_t tint) {
     // (In a narrow room the last tries leave less room round it, still a body's width, and keep only 90 units off
     // a doorway instead of 170: see placeLoose.)
     for (int tries = 0; tries < 40; tries++) {
@@ -1593,11 +1604,30 @@ bool MapGenerator::placeFurniture(const IRect& a, int w, int h, WallMat m, float
         }
         const IRect r{a.x + 60 + rand_.nextInt(a.width - 120 - pw), a.y + 60 + rand_.nextInt(a.height - 120 - ph), pw, ph};
         if (loose ? canPlaceLoose(r, std::min(clearance, 45)) : canPlace(r, clearance)) {
-            wall(r, m, 0, height);
+            wall(r, m, tint, height);
             return true;
         }
     }
-    return false;
+    // Last, for a room only about 250 wide or one mostly taken by a stair hall and its doorways' approaches: every
+    // spot on a 10-unit grid as little as 30 off the walls with 20 round it, one of those that fit picked at random.
+    // (A random try rarely lands in the one narrow strip left; the piece then stands near a wall.)
+    std::vector<IRect> fits;
+    for (int turn = 0; turn < 2; turn++) {
+        const int pw = turn ? h : w, ph = turn ? w : h;
+        for (int y = a.y + 30; y + ph <= a.y + a.height - 30; y += 10) {
+            for (int x = a.x + 30; x + pw <= a.x + a.width - 30; x += 10) {
+                const IRect r{x, y, pw, ph};
+                if (canPlaceLoose(r, std::min(clearance, 20))) {
+                    fits.push_back(r);
+                }
+            }
+        }
+    }
+    if (fits.empty()) {
+        return false;
+    }
+    wall(fits[static_cast<size_t>(rand_.nextInt(static_cast<int>(fits.size())))], m, tint, height);
+    return true;
 }
 
 // A room of a building that is not an office: what stands in it says what the building is.
@@ -1619,7 +1649,7 @@ void MapGenerator::furnishRoom(const Room& room) {
         case BuildingKind::House:
             // Carpet in every room; a table, and a cupboard's worth of boxes in the bigger ones.
             paintRect(rug, kPaintCarpetSand);
-            placeFurniture(a, 110, 70, WallMat::Desk, 0.24f, 70);
+            placeFurniture(a, 110, 70, WallMat::Desk, 0.24f, 70, static_cast<uint8_t>(Furniture::Table));
             if (!small) {
                 cover(kBoxes);
             }
@@ -1634,14 +1664,14 @@ void MapGenerator::furnishRoom(const Room& room) {
             for (int k = 0; k < 3; k++) {
                 placeFurniture(a, 170, 32, WallMat::Rack, 0.5f, 75);
             }
-            placeFurniture(a, 170, 48, WallMat::Desk, 0.3f, 75);
+            placeFurniture(a, 170, 48, WallMat::Desk, 0.3f, 75, static_cast<uint8_t>(Furniture::Counter));
             break;
         case BuildingKind::Clinic:
             // Blue floor, two beds to a ward, a water cooler.
             paintRect(rug, kPaintCarpetBlue);
-            placeFurniture(a, 150, 62, WallMat::Desk, 0.2f, 70);
+            placeFurniture(a, 150, 62, WallMat::Desk, 0.2f, 70, static_cast<uint8_t>(Furniture::Bed));
             if (!small) {
-                placeFurniture(a, 150, 62, WallMat::Desk, 0.2f, 70);
+                placeFurniture(a, 150, 62, WallMat::Desk, 0.2f, 70, static_cast<uint8_t>(Furniture::Bed));
                 cover(kCooler);
             }
             break;
@@ -1651,9 +1681,9 @@ void MapGenerator::furnishRoom(const Room& room) {
                 cover(kBoxes);
                 break;
             }
-            placeFurniture(a, 230, 46, WallMat::Desk, 0.34f, 80);
+            placeFurniture(a, 230, 46, WallMat::Desk, 0.34f, 80, static_cast<uint8_t>(Furniture::Counter));
             for (int k = 0; k < 3; k++) {
-                placeFurniture(a, 64, 64, WallMat::Desk, 0.24f, 75);
+                placeFurniture(a, 64, 64, WallMat::Desk, 0.24f, 75, static_cast<uint8_t>(Furniture::Table));
             }
             break;
         case BuildingKind::Workshop:
@@ -1663,7 +1693,7 @@ void MapGenerator::furnishRoom(const Room& room) {
                 paintRect({a.x + 40, a.y + a.height - 40 - PAINT_CELL, a.width - 80, PAINT_CELL}, kPaintHazard);
                 placeFurniture(a, 170, 34, WallMat::Rack, 0.82f, 75);
             }
-            placeFurniture(a, 150, 56, WallMat::Desk, 0.3f, 70);
+            placeFurniture(a, 150, 56, WallMat::Desk, 0.3f, 70, static_cast<uint8_t>(Furniture::Bench));
             cover(kCrates);
             break;
         case BuildingKind::Storehouse:
@@ -1881,6 +1911,17 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             IRect r{x, y, 26, 26};
             if (!canPlace(r, std::min(clearance, 60))) {
                 return false;
+            }
+            // Not in a carriageway: a pole there is driven through (and stops a body a car throws), #453 CI.
+            for (const Road& road : L.roads) {
+                const double cx = x + 13.0, cy = y + 13.0;
+                const double dx = road.b.x - road.a.x, dy = road.b.y - road.a.y, len = std::hypot(dx, dy);
+                if (len < 1) continue;
+                const double along = ((cx - road.a.x) * dx + (cy - road.a.y) * dy) / len;
+                const double across = std::fabs((cx - road.a.x) * dy - (cy - road.a.y) * dx) / len;
+                if (along > -road.half && along < len + road.half && across < road.half + 13) {
+                    return false;
+                }
             }
             // A street lamp: a slim pole, full height, glows at night. It keeps the old 26-unit footprint for
             // clearance but is only 10 wide, so it does not hide a facade (or its second storey) behind it.
@@ -2440,6 +2481,60 @@ double MapGenerator::reachShare(const MapLayout& L, const IRect& f, const IRect&
     int open = 0;
     for (uint8_t b : blocked) {
         open += !b;
+    }
+    return open > 0 ? static_cast<double>(reached) / open : 1.0;
+}
+
+double MapGenerator::reachFromOutside(const MapLayout& L, const IRect& shell) {
+    constexpr int kCell = 20, kRing = 60;
+    const IRect f{shell.x - kRing, shell.y - kRing, shell.width + 2 * kRing, shell.height + 2 * kRing};
+    const IRect in{shell.x + kOuterT, shell.y + kOuterT, shell.width - 2 * kOuterT, shell.height - 2 * kOuterT};
+    const int gw = f.width / kCell, gh = f.height / kCell;
+    if (gw <= 2 || gh <= 2) {
+        return 1.0;
+    }
+    std::vector<uint8_t> blocked(static_cast<size_t>(gw) * gh, 0), seen(blocked.size(), 0);
+    std::vector<int> stack;
+    for (int y = 0; y < gh; y++) {
+        for (int x = 0; x < gw; x++) {
+            const IRect c{f.x + x * kCell + kCell / 2 - 22, f.y + y * kCell + kCell / 2 - 22, 44, 44};
+            bool b = false;
+            for (size_t w = 0; w < L.walls.size() && !b; w++) {
+                b = !(L.wallTint[w] & kTintStep) && L.walls[w].intersects(c);
+            }
+            const size_t k = static_cast<size_t>(y) * gw + x;
+            blocked[k] = b;
+            if (!b && (x == 0 || y == 0 || x == gw - 1 || y == gh - 1)) {
+                seen[k] = 1;
+                stack.push_back(static_cast<int>(k));
+            }
+        }
+    }
+    while (!stack.empty()) {
+        const int k = stack.back();
+        stack.pop_back();
+        const int x = k % gw, y = k / gw;
+        const int nb[4][2] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+        for (const auto& n : nb) {
+            if (n[0] < 0 || n[1] < 0 || n[0] >= gw || n[1] >= gh) {
+                continue;
+            }
+            const size_t j = static_cast<size_t>(n[1]) * gw + n[0];
+            if (!blocked[j] && !seen[j]) {
+                seen[j] = 1;
+                stack.push_back(n[1] * gw + n[0]);
+            }
+        }
+    }
+    int open = 0, reached = 0;
+    for (int y = 0; y < gh; y++) {
+        for (int x = 0; x < gw; x++) {
+            const size_t k = static_cast<size_t>(y) * gw + x;
+            if (!blocked[k] && in.contains(f.x + x * kCell + kCell / 2.0, f.y + y * kCell + kCell / 2.0)) {
+                open++;
+                reached += seen[k];
+            }
+        }
     }
     return open > 0 ? static_cast<double>(reached) / open : 1.0;
 }

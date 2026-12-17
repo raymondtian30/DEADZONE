@@ -87,7 +87,8 @@ struct PointLight {
     float floorZ = 0;   // base of the storey containing this light
 };
 
-constexpr int kSoldierBones = 15;
+constexpr int kBindBones = 15; // MHSK v1
+constexpr int kSoldierBones = kBindBones + 4; // two finger joints per hand
 struct SkinActor {
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
@@ -186,6 +187,9 @@ public:
     // while the GPU draws; finish() waits for the pixels and fills the buffers (false: nothing was submitted).
     virtual void submit(const View& view) = 0;
     virtual bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) = 0;
+    // The last finished frame's colour as an OpenGL texture (rows bottom-up, alpha marks ground), valid until the
+    // next submit; 0 when there is none. Drawing it saves uploading rgbaOut again (#205).
+    virtual unsigned colorTexture() const { return 0; }
 };
 
 std::unique_ptr<WorldRenderer> makeWorldRenderer(const std::string& assetsDir);
