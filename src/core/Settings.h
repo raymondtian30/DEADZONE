@@ -3,6 +3,8 @@
 #include <string>
 
 #include "core/Balance.h"
+#include "core/Config.h"
+
 #include "core/Lens.h"
 #include "core/Mix.h"
 #include "core/Rgba.h"
@@ -73,7 +75,18 @@ const char* actionName(int a);
 bool heldAction(int a);   // held down rather than pressed: never bindable to the mouse wheel
 int defaultKey(int a);
 
+enum DisplayMode { DISPLAY_WINDOWED = 0, DISPLAY_BORDERLESS, DISPLAY_FULLSCREEN, DISPLAY_MODE_COUNT };
+struct WindowResolution { int width, height; };
+// Keep entries stable: the saved setting is an index into this table.
+inline constexpr WindowResolution kWindowResolutions[] = {
+    {960, 640}, {cfg::WIDTH, cfg::HEIGHT}, {1280, 720}, {1600, 900}, {1920, 1080}
+};
+inline constexpr int kWindowResolutionCount = sizeof(kWindowResolutions) / sizeof(kWindowResolutions[0]);
+inline constexpr int kDefaultWindowResolution = 1;
+
 struct Settings {
+    int displayMode = DISPLAY_WINDOWED;
+    int windowResolution = kDefaultWindowResolution;
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
     double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
@@ -110,6 +123,9 @@ struct Settings {
     bool classicHud() const { return hud == HUD_CLASSIC; }
 
     int keys[ACTION_COUNT];
+    int padKeys[ACTION_COUNT];
+    void resetPad();
+    void rebindPad(int action, int code);
     // Not saved. load() sets them when the file was from an older version (it is saved again in the new format) and
     // when that left one of the player's actions unbound because its new default was already taken (the menu shows a
     // notice until the KEYBINDS page is opened).

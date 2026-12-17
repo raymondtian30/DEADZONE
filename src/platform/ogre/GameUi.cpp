@@ -64,6 +64,19 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
         return true;
     }
     if (size.logicalWidth <= 0 || size.logicalHeight <= 0) return true;
+    if ((frame.down.count(menuInput::KEY_LEFT_ALT) || frame.down.count(menuInput::KEY_RIGHT_ALT)) &&
+        std::find(frame.pressedCodes.begin(), frame.pressedCodes.end(), menuInput::KEY_ENTER) != frame.pressedCodes.end()) {
+        auto prefs = game_.settings();
+        if (prefs.displayMode == settings::DISPLAY_FULLSCREEN) {
+            prefs.displayMode = windowMode_;
+        } else {
+            windowMode_ = prefs.displayMode;
+            prefs.displayMode = settings::DISPLAY_FULLSCREEN;
+        }
+        game_.setSettings(prefs);
+        game_.saveSettings();
+        return true;  // consume Enter before deployment or a menu selection
+    }
     const float sx = float(cfg::WIDTH) / size.logicalWidth;
     const float sy = float(cfg::HEIGHT) / size.logicalHeight;
     frame.pointerX *= sx;
@@ -107,11 +120,24 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             game_.setInput(frame.held);
             handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
                              frame.released[settings::ACT_FIRE]);
-            game_.addMouseLook(frame.lookX, frame.lookY);
+            {
+                // Third person: the orbit binding (or aim with empty hands) drags the camera round, as in the legacy
+                // loop, instead of turning the player (#557).
+                const auto& keys = game_.settings().keys;
+                const bool orbit = game_.orbitAllowed()
+                    && (pad::reader().actionDown(settings::ACT_ORBIT)
+                        || frame.down.count(keys[settings::ACT_ORBIT]) > 0
+                        || (game_.unarmed() && (frame.held.aimHeld || frame.down.count(keys[settings::ACT_AIM]) > 0)));
+                if (orbit) {
+                    game_.addOrbit(frame.lookX, frame.lookY);
+                } else {
+                    game_.addMouseLook(frame.lookX, frame.lookY);
+                }
+            }
             game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
                 game_.requestProfileSave();
-                debrief_.open();
+                debrief_.open(false, game_.canRetryCheckpoint());   // RETRY FROM CHECKPOINT after a death (#556)
                 screen_ = Screen::Debrief;
             }
         }
@@ -123,6 +149,9 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             pendingLoad_ = MenuLoad::Backdrop;   // built behind a LOADING frame
             menu_.openTab(0);
             screen_ = Screen::Menu;
+        } else if (a == MenuAction::RetryCheckpoint && game_.retryFromCheckpoint()) {
+            game_.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+            screen_ = Screen::Playing;
         } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
             game_.requestProfileSave();
             const int n = MapGenerator::kLayoutCount;
@@ -148,9 +177,11 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
         auto edited = game_.settings();
         action = settings_.update(edited);
         if (action == MenuAction::SettingsChanged) {
+            const bool display = game_.settings().displayMode != edited.displayMode ||
+                                 game_.settings().windowResolution != edited.windowResolution;
             volumePreview_.observe(game_.settings(), edited);
             game_.setSettings(edited);
-            if (!menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
+            if (display || !menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
         } else if (action == MenuAction::Back) {
             game_.saveSettings();
             screen_ = settingsFrom_;

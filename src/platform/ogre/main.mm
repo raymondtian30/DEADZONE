@@ -849,6 +849,15 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
 
     platform::SdlInput input(parent);
     auto previousSize = input.size();
+    int appliedMode = -1, appliedResolution = -1;
+    auto applyDisplay = [&]() {
+        const auto& prefs = ui->bindings();
+        if (appliedMode == prefs.displayMode && appliedResolution == prefs.windowResolution) return;
+        appliedMode = prefs.displayMode;
+        appliedResolution = prefs.windowResolution;
+        if (!input.applyDisplay(prefs)) std::cerr << "Display change failed: " << SDL_GetError() << '\n';
+    };
+    applyDisplay();
     bool focused = (SDL_GetWindowFlags(parent) & SDL_WINDOW_INPUT_FOCUS) != 0;
     unsigned lastWidth = 0, lastHeight = 0;
     for (;;) {
@@ -861,6 +870,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
             }
             const auto size = input.size();
             if (!ui->update(frame, size)) return;
+            applyDisplay();
             if (!input.setMouseCapture(ui->playing() && frame.focused))
                 std::cerr << "Mouse capture failed: " << SDL_GetError() << '\n';
             if (size.logicalWidth != previousSize.logicalWidth || size.logicalHeight != previousSize.logicalHeight ||
