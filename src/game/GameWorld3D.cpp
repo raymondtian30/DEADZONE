@@ -323,12 +323,14 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
         const float acr = (w % 2 == 0) ? -W + 5 : W - 5;
         const float side = (w % 2 == 0) ? -1.0f : 1.0f;
         m.wheel(along, acr, wheelR, wheelR, 6, true, 20, 0x18181a, kRubber);
-        m.wheel(along, acr + side * 1.2f, wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic);
-        m.wheel(along, acr + side * 6.6f, wheelR, wheelR * 0.16f, 0.8f, true, 8, 0x5a5e64, kPlastic);   // hub cap
+        // The backs of the hub, cap and nuts are buried in the wheel.
+        const int outward = side < 0 ? -1 : 1;
+        m.wheel(along, acr + side * 1.2f, wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic, outward);
+        m.wheel(along, acr + side * 6.6f, wheelR, wheelR * 0.16f, 0.8f, true, 8, 0x5a5e64, kPlastic, outward);   // hub cap
         for (int k = 0; k < 5; k++) {
             const float a = 6.2831853f * k / 5;
             m.wheel(along + std::cos(a) * wheelR * 0.3f, acr + side * 6.4f, wheelR + std::sin(a) * wheelR * 0.3f, wheelR * 0.05f, 0.7f, true, 6,
-                    0x303236, kPlastic);   // wheel nuts
+                    0x303236, kPlastic, outward);   // wheel nuts
         }
     }
     // Exhaust tail pipe, number-plate light and a roof aerial.

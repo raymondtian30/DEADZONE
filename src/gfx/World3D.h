@@ -73,7 +73,7 @@ struct MeshData {
     // at the middle fading to nothing at the rim. Drawn in the veil pass.
     void veilSpeck(const float* c, const float* right, const float* up, float r, uint32_t rgb, uint8_t alpha);
     // Cylinder lying along x or y (wheels).
-    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
+    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m, int exposedSide = 0);
     // One flat quad, corners in order, with its normal.
     void quad(const float* p0, const float* p1, const float* p2, const float* p3, const float* n, uint32_t rgb, Mat m,
               float glow = 0, uint8_t alpha = 255);
