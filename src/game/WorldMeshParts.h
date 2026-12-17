@@ -20,7 +20,8 @@ void hexa(w3d::MeshData& m, const float c[8][3], uint32_t rgb, w3d::Mat mat, flo
 // A colour scaled toward black (k < 1) or white-ish (k > 1), channels clamped.
 uint32_t shade32(uint32_t c, float k);
 // A parked car's body along +x, centred on the origin (glassOut: its windows broken).
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut = false, bool wrecked = false);
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut = false,
+             bool hatchback = false, bool wrecked = false);
 // Appends src to m turned by angle (about z) and moved to (x, y).
 void placeMesh(w3d::MeshData& m, const w3d::MeshData& src, float x, float y, float angle);
 
