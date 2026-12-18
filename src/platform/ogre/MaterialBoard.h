@@ -31,6 +31,7 @@ inline uint32_t tint(int mat) {
     case w3d::kGlass: return 0x9fc8d8;
     case w3d::kWater: return 0x2f5f7f;
     case w3d::kFoliage: return 0x4f7f3f;
+    case w3d::kCarPaint: return 0xb02a2a;
     default: return 0xb8b2a8;
     }
 }
