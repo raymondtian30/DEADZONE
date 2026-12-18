@@ -976,7 +976,7 @@ void Game::updateWellFire(double dt) {
         const int dz = s.up ? 1 : -1;
         std::vector<Enemy>& there = levels[static_cast<size_t>(s.toLevel)].enemies;
         for (Enemy& e : there) {
-            if (e.dead || std::hypot(e.x - c.x, e.y - c.y) > 1600) {
+            if (e.dead || e.surrendered || std::hypot(e.x - c.x, e.y - c.y) > 1600) {   // (#762: hands up: no sight, no fire)
                 continue;
             }
             // The same eyes as on your own floor (perceive): no sight while blinded or not yet reached, a range
