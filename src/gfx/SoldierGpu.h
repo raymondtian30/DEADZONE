@@ -20,6 +20,8 @@ void append(w3d::MeshData& dst, const m3::Model& model, float x, float y, float 
 w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, float y,
                      float floorZ, float facing, float height);
 
+w3d::SkinStyle style(const SoldierLook& look);
+
 // The six region colours (uniform, pants, vest, helmet, gear, skin; RGB 0..1) as SkinActor::colors holds them.
 std::array<float, 18> colors(const SoldierLook& look);
 
