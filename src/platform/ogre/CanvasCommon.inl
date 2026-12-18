@@ -51,6 +51,10 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
     drawPixelsRegion(rgba, 0, 0, w, h, w, h, smooth);
 }
 
+bool Canvas::drawGlTexture(unsigned, int, int, bool) { return false; }   // (no GL here: drawPixels)
+bool Canvas::canDrawGl() const { return false; }
+bool Canvas::drawGlTextureMasked(unsigned, int, int, int, int, int, int, const uint8_t*, bool) { return false; }
+
 void Canvas::drawPixelsRegion(const uint32_t* rgba, int x, int y, int w, int h, int fullW, int fullH,
                               bool smooth) {
     if (!rgba || x < 0 || y < 0 || w <= 0 || h <= 0 || x > fullW-w || y > fullH-h) return;
