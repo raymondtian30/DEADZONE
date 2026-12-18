@@ -445,7 +445,9 @@ void Game::updateCars(double dt) {
         // The engine: a short run of it replayed under the car, louder and higher as it goes faster.
         c.engineT -= dt;
         if (c.engineT <= 0) {
-            c.engineT = 1.25 + rand.nextDouble() * 0.05;
+            // The 1.4 s run fades in and out over 120 ms at each end (equal power): the next copy starts as this
+            // one fades out, so the loop has no click and no swell (#32). A little jitter keeps cars out of step.
+            c.engineT = 1.28 + rand.nextDouble() * 0.01;
             const double k = std::min(1.0, c.speed / bal::CAR_SPEED);
             playAt(sfx.carEngine, c.x, c.y, 0.25 + 0.45 * k, 1600, 0.8 + 0.45 * k);
         }
