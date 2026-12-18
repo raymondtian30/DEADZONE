@@ -161,6 +161,16 @@ struct GameTest {
         }
         return SIZE_MAX;
     }
+    // How often the static mesh's map part was built (#31: an upper floor coming or changing does not rebuild it).
+    int staticBaseBuilds() const { return game.gpuBaseBuilds_; }
+    // Break pane `key` on level i without the sound or the glass (changes that floor's look signature).
+    void markPaneBroken(size_t i, int key) { game.levels[i].brokenPanes.insert(key); }
+    // The upper floors drawn from the street now, by level.
+    std::vector<int> upperLevelsDrawn() const {
+        std::vector<int> out;
+        for (const auto& u : game.uppers_) out.push_back(u.level);
+        return out;
+    }
     // The other floor drawn with this one (-1 none), and a level's paint codes.
     int otherFloorDrawn() const { return game.belowLevel == game.curLevel ? game.otherLevel : -1; }
     const std::vector<uint8_t>& paintCodes() const { return game.paint; }

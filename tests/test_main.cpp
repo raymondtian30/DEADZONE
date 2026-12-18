@@ -16238,7 +16238,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
         {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
-        {WallMat::Car, 2232, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
@@ -18985,6 +18985,26 @@ TEST(ogre_world_resends_the_level_after_a_pane_breaks_and_sends_doors_every_fram
     w3d::MeshData again;
     t.syncDynamicMeshInto(again);   // sent every frame, the same while nothing moves
     CHECK(again.idx.size() == doors.idx.size() && again.v.size() == doors.v.size());
+}
+
+// #31: an upper floor seen from the street that changes (a pane breaks up there) or comes within reach is put on the
+// static mesh again without rebuilding the map's own mesh (that rebuild was a hitch of about 430 ms on TOWN).
+TEST(an_upper_floor_changing_does_not_rebuild_the_whole_static_mesh) {
+    GameTest t(3, 1);
+    t.game.standOutsideStoreyBuilding();   // in the street, facing a building with an upper floor
+    w3d::MeshData first, second;
+    CHECK(t.syncStaticMeshInto(first));
+    const int builds = t.staticBaseBuilds();
+    const std::vector<int> uppers = t.upperLevelsDrawn();
+    CHECK(!uppers.empty());
+    if (uppers.empty()) return;
+    t.markPaneBroken(static_cast<size_t>(uppers[0]), 999999);
+    CHECK(t.syncStaticMeshInto(second));   // the upper floor's look changed: the mesh is sent again
+    CHECK_MSG(t.staticBaseBuilds() == builds, "map mesh built %d times, was %d", t.staticBaseBuilds(), builds);
+    CHECK(!second.idx.empty() && second.idx.size() % 3 == 0);
+    CHECK(std::all_of(second.idx.begin(), second.idx.end(), [&](uint32_t i) { return i < second.v.size(); }));
+    w3d::MeshData third;
+    CHECK(!t.syncStaticMeshInto(third));   // nothing changed since: nothing is sent
 }
 
 // ---- W03b: the grouping checked against an independent pass over the source triangles
