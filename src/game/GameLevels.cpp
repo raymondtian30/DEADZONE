@@ -920,7 +920,6 @@ bool Game::flyWellRound(Bullet& bullet) {
         }
         const bool head = h > 0.74;
         strikeOtherEnemy(level, i, bullet.damage * enemyHitMult(enemy, head), head);
-        shotsHit++;
         confirmHit(bullet, head, levels[static_cast<size_t>(level)].enemies[i].dead);
         return false;
     }

@@ -123,15 +123,12 @@ void Game::carHits(Car& c) {
             throwClear(player.x, player.y, ly, player.knockVX, player.knockVY);
             player.carHitT = 1.0;
             c.speed *= 0.3;   // the driver stands on the brakes
-            const bool wasAlive = player.health > 0;
             const double m = std::min(1.0, moving);
             player.health = std::max(0.0, player.health - bal::CAR_HIT_DAMAGE * m * m);
-            if (wasAlive) {
-                playerHurt(bal::CAR_HIT_DAMAGE * m * m, c.heading + kPi, true);
-            }
+            playerHurt(bal::CAR_HIT_DAMAGE * m * m, c.heading + kPi, true);
             addTrauma(0.5);
             playAt(sfx.doorKick, player.x, player.y, 0.9, 1500, 0.8);
-            if (wasAlive && player.health <= 0) {
+            if (player.health <= 0) {
                 deathCause = "HIT BY A CAR";
             }
         } else if (moving <= 0.15 || player.carHitT > 0) {

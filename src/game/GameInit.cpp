@@ -122,7 +122,6 @@ void Game::resetRound() {
     extractT_ = extractNoiseT_ = 0;
     lzWaveT_ = -1;
     boardT_ = 0;
-    resetAlert();
     music_.calm();   // a new round starts with the quiet layer
     musicDeathPlayed_ = false;
     inspectT = -1;
@@ -167,13 +166,18 @@ void Game::resetRound() {
     player.holstered = false;   // #743: a new round starts with the gun in hand, even if the last ended holstered
     player.jumpH = player.jumpV = 0;
     player.fallHurts = false;
+    player.crouched = input.crouch = input.leanLeft = input.leanRight = false;
+    player.crouchAmount = player.lean = 0;
     applyLoadout();
     cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
+    player.score = 0;
+    scoreFade_ = {};
     kills = shotsFired = shotsHit = 0;
     mission_ = prog::MissionStats();
     mission_.xpStart = profile_.xp;
+    resetAlert();   // Snapshot detections from this round.
     endT_ = 0;
     throwT = 0;
     deathCause.clear();
@@ -653,6 +657,10 @@ void Game::selectWeapon(int weapon) {
         swapTotal = loadout::drawTime(player.slotWeapon[weapon < 0 || weapon > 1 ? 0 : weapon]);
         swapT = swapTotal;
     }
+    if (weapon != player.weapon) {
+        scopeStep = 0;   // a variable scope comes up at its full power, not the last gun's setting (#506)
+        lpvoStep = 2;    // (and an LPVO at its own default, no zoom)
+    }
     player.holstered = false;
     unequipUtility();
     player.weapon = weapon;
@@ -663,6 +671,7 @@ void Game::selectWeapon(int weapon) {
 
 // Fresh ammo, fire modes and utilities for the chosen loadout.
 void Game::applyLoadout() {
+    heldGunValid_ = false;   // a new kit: the gun in hand is built afresh, not matched by key (#521)
     player.slotWeapon[0] = kit.primary;
     player.slotWeapon[1] = kit.secondary;
     player.melee = kit.melee;
