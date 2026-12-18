@@ -179,7 +179,7 @@ void Game::callHeli(bool now) {
     if (!stages.empty() && stage >= static_cast<int>(stages.size())) {
         return;   // every stage is clear: nothing left to reinforce
     }
-    if (heli_.active() || heli_.phase == Phase::Leaving || heli_.phase == Phase::Falling) {
+    if (heli_.busy()) {
         return;   // one at a time
     }
     if (std::find(heliCalled_.begin(), heliCalled_.end(), stage) != heliCalled_.end()) {
@@ -414,7 +414,7 @@ void Game::updateExtraction(double dt) {
     if (extract_ == Extract::Called) {
         extractT_ -= dt;
         // One heli at a time: a reinforcement one still on its way (or falling) goes first.
-        const bool busy = heli_.active() || heli_.phase == Phase::Leaving || heli_.phase == Phase::Falling;
+        const bool busy = heli_.busy();
         if (extractT_ > 0 || busy || curLevel != 0) {
             return;
         }
@@ -520,7 +520,7 @@ bool Game::extractionReached() const {
 
 void Game::updateHeli(double dt) {
     // Called in by the first raid of each stage (of the round, on an open map): only a full alert bar makes one.
-    if (options.reinforcements && !heli_.active() && heli_.phase != Phase::Leaving && heli_.phase != Phase::Falling) {
+    if (options.reinforcements && !heli_.busy()) {
         const int stage = stages.empty() ? -1 : currentStage();
         if (std::find(heliCalled_.begin(), heliCalled_.end(), stage) == heliCalled_.end() && compoundState().raiding) {
             callHeli(false);
