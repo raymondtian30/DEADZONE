@@ -26,9 +26,11 @@ public:
 
 private:
     bool updateScreens(InputFrame frame, const WindowSize& size);
+    int windowMode_ = settings::DISPLAY_WINDOWED;
     Audio& audio_;
     Game& game_;
     MainMenu menu_;
+    settings::VolumePreview volumePreview_;
     Screen screen_, settingsFrom_ = Screen::Menu;
     PauseMenu pause_;
     DebriefMenu debrief_;
