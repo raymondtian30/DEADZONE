@@ -470,6 +470,8 @@ void Game::simulateOtherFloors(double dt) {
         radioQueue.clear();
         stashInto(levels[static_cast<size_t>(here)]);
         restoreFrom(levels[li]);
+        radioQueue = std::move(levels[li].radio);   // this floor's own calls still on their way (#760)
+        levels[li].radio.clear();
         curLevel = static_cast<int>(li);
         groundSwap = true;
         offFloorSim = true;
@@ -510,6 +512,8 @@ void Game::simulateOtherFloors(double dt) {
         std::swap(squadT, offSquadT[li]);
         offFloorSim = false;
         groundSwap = false;
+        levels[li].radio = std::move(radioQueue);   // (#760: kept for this floor's next turn, not thrown away)
+        radioQueue.clear();
         curLevel = here;
         stashInto(levels[li]);
         restoreFrom(levels[static_cast<size_t>(here)]);
@@ -923,7 +927,6 @@ bool Game::flyWellRound(Bullet& bullet) {
         }
         const bool head = h > 0.74;
         strikeOtherEnemy(level, i, bullet.damage * enemyHitMult(enemy, head), head);
-        shotsHit++;
         confirmHit(bullet, head, levels[static_cast<size_t>(level)].enemies[i].dead);
         return false;
     }
@@ -976,7 +979,7 @@ void Game::updateWellFire(double dt) {
         const int dz = s.up ? 1 : -1;
         std::vector<Enemy>& there = levels[static_cast<size_t>(s.toLevel)].enemies;
         for (Enemy& e : there) {
-            if (e.dead || std::hypot(e.x - c.x, e.y - c.y) > 1600) {
+            if (e.dead || e.surrendered || std::hypot(e.x - c.x, e.y - c.y) > 1600) {   // (#762: hands up: no sight, no fire)
                 continue;
             }
             // The same eyes as on your own floor (perceive): no sight while blinded or not yet reached, a range

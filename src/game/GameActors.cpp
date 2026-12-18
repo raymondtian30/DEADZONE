@@ -1183,11 +1183,18 @@ void Game::radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude) {
 }
 
 void Game::updateRadio(double dt) {
-    for (RadioMsg& m : radioQueue) {
-        m.delay -= dt;
-        if (m.delay > 0) {
+    // #771: by index over the calls queued before this step, each copied out. Delivering one can raise a soldier,
+    // whose report (onEnemyStateRaised -> radioReport -> radioCall) appends to radioQueue: that reallocated the
+    // vector under the range-for. New calls wait for the next step, and are not swept out unheard below.
+    const size_t pending = radioQueue.size();
+    std::vector<char> delivered(pending, 0);
+    for (size_t i = 0; i < pending; i++) {
+        radioQueue[i].delay -= dt;
+        if (radioQueue[i].delay > 0) {
             continue;
         }
+        delivered[i] = 1;
+        const RadioMsg m = radioQueue[i];
         Enemy* e = enemyById(m.to);
         if (e == nullptr || e->surrendered || dormant(*e)) {
             continue;
@@ -1218,9 +1225,18 @@ void Game::updateRadio(double dt) {
             e->thinkT = 0;
         }
     }
-    radioQueue.erase(std::remove_if(radioQueue.begin(), radioQueue.end(),
-                                    [](const RadioMsg& m) { return m.delay <= 0; }),
-                     radioQueue.end());
+    // Drop the calls handled this step (only among those that were queued before it).
+    size_t keep = 0;
+    for (size_t i = 0; i < radioQueue.size(); i++) {
+        if (i < pending && delivered[i]) {
+            continue;
+        }
+        if (keep != i) {
+            radioQueue[keep] = std::move(radioQueue[i]);
+        }
+        keep++;
+    }
+    radioQueue.resize(keep);
 }
 
 // ============================================================
@@ -1544,7 +1560,7 @@ void Game::flinchEnemy(Enemy& e, double damage, double dx, double dy) {
     e.hitT = bal::HIT_FLINCH_TIME;
 }
 
-void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
+bool Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
     const double hpBefore = e.health;
     if (e.surrendered && !e.shotSurrendered && !enemyBlast_ && !enemyRound_) {
         e.shotSurrendered = true;
@@ -1557,10 +1573,10 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.health <= 0) {
         killEnemy(e, headshot);
-        return;
+        return true;
     }
     if (e.surrendered) {
-        return;   // wounded on his knees: no alarm, no radio call
+        return false;   // wounded on his knees: no alarm, no radio call
     }
     moraleHit(e, bal::MORALE_HIT + bal::MORALE_HIT_PER_HP * std::min(damage, std::max(0.0, hpBefore)) / std::max(1.0, e.maxHealth));
     if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
@@ -1570,7 +1586,9 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     // Being shot is credible evidence: they know the rough direction.
     const AwareState before = e.aw.state;
     e.aw.alarm();
-    if (!e.canSee) {
+    // (Hurt by a soldier's own frag, or a car or barrel a soldier's round set off: nothing about the player to learn,
+    // #739.)
+    if (!e.canSee && !enemyBlast_ && !enemyRound_) {
         // Shot by someone he cannot see: he knows the rough direction, vaguer the farther the shot came from (#109).
         double a = rand.nextDouble() * kPi * 2;
         const double err = bal::HIT_ERR_BASE + std::hypot(fromX - e.x, fromY - e.y) * bal::HIT_ERR_PER_DIST;
@@ -1588,6 +1606,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         onEnemyStateRaised(e, before);
     }
     e.thinkT = 0;
+    return false;
 }
 
 void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
