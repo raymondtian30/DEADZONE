@@ -56,6 +56,7 @@ public:
     void setSoldier(const w3d::SkinActor& actor) { setSoldiers({actor}); }
     // C10b: build each look's body mesh now (level load); soldierMeshBuilds() counts every mesh built, so a fight that
     // only uses prewarmed looks leaves it unchanged.
+    void prewarmAppearances(const std::vector<w3d::SkinAppearance>& looks) override;
     void prewarmSoldiers(const std::vector<std::array<float, 18>>& looks) override;
     size_t soldierMeshBuilds() const { return soldierMeshBuilds_; }
     size_t soldierMeshes() const { return soldierMeshes_.size(); }
@@ -167,9 +168,9 @@ private:
     int vignetteWrites_ = 0;
     uint64_t lastVignetteFrame_ = UINT64_MAX;   // frame copies of the dynamic buffer still to write after a change
     std::vector<float> vignetteScratch_;
-    Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
+    Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key, w3d::SkinStyle style = {});
     size_t soldierMeshBuilds_ = 0;
-    std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by appearance (the region colours as bytes)
+    std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by region colours and equipment
     struct SoldierSlot {
         Ogre::Item* item = nullptr;
         Ogre::SceneNode* node = nullptr;

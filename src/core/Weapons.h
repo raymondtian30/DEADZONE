@@ -490,16 +490,15 @@ struct MeleeDef {
     double reach;
     double time;      // seconds for the whole swing
     double noiseDb;
-    double stun;      // seconds the victim is staggered
 };
 
 inline const MeleeDef& melee(int id) {
     static const MeleeDef kMelee[MELEE_COUNT] = {
         {"COMBAT KNIFE", "Fast and nearly silent. Every hit that lands kills.",
-         45, 108, 0.42, 40, 0.3},
-        {"MACHETE", "Heavy chop, longer reach; a bit louder. Kills in one hit.", 70, 132, 0.72, 48, 0.5},
-        {"CROWBAR", "Kills in one hit, but it is slow and it clangs.", 50, 122, 0.85, 70, 2.0},
-        {"TOMAHAWK", "Quick, hard hit with decent reach. Kills in one hit and breaks crates in one swing.", 58, 116, 0.55, 45, 0.6},
+         45, 108, 0.42, 40},
+        {"MACHETE", "Heavy chop, longer reach; a bit louder. Kills in one hit.", 70, 132, 0.72, 48},
+        {"CROWBAR", "Kills in one hit, but it is slow and it clangs.", 50, 122, 0.85, 70},
+        {"TOMAHAWK", "Quick, hard hit with decent reach. Kills in one hit and breaks crates in one swing.", 58, 116, 0.55, 45},
     };
     return kMelee[id];
 }

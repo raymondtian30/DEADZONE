@@ -383,11 +383,16 @@ void Game::drawStatusCard(Canvas& g) {
 
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 200));
-    std::string weaponName = wd.name;
-    std::string modeName = FIRE_MODE_NAMES[fm()];
-    g.drawString(weaponName + "  -  " + modeName, cardX + 14, cardY + 20);
-    if (suppressedNow()) {
-        int tx = cardX + 14 + g.stringWidth(weaponName + "  -  " + modeName) + 10;
+    const double kg = carryKg();
+    char wbuf[32];
+    std::snprintf(wbuf, sizeof wbuf, "%.1f KG", kg);
+    const bool suppressed = suppressedNow();
+    const std::string mode = std::string("  -  ") + FIRE_MODE_NAMES[fm()];
+    const int nameWidth = cardW - 28 - g.stringWidth(wbuf) - 8 - (suppressed ? 44 : 0) - g.stringWidth(mode);
+    const auto header = textfit::fit(wd.name, nameWidth, [&](const std::string& s) { return g.stringWidth(s); }) + mode;
+    g.drawString(header, cardX + 14, cardY + 20);
+    if (suppressed) {
+        int tx = cardX + 14 + g.stringWidth(header) + 10;
         g.setColor(RGBA(120, 200, 255, 60));
         g.fillRoundRect(tx - 4, cardY + 7, 38, 17, 8, 8);
         g.setColor(RGBA(150, 215, 255));
@@ -411,18 +416,18 @@ void Game::drawStatusCard(Canvas& g) {
         smallFont(g);
         g.setColor(RGBA(255, 255, 255, 150));
         g.drawString(sp, cardX + cardW - 14 - g.stringWidth(sp), cardY + 56);
-        const double kg = carryKg();
-        char wbuf[32];
-        std::snprintf(wbuf, sizeof wbuf, "%.1f KG", kg);
         const bool slowed = pack::speedFactor(kg) < 0.995;
         g.setColor(slowed ? RGBA(255, 190, 80, 230) : RGBA(255, 255, 255, 120));
         g.drawString(wbuf, cardX + cardW - 14 - g.stringWidth(wbuf), cardY + 20);
     }
 
-    int pips = std::min(magSizeNow, 30);
+    const int pips = std::clamp(magSizeNow, 0, 30);
+    // Keep the last round visible and cap the chambered extra at a full strip.
+    const int litPips = magNow <= 0 || pips == 0 ? 0
+        : std::max(1, std::min(magNow, magSizeNow) * pips / magSizeNow);
     int pipW = std::max(3, (cardW - 28) / std::max(1, pips));
     for (int i = 0; i < pips; i++) {
-        g.setColor(i < magNow ? pal::Yellow : RGBA(255, 255, 255, 40));
+        g.setColor(i < litPips ? pal::Yellow : RGBA(255, 255, 255, 40));
         g.fillRect(cardX + 14 + i * pipW, cardY + 72, pipW - 2, 6);
     }
 
@@ -455,7 +460,9 @@ void Game::drawStatusCard(Canvas& g) {
     } else if (magNow == 0) {
         hudFont(g);
         g.setColor(pal::Yellow);
-        g.drawString("PRESS " + keyName(settings_.keys[settings::ACT_RELOAD]), cardX + 130, cardY + 22);
+        const std::string prompt = "PRESS " + keyName(settings_.keys[settings::ACT_RELOAD]);
+        if (g.stringWidth(prompt) > cardW - 28) smallFont(g);
+        g.drawString(prompt, cardX + (cardW - g.stringWidth(prompt)) / 2, cardY + cardH - 11);
     }
 
     // Slot bar along the bottom: the keys for both guns, the melee weapon, the utility belt and the medkit, what is in
