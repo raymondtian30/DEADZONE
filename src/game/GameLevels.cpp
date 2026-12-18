@@ -160,6 +160,9 @@ void Game::standByStairs(bool onTheFloor) {
         switchLevel(s.toLevel, s.arrive);
         stairLatch = true;
     }
+    if (stairs.empty()) {
+        return;   // (#772: the floor switched to above may have no flight of its own: stairs[0] was out of bounds)
+    }
     // At the end of the flight you would step on from, looking along it: up the treads into the well above, or
     // down the open well to the floor below.
     const Stair& s = stairs[0];
