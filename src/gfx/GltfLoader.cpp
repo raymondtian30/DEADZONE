@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -345,6 +346,38 @@ bool readElement(const Doc& d, const Json& acc, size_t i, double* out, int comps
     return true;
 }
 
+// #786: how many elements of an accessor to read: its "count", but never more than its buffer view can hold (from
+// the view's start, with its stride), and 0 for a negative, NaN or absurd count. The count from the file used to size
+// allocations as given, so a corrupt "count": 4e9 threw std::bad_alloc (or ran for minutes) and a NaN was undefined.
+size_t accessorCount(const Doc& d, const Json& acc, int comps) {
+    const double raw = acc.numOr("count", 0);
+    if (!(raw > 0)) {
+        return 0;
+    }
+    const Json* views = d.j.get("bufferViews");
+    const int vi = acc.intOr("bufferView", -1);
+    if (!views || vi < 0 || static_cast<size_t>(vi) >= views->arr.size()) {
+        return 0;
+    }
+    const Json& view = views->arr[static_cast<size_t>(vi)];
+    const int bi = view.intOr("buffer", 0);
+    if (bi < 0 || static_cast<size_t>(bi) >= d.buffers.size()) {
+        return 0;
+    }
+    const size_t size = d.buffers[static_cast<size_t>(bi)].size();
+    const double start = view.numOr("byteOffset", 0) + acc.numOr("byteOffset", 0);
+    const int ct = acc.intOr("componentType", 5126);
+    const size_t csize = ct == 5126 || ct == 5125 ? 4 : ct == 5123 || ct == 5122 ? 2 : 1;
+    const size_t elem = csize * static_cast<size_t>(std::max(1, comps));
+    const double strideRaw = view.numOr("byteStride", 0);
+    const size_t stride = strideRaw > 0 && strideRaw < 1e6 ? static_cast<size_t>(strideRaw) : elem;
+    if (!(start >= 0) || start + elem > static_cast<double>(size)) {
+        return 0;
+    }
+    const size_t fits = (size - static_cast<size_t>(start) - elem) / std::max<size_t>(1, stride) + 1;
+    return raw >= static_cast<double>(fits) ? fits : static_cast<size_t>(raw);
+}
+
 void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& out) {
     const Json* meshes = d.j.get("meshes");
     const Json* accs = d.j.get("accessors");
@@ -398,12 +431,12 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
                 gloss = static_cast<float>(std::max(0.02, std::min(1.0, std::pow(1.0 - rough, 1.5) * (0.35 + 0.65 * metal) * 1.25)));
             }
         }
-        const size_t count = static_cast<size_t>(posAcc.numOr("count", 0));
+        const size_t count = accessorCount(d, posAcc, 3);
         std::vector<uint32_t> idx;
         const int ia = prim.intOr("indices", -1);
         if (ia >= 0 && static_cast<size_t>(ia) < accs->arr.size()) {
             const Json& ic = accs->arr[static_cast<size_t>(ia)];
-            const size_t n = static_cast<size_t>(ic.numOr("count", 0));
+            const size_t n = accessorCount(d, ic, 1);
             idx.reserve(n);
             for (size_t k = 0; k < n; k++) {
                 double v = 0;
@@ -481,7 +514,7 @@ void walk(const Doc& d, int nodeIndex, const M4& parent, std::vector<Tri>& out, 
 
 } // namespace
 
-bool load(const std::string& path, std::vector<Tri>& out, std::string* error) {
+static bool loadUnguarded(const std::string& path, std::vector<Tri>& out, std::string* error) {
     auto fail = [&](const char* why) {
         if (error) {
             *error = why;
@@ -557,6 +590,20 @@ bool load(const std::string& path, std::vector<Tri>& out, std::string* error) {
         return fail("no triangles found");
     }
     return true;
+}
+
+// #786: a corrupt or hostile model file fails to load instead of ending the game (an allocation it asks for that
+// cannot be had throws, and nothing above caught it).
+bool load(const std::string& path, std::vector<Tri>& out, std::string* error) {
+    try {
+        return loadUnguarded(path, out, error);
+    } catch (const std::exception& e) {
+        out.clear();
+        if (error) {
+            *error = std::string("bad model file: ") + e.what();
+        }
+        return false;
+    }
 }
 
 size_t simplify(std::vector<Tri>& tris, size_t budget) {
