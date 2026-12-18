@@ -367,7 +367,11 @@ inline double moveDirectionMul(double fwd, double side) {
 inline constexpr double STEP_UP = 0.07;           // a step (in walls) you walk up onto without jumping: gentle slopes, low kerbs
 inline constexpr int DOOR_JAMB_SLIP = 14;        // units sideways the player slips round a jamb walked into almost head-on (#184)
 inline constexpr double FALL_DAMAGE = 30;         // a storey's drop out of an upper window
-inline constexpr double FALL_HURT_SPEED = 4.6;    // ...and 10 more per unit of landing speed over this
+// ...and 10 more per unit of landing speed (wall heights a second) over this. #750: it was 4.6, which no window
+// drop reaches (a storey from floor level lands at about 3.7, from the sill at 1.0 + kLow about 4.4), so every
+// fall cost exactly FALL_DAMAGE. At 3.9 a jump out from the floor still costs about 30, a drop from the sill about
+// 35, and a storey onto ground lower than the building's floor more.
+inline constexpr double FALL_HURT_SPEED = 3.9;
 inline constexpr double PERCH_MAX = 0.62;          // tallest prop (in walls) a jump can land on and stand on
 
 // ---- backpack, magazines, ammo boxes and carry weight (core/Pack.h) ----
