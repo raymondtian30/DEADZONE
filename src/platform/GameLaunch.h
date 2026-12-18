@@ -107,6 +107,7 @@ private:
     bool holsterShot = false;
     double orbitShot = 0;
     int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
+    bool compassShot = false, gpsShot = false;   // --compass / --gps: the wrist compass or GPS held up
     bool outsideShot = false;   // stand in the street facing a two-storey building
     bool carShot = false;       // stand at the roadside with a car coming
     bool truckShot = false;     // frame the parked field truck

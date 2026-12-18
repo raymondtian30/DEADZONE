@@ -115,6 +115,10 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             truckShot = true;
         } else if (std::strcmp(argv[i], "--stairs") == 0) {
             stairsShot = 1;
+        } else if (std::strcmp(argv[i], "--compass") == 0) {
+            compassShot = true;
+        } else if (std::strcmp(argv[i], "--gps") == 0) {
+            gpsShot = true;
         } else if (std::strcmp(argv[i], "--floor") == 0) {
             stairsShot = 2;
         } else if (std::strcmp(argv[i], "--rail-menu") == 0 && i + 1 < argc) {
@@ -316,6 +320,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     }
     if (surrenderShot) {
         game.surrenderForShot();
+    }
+    if (compassShot || gpsShot) {
+        game.raiseNavigationForShot(compassShot, gpsShot);
     }
     if (stairsShot > 0) {
         game.standByStairs(stairsShot == 2);
