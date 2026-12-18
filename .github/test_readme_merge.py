@@ -8,8 +8,16 @@ from readme_merge import ADDED_MESSAGE, both_added, git, oid, prepare, resolve, 
 
 class ReadmeTests(unittest.TestCase):
     def test_versions(self):
-        self.assertEqual(resolve(b"version 1.2.10\n", b"version 1.2.1\n",
-                                 b"version 1.2.9\n"), b"version 1.2.10\n")
+        def merged(main, base, pr):
+            return resolve(b"version %s\n" % main, b"version %s\n" % base, b"version %s\n" % pr)
+        # The PR did not touch the version: main's stands.
+        self.assertEqual(merged(b"1.2.10", b"1.2.1", b"1.2.1"), b"version 1.2.10\n")
+        # The PR's number is above main's: it keeps it (compared numerically, not as text).
+        self.assertEqual(merged(b"1.2.9", b"1.2.1", b"1.2.10"), b"version 1.2.10\n")
+        # The PR's number is taken: main's is bumped at the PR's level, so the merge gets its own release.
+        self.assertEqual(merged(b"1.2.10", b"1.2.1", b"1.2.9"), b"version 1.2.11\n")
+        self.assertEqual(merged(b"1.3.2", b"1.2.1", b"1.3.0"), b"version 1.4.0\n")
+        self.assertEqual(merged(b"2.1.4", b"1.2.1", b"2.0.0"), b"version 3.0.0\n")
 
     def test_resolution(self):
         old = os.getcwd()
