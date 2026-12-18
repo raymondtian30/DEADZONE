@@ -148,6 +148,7 @@ private:
         std::string name;
         std::string blurb;   // wrapped to the card when drawn
         MapLayout preview;  // empty for RANDOM
+        mutable double hoverLift = 0;  // last drawn offset, in logical pixels
     };
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;

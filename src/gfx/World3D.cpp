@@ -1,6 +1,7 @@
 #include "core/Flashlight.h"
 #include "gfx/World3D.h"
-#include "gfx/SoldierSkin.h"
+#include "gfx/SoldierOutfit.h"
+#include <map>
 #include "gfx/WorldModel.h"
 #include "gfx/WorldMaterialTable.h"
 #include "gfx/ProceduralMaterial.h"
@@ -95,7 +96,8 @@ void main() {
     vUpperPaint = (uSkin == 0 && aPaintSurface == 2u) ? 1 : 0;
     if (uSkin != 0) {
         int region = clamp(vMatRaw / 128, 0, 5);
-        vCol.rgb = uSkinColor[region];
+        if (vMatRaw < 768) vCol.rgb = uSkinColor[region];
+        if (vMatRaw % 64 == 9) vCol.rgb *= aCol.rgb;   // bind-space cloth shading
         vMatRaw = vMatRaw % 64;
     }
     vGlow = aGlow;
@@ -752,6 +754,8 @@ M4 fromRows(const float r[4][4]) {
 // ------------------------------------------------------------ GL state saved around a frame
 
 struct SavedState {
+    GLint depthFunc = GL_LESS, srcRgb = GL_ONE, dstRgb = GL_ZERO, srcAlpha = GL_ONE, dstAlpha = GL_ZERO;
+    GLfloat clearColor[4]{};
     GLint drawFbo = 0, readFbo = 0, viewport[4] = {0, 0, 0, 0}, program = 0, vao = 0, activeTex = 0, tex0 = 0;
     GLboolean depthTest = 0, cull = 0, blend = 0, scissor = 0, depthMask = 1;
     void save() {
@@ -768,6 +772,12 @@ struct SavedState {
         blend = glIsEnabled(GL_BLEND);
         scissor = glIsEnabled(GL_SCISSOR_TEST);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+        glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &srcRgb);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dstRgb);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &srcAlpha);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &dstAlpha);
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
     }
     void restore() const {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
@@ -789,6 +799,10 @@ struct SavedState {
         blend ? glEnable(GL_BLEND) : glDisable(GL_BLEND);
         scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
         glDepthMask(depthMask);
+        glDepthFunc(static_cast<GLenum>(depthFunc));
+        glBlendFuncSeparate(static_cast<GLenum>(srcRgb), static_cast<GLenum>(dstRgb),
+                            static_cast<GLenum>(srcAlpha), static_cast<GLenum>(dstAlpha));
+        glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
 };
@@ -841,8 +855,7 @@ struct GpuMesh {
 struct SkinMesh {
     GLuint vao=0,vbo=0;
     GLsizei count=0;
-    void load(const std::string& path) {
-        const auto data = loadSoldierSkin(path);
+    void load(const std::vector<SkinVert>& data) {
         if (data.empty()) return;
         glGenVertexArrays(1,&vao); glGenBuffers(1,&vbo);
         glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,vbo);
@@ -854,11 +867,18 @@ struct SkinMesh {
         glEnableVertexAttribArray(3); glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,mat)));
         glEnableVertexAttribArray(6); glVertexAttribPointer(6,4,GL_UNSIGNED_BYTE,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,bone)));
         glEnableVertexAttribArray(7); glVertexAttribPointer(7,4,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,weight)));
-        glDisableVertexAttribArray(4); glVertexAttrib1f(4,0);
-        glDisableVertexAttribArray(5); glVertexAttrib3f(5,0,0,-1);
+        glDisableVertexAttribArray(4);
+        glDisableVertexAttribArray(5);
         count=static_cast<GLsizei>(data.size());
     }
-    void draw() const { if(count) {glBindVertexArray(vao);glDrawArrays(GL_TRIANGLES,0,count);} }
+    void draw() const {
+        if (!count) return;
+        glBindVertexArray(vao);
+        // Generic values are context state and array draws can leave them undefined.
+        glVertexAttrib1f(4, 0);
+        glVertexAttrib3f(5, 0, 0, -1);
+        glDrawArrays(GL_TRIANGLES, 0, count);
+    }
 };
 
 GLuint makeTexture2D(GLint internalFormat, int w, int h, GLenum format, GLenum type, const void* data, GLint filter) {
@@ -929,6 +949,22 @@ struct Renderer::Impl {
     GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
     MeshData lastLeaves;   // compact local indices survive unrelated static geometry changes
     SkinMesh skin;
+    std::vector<SkinVert> baseBody;
+    std::map<int, SkinMesh> outfits;
+    const SkinMesh& dressed(const SkinStyle& style) {
+        if (!style.key()) return skin;
+        if (auto it = outfits.find(style.key()); it != outfits.end()) return it->second;
+        // Bound VRAM use across successive outfit changes.
+        if (outfits.size() >= 16) {
+            auto it = outfits.begin();
+            glDeleteBuffers(1, &it->second.vbo);
+            glDeleteVertexArrays(1, &it->second.vao);
+            outfits.erase(it);
+        }
+        auto& variant = outfits[style.key()];
+        variant.load(dressSoldier(baseBody, style));
+        return variant;
+    }
     std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;   // (the distance pass's floats)
@@ -994,7 +1030,8 @@ bool Renderer::Impl::init() {
     }
     glGenVertexArrays(1, &skyVao);
     buildMaterials();
-    skin.load(gSkinPath);
+    baseBody = loadSoldierSkin(gSkinPath);
+    skin.load(baseBody);
 
     glGenFramebuffers(1, &shadowFbo);
     glGenTextures(1, &shadowTex);
@@ -1422,7 +1459,7 @@ void Renderer::submit(const View& v) {
             glUniformMatrix4fv(I.loc(prog,"uActor"),1,GL_FALSE,actor.m);
             glUniformMatrix4fv(I.loc(prog,"uBones[0]"),kSoldierBones,GL_FALSE,a.bones.data());
             if (prog == I.mainProg) glUniform3fv(I.loc(prog,"uSkinColor[0]"),6,a.colors.data());
-            I.skin.draw();
+            I.dressed(a.style).draw();
         }
         glUniform1i(I.loc(prog,"uSkin"),0);
     };

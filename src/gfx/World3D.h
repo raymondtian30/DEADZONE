@@ -89,7 +89,20 @@ struct PointLight {
 
 constexpr int kBindBones = 15; // MHSK v1
 constexpr int kSoldierBones = kBindBones + 4; // two finger joints per hand
+struct SkinStyle {
+    int helmet = 0, face = 0, pack = 0, nvg = 0;
+    bool down = false;
+    int key() const { return (((helmet * 5 + face) * 4 + pack) * 3 + nvg) * 2 + down; }
+};
+struct SkinAppearance {
+    std::array<float, 18> colors;
+    SkinStyle style;
+    bool operator==(const SkinAppearance& other) const {
+        return colors == other.colors && style.key() == other.style.key();
+    }
+};
 struct SkinActor {
+    SkinStyle style;
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
     std::array<float, 18> colors{}; // uniform, pants, vest, helmet, gear, skin (RGB, 0..1)
@@ -164,6 +177,11 @@ public:
     // C10b: the looks (SkinActor::colors) the level's soldiers can wear, handed over when it loads, flash variants
     // included, so a sink that keeps a GPU body per look builds them then and not in the first fight.
     virtual void prewarmSoldiers(const std::vector<std::array<float, 18>>&) {}
+    virtual void prewarmAppearances(const std::vector<SkinAppearance>& looks) {
+        std::vector<std::array<float,18>> colors;
+        for (const auto& look : looks) colors.push_back(look.colors);
+        prewarmSoldiers(colors);
+    }
     // C08e: a sink that draws the helicopter as geometry (wantsWorldSprites) gets it here, every frame, apart from the
     // dynamic mesh.
     virtual void setVehicles(const MeshData&) {}

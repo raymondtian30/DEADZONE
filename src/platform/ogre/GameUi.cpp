@@ -179,11 +179,17 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
         if (action == MenuAction::SettingsChanged) {
             const bool display = game_.settings().displayMode != edited.displayMode ||
                                  game_.settings().windowResolution != edited.windowResolution;
+            volumePreview_.observe(game_.settings(), edited);
             game_.setSettings(edited);
             if (display || !menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
         } else if (action == MenuAction::Back) {
             game_.saveSettings();
             screen_ = settingsFrom_;
+            volumePreview_ = {};
+        }
+        if (volumePreview_.channel >= 0 && !menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) {
+            game_.previewChannel(volumePreview_);
+            volumePreview_ = {};
         }
         return true;
     }

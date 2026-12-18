@@ -237,8 +237,6 @@ void Game::kickDoor() {
     if (player.health <= 0) {
         return;
     }
-    double fx = std::cos(player.angle);
-    double fy = std::sin(player.angle);
     int best = doorInFront();
     if (best < 0) {
         return;
@@ -274,9 +272,18 @@ void Game::kickDoor() {
     addPoints(bal::XP_DOOR_KICK);
     requestProfileSave();
 
-    // Blast cone behind the door: stagger + damage campers.
-    double bx = door.centerX() + fx * 60;
-    double by = door.centerY() + fy * 60;
+    // Blast cone behind the door: stagger + damage campers. #751: straight through the door along its thin axis, on
+    // the side away from the player (as the mirror looks, updateMirror). Along the player's facing, a kick from up to
+    // ~53 degrees off-axis put this point beside the doorway or in the jamb, and the sight check from it missed the
+    // men right behind the door.
+    double ax = 0, ay = 0;
+    if (door.w < door.h) {
+        ax = door.centerX() > player.x ? 1 : -1;
+    } else {
+        ay = door.centerY() > player.y ? 1 : -1;
+    }
+    double bx = door.centerX() + ax * 60;
+    double by = door.centerY() + ay * 60;
 
     for (Enemy& enemy : enemies) {
         if (enemy.dead) {
@@ -396,9 +403,14 @@ void Game::shootOne() {
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel);
     // Rapid aimed follow-ups with a marksman rifle retain more of the accumulated spread.
     const int gun = player.slotWeapon[player.weapon];
-    if (gun == loadout::M110 || gun == loadout::SVD || gun == loadout::MK14) {
-        shotSpread *= 1.0 + ads01 * bloom;
-    }
+    const double marksmanK = gun == loadout::M110 || gun == loadout::SVD || gun == loadout::MK14 ? 1.0 + ads01 * bloom : 1.0;
+    shotSpread *= marksmanK;
+    // #754: a single round's vertical spread takes the same bloom, sniper hip penalty, laser, suppressor, suppression
+    // and marksman terms as its horizontal spread (it used to take only the movement penalty, so bloom and
+    // suppression widened shots sideways only). Its base stays the flatter BULLET_VERTICAL_SPREAD. (Taken before this
+    // shot adds its bloom, as shotSpread is.)
+    const double vertSingle = (std::min(BULLET_VERTICAL_SPREAD, wd.spread) * (1.0 + bloom) + movePenalty * 0.8 + hipPenalty)
+            * hipK * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel) * marksmanK;
     // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
     if (wd.pellets <= 1) {
         bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
@@ -432,7 +444,6 @@ void Game::shootOne() {
             baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
         }
     }
-    const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
     const double eyeLift = eyeFrac() - standEyeFrac();
     double muzzleH = (player.crouched ? 0.41 : 0.47) + eyeLift;   // jumps and stairs lift the gun with the eye
     // Looking steeply up or down the round meets floor or ceiling long before it could climb to the crosshair line:
@@ -477,7 +488,7 @@ void Game::shootOne() {
         // crouched round 0.17 of a storey over the crosshair (#21).
         bullet.vConv = (eyeFrac() + 0.02 + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
-        double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
+        const double vert = wd.pellets > 1 ? shotSpread : vertSingle;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
         // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
         bullet.verticalSpread = jitter() * vert * adsTighten * (300.0 / focal());
@@ -576,6 +587,7 @@ void Game::updateMelee(double dt) {
 // The blow lands: the nearest soldier in front within reach (killed outright), props, a door, windows.
 void Game::strikeMelee() {
     const loadout::MeleeDef& md = loadout::melee(player.melee);
+    constexpr double kMeleeCone = 0.95;   // radians either side of where you face: soldiers and props alike (#745)
     Enemy* best = nullptr;
     double bestD = 1e9;
     for (Enemy& e : enemies) {
@@ -586,7 +598,7 @@ void Game::strikeMelee() {
         if (d > md.reach + e.radius) {
             continue;
         }
-        if (std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) > 0.95 && d > e.radius + 20) {
+        if (std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) > kMeleeCone && d > e.radius + 20) {
             continue;
         }
         if (d < bestD && los(player.x, player.y, e.x, e.y, 0.3)) {
@@ -598,12 +610,10 @@ void Game::strikeMelee() {
     if (best != nullptr) {
         Enemy& e = *best;
         const double ex = e.x, ey = e.y;
-        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524.)
+        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524. #746: so there is no
+        // "survived the hit" case: the stun-and-stop-firing branch that followed could never run, and MeleeDef::stun
+        // is gone with it. md.damage still breaks props and doors.)
         const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
-        if (!killed) {
-            e.stun = std::max(e.stun, md.stun);
-            e.burstLeft = 0;
-        }
         hitMarkerT = 0.22;
         hitMarkerKill = killed;
         hitSound(false, hitMarkerKill);
@@ -619,8 +629,21 @@ void Game::strikeMelee() {
         const double nx = std::max<double>(r.x, std::min<double>(player.x, r.x + r.width));
         const double ny = std::max<double>(r.y, std::min<double>(player.y, r.y + r.height));
         const double d = std::hypot(nx - player.x, ny - player.y);
-        if (d > md.reach || std::fabs(normAng(std::atan2(ny - player.y, nx - player.x) - player.angle)) > 0.9) {
+        // #745: the soldiers' cone, and only a prop the blade can reach: nothing else (a wall, a closed door) in the
+        // way to its nearest point. A swing at a wall used to smash crates on its far side. Touching it (inside its
+        // footprint, d about 0) there is no direction to check: it is hit.
+        if (d > md.reach) {
             continue;
+        }
+        if (d > 1.0) {
+            const double a = std::atan2(ny - player.y, nx - player.x);
+            if (std::fabs(normAng(a - player.angle)) > kMeleeCone) {
+                continue;
+            }
+            const RayHit h = raycast(player.x, player.y, a, d + 2, 0.05);
+            if ((h.idx >= 0 && h.idx != static_cast<int>(i) && h.dist < d - 1) || (h.door >= 0 && h.dist < d - 1)) {
+                continue;
+            }
         }
         damageWall(static_cast<int>(i), md.damage * (player.melee == loadout::TOMAHAWK ? 2.0 : 1.2), nx, ny);
         hit = true;
@@ -996,19 +1019,18 @@ void Game::toggleFlashlight() {
 }
 
 void Game::startReload() {
-    inspectT = -1;
-    ammoCheckT = -1;
-    if (player.holstered || player.healT > 0 || player.loadT > 0) {
-        return;
-    }
-    unequipUtility();
-    const loadout::WeaponDef& wd = wdef();
-    if (player.reloading) {
+    // #752: the early-outs come first. R with a full magazine (or nothing to load) used to put away the grenade or
+    // medkit in hand and break off an inspection or ammo check before finding there was nothing to do.
+    if (player.holstered || player.healT > 0 || player.loadT > 0 || player.reloading) {
         return;
     }
     if (player.mag[player.weapon] >= magCapacityNow() || player.reserve[player.weapon] <= 0) {
         return;
     }
+    inspectT = -1;
+    ammoCheckT = -1;
+    unequipUtility();
+    const loadout::WeaponDef& wd = wdef();
     playerNoise(bal::NOISE_RELOAD, sound::Category::Reload, "RELOADING");
     const loadout::ShellPlan sp = shellPlan();   // (from the gun's state, before the reload is marked as running)
     player.reloading = true;
@@ -1302,7 +1324,6 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
     }
     const bool head = bestRel > 0.74;
     createHitParticles(bestX, bestY, bestH);   // (a body: no wall flash, #123)
-    shotsHit++;
     Transit& tr = transits[best];
     tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
     flinchEnemy(tr.enemy, bullet.damage, bullet.px - bestX, bullet.py - bestY);
@@ -1373,18 +1394,6 @@ void Game::leaveStreak(const Bullet& b) {
     if (s.len > 4) {
         spentStreaks.push_back(s);
     }
-}
-
-// Screen position of the barrel tip of the viewmodel (where tracers start).
-Vec2 Game::barrelToScreen() const {
-    const gunmodel::Result gun = gunmodel::build(viewmodelParams());
-    const m3::Xform xf = viewmodelPose(gun);
-    m3::Camera cam;
-    cam.f = WIDTH * 0.5 / std::tan(toRadians(75.0) * 0.5);
-    cam.cx = WIDTH / 2.0;
-    cam.cy = HEIGHT / 2.0;
-    const m3::V3 tip = m3::project(xf.apply(gun.muzzle), cam);
-    return {tip.x, tip.y};
 }
 
 // ============================================================
@@ -1507,10 +1516,17 @@ void Game::updateGame(double dt) {
             && input.forward && !input.back   // forward only (W+A / W+D diagonals too), never backwards or sideways
             && !input.fireHeld;   // pulling the trigger ends the sprint (the gun then comes up: sprintRecoverT)
     // (the sprint key as held, even with sprint on TOGGLE: holding the breath is always hold-to-use, #74)
-    breathHeld = scopedSniper && rawInput_.sprint && breathLeft > 0;
+    // #741: out of breath, the hold stays off until the key is let go (or the scope comes down). Each step regains a
+    // little breath, so the plain "breathLeft > 0" test turned the hold back on the next step and the sway flickered
+    // between held and free every sub-step while the key stayed down.
+    if (!scopedSniper || !rawInput_.sprint) {
+        breathSpent = false;
+    }
+    breathHeld = scopedSniper && rawInput_.sprint && breathLeft > 0 && !breathSpent;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
     if (breathLeft <= 0) {
         breathHeld = false;
+        breathSpent = true;
     }
     // The scope drifts with your pulse and breathing; holding your breath nearly stills it.
     {
@@ -2822,7 +2838,10 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         double d = std::hypot(e.x - x, e.y - y);
         if (d < radius && los(x, y, e.x, e.y)) {
             if (!e.dead) {
-                damageEnemy(e, damage * (1 - d / radius) + 15, player.x, player.y);
+                // #739: hurt from the blast itself (his flinch and blood go away from it, and what he learns is
+                // where it went off), not from wherever the player stands: a grenade thrown from out of sight, or a
+                // blast the player had nothing to do with, used to tell him the player's position.
+                damageEnemy(e, damage * (1 - d / radius) + 15, x, y);
             }
             if (e.dead && e.rag.active) {
                 // Thrown away from the blast (a body already lying there too), harder the nearer it was.
@@ -3289,7 +3308,6 @@ void Game::updateProjectiles(double dt) {
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
                     const bool killed = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT * (heli_.ropers[static_cast<size_t>(roper)].type == EnemyType::Heavy ? bal::HEAVY_HEAD_MULT : 1.0) : 1.0), head);
                     confirmHit(bullet, head, killed);
-                    shotsHit++;
                     continue;
                 }
             }
@@ -3299,7 +3317,6 @@ void Game::updateProjectiles(double dt) {
             if (along >= 0 && (hz > 1.05 || los(bullet.px, bullet.py, hx, hy, std::max(0.05, std::min(0.95, hz))))) {
                 damageHeli(bullet.damage);
                 confirmHit(bullet, false, !heli_.flying());
-                shotsHit++;
                 Particle spark(hx, hy, (rand.nextDouble() - 0.5) * 120, (rand.nextDouble() - 0.5) * 120, 0.25,
                                RGBA(255, 220, 150), 3);
                 spark.height01 = hz;
@@ -3461,7 +3478,6 @@ void Game::updateProjectiles(double dt) {
                 const bool head = headshotY(firstY, enemyDistance, -standZ(enemy), tall);
                 createHitParticles(enemy.x, enemy.y, firstH);   // (no wall flash or ring on a body, #123)
                 const bool killed = damageEnemy(enemy, bullet.damage * enemyHitMult(enemy, head), player.x, player.y, head);
-                shotsHit++;
                 confirmHit(bullet, head, killed);
                 hit = true;
             }

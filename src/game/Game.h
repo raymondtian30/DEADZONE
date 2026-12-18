@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <mutex>
 #include <unordered_map>
@@ -382,6 +383,11 @@ public:
         std::vector<Roper> ropers;
         bool active() const { return phase == Phase::Waiting || phase == Phase::Inbound || phase == Phase::Hover; }
         bool flying() const { return phase == Phase::Inbound || phase == Phase::Hover || phase == Phase::Leaving; }
+        // In use: none may be called in its place (#769: a burning wreck counts, so a new heli no longer makes it vanish
+        // mid-fight; once its fire is out the slot is free again).
+        bool busy() const {
+            return active() || phase == Phase::Leaving || phase == Phase::Falling || (phase == Phase::Wreck && burnT > 0);
+        }
     };
     // ---- the called extraction (GameHeli.cpp) ----
     // Once every section is clear, the radio key calls a friendly helicopter: after EXTRACT_DELAY it flies in and
@@ -449,7 +455,7 @@ public:
     // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
     enum class UiSound { Hover, Click, Tab, Buy };
     void uiSound(UiSound s);
-    void previewChannel(int ch);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
+    void previewChannel(settings::VolumePreview preview);   // a moved volume slider plays a sample on its channel (audiomix::Channel, #98)
     // The music for the screen on show (#174): the platform layer calls it every frame, paused or not.
     void applyMusic(music::Mode mode);
     int musicLevel() const { return music_.level; }   // music::Level of the mission score
@@ -815,7 +821,7 @@ private:
     void detonateCache(Objective& o);
     void bankIntel();                           // at the extraction: carried intel is paid
     std::string objectiveHint(const Objective& o, const std::string& key) const;   // key: the interact key's name (#63)
-    std::string objectiveSuffix() const;        // "  |  OPTIONAL: ..." for the objective line
+    std::string objectiveSuffix(const std::string& prefix = "   |   OPTIONAL: ") const;        // "  |  OPTIONAL: ..." for the objective line
     void drawObjectiveProps(Canvas& g) const;   // GameStagesRender.cpp
     void spawnStageEnemies();
     void updateStages(double dt);
@@ -1130,6 +1136,7 @@ private:
     bool headLeansOut() const { return std::fabs(leanReach()) > bal::LEAN_EXPOSED; }
     Vec2 leanHead() const { return {player.x + leanEyeX(), player.y + leanEyeY()}; }
     double leanEyeY() const;
+    std::optional<Vec2> sceneEye_;   // shared by projections only while drawing the scene
     Vec2 eye() const;
     double thirdPersonShoulder() const;
     double viewFov() const;
@@ -1405,7 +1412,6 @@ private:
     // 0 level .. 1 looking 50 degrees or more up or down: how far the round's start moves onto the eye's line.
     double steepAim() const { return std::max(0.0, std::min(1.0, (std::fabs(player.pitch) - 0.35) / 0.5)); }
     Vec2 crosshairWorldHit() const;
-    Vec2 barrelToScreen() const;
     void updateProjectiles(double dt);
     void updateEffects(double dt);
     void updateViewmodel(double dt);
@@ -1865,6 +1871,7 @@ private:
     double strafeRoll = 0;                  // the gun tilting as you step sideways (rad)
     double swayY = 0;
     double timeNow = 0;
+    double backdropYaw_ = 0;
     double slideKick = 0;
     brass::Pool brass_;                      // spent cases in the air, in view space (#152)
     double brassYaw_ = 0, brassPitch_ = 0;   // the view they were last stepped in
@@ -1951,6 +1958,7 @@ private:
     // Sniper scope: sway and holding your breath (Shift) to steady it.
     double breathLeft = 3.0;
     bool breathHeld = false;
+    bool breathSpent = false;   // #741: ran out holding it: no hold again until the key is released
     double scopeSwayX = 0, scopeSwayY = 0;
     int scopeStep = 0;   // variable scope: 0 highest magnification, 1 and 2 progressively lower
     SmoothGovernor smoothGov_;   // edge smoothing of the GPU world (core/Smoothing.h)
@@ -2074,7 +2082,7 @@ private:
     static constexpr double kScopeOcularRadius = 170;
     // C10b: every look a soldier of this game can wear (the enemies on all floors, and each type and variant a
     // reinforcement can bring), each also with the brighter hit flash colours; handed to the sink once per level.
-    std::vector<std::array<float, 18>> soldierLooks() const;
+    std::vector<w3d::SkinAppearance> soldierLooks() const;
     int soldierWarmLevel_ = -1;
     const void* soldierWarmSink_ = nullptr;
     std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
@@ -2218,6 +2226,9 @@ private:
     // Everything that belongs to one floor of the map. The floor being played lives directly in the
     // members above; the others sit in a LevelData until the player takes the stairs.
     struct LevelData {
+        // #760: radio calls made by soldiers on this floor while it runs in the background (simulateOtherFloors),
+        // kept for its next turn instead of being overwritten by the played floor's queue.
+        std::vector<RadioMsg> radio;
         std::string name;
         int kind = 0;                          // 0 ground, +1 upper floor, -1 basement
         IRect footprint;

@@ -28,7 +28,7 @@ namespace {
 constexpr int kCardW = 204;
 constexpr int kCardH = 290;
 constexpr int kCardGap = 14;
-constexpr int kCardY = 184;
+constexpr int kCardY = 184, kCardRestY = kCardY + 8;
 constexpr int kButtonY = 722;
 constexpr int kButtonW = 220;
 constexpr int kButtonH = 44;
@@ -244,10 +244,13 @@ MainMenu::MainMenu() {
 }
 
 int MainMenu::cardAt(double mx, double my) const {
-    if (my < kCardY || my >= kCardY + kCardH) {
-        return -1;
-    }
-    return listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    const int i = listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    if (i < 0) return -1;
+    const double top = i == selected_ ? kCardY : kCardRestY - cards_[i].hoverLift;
+    // Retain the resting bottom edge during lift, or a stationary cursor
+    // there would repeatedly lose and regain hover.
+    const double bottom = (i == selected_ ? kCardY : kCardRestY) + kCardH;
+    return my >= top && my < bottom ? i : -1;
 }
 
 namespace {
@@ -345,7 +348,6 @@ constexpr double kTimeX = 112, kWeatherX = 572;
 
 MenuAction MainMenu::updateMapTab(double mx, double my) {
     const int n = static_cast<int>(cards_.size());
-    hover_ = cardAt(mx, my);
     const int kScrollKeepSel = static_cast<int>(cards_.size());
     auto clampScroll = [&] {
         mapScroll_ = listscroll::clampOffset(mapScroll_, kScrollKeepSel, kCardW, kCardGap, kStripW);
@@ -375,6 +377,7 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
         mapScroll_ -= wheel * (kCardW + kCardGap);
         clampScroll();
     }
+    hover_ = cardAt(mx, my);
     hoverPill_ = -1;
     for (int i = 0; i <= env::TIME_COUNT; i++) {
         if (inside(mx, my, kTimeX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
@@ -1061,8 +1064,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                 hoverConfirm_ = buy ? 1 : 2;
             }
         }
-        const bool esc = !testMouse_ && IsKeyPressed(KEY_ESCAPE);
-        if (esc || rmbPressed() || (lmbPressed() && hoverConfirm_ == 2)) {
+        if (rmbPressed() || (lmbPressed() && hoverConfirm_ == 2)) {
             cancelHeld();
             return MenuAction::None;
         }
@@ -1111,10 +1113,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             if (inside(mx, my, railMenuX_, railMenuY_ + 24 + (i - railFirst_) * kRailRowH, kRailMenuW, kRailRowH)) {
                 hoverRailEntry_ = static_cast<int>(i);
             }
-        }
-        if (!testMouse_ && IsKeyPressed(KEY_ESCAPE)) {
-            railMenu_ = -1;
-            return MenuAction::None;
         }
         if (lmbPressed()) {
             const int spot = railMenu_;
@@ -1826,8 +1824,8 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     const bool sel = i == selected_;
     const bool hot = i == hover_;
     const double ease = menuHover().at(uiease::HoverSet::key(-1 - i, -1), hot);   // (keyed by card, not by where it has scrolled)
-    double lift = sel ? 8 : 4 * ease;
-    y -= lift;
+    c.hoverLift = 4 * ease;
+    y = sel ? kCardY : y - c.hoverLift;
 
     if (sel) {
         double glow = 0.5 + 0.5 * std::sin(time * 3);
@@ -1857,10 +1855,13 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
         g.setColor(RGBA(255, 255, 255, 120 + static_cast<int>(60 * std::sin(time * 2))));
         centered(g, "?", px + pw / 2, py + ph / 2 + 24);
     } else {
-        // The map at its own proportions, centred in the frame.
-        const double s = std::min(pw / c.preview.width, ph / c.preview.height);
+        // Leave a dedicated record strip and a full marker radius on all
+        // four edges, even when the start lies on the map boundary.
+        constexpr double recordH = 28, margin = 4;
+        const double mapH = ph - recordH;
+        const double s = std::min((pw - 2*margin) / c.preview.width, (mapH - 2*margin) / c.preview.height);
         const double mw = c.preview.width * s, mh = c.preview.height * s;
-        const double ox = px + (pw - mw) / 2, oy = py + (ph - mh) / 2;
+        const double ox = px + (pw - mw) / 2, oy = py + (mapH - mh) / 2;
         const double sx = s, sy = s;
         g.setColor(zoneTint(c.preview.baseZone));
         g.fillRect(ox, oy, mw, mh);
@@ -1899,7 +1900,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
         centered(g, lines[k], x + kCardW / 2.0, py + ph + 30 + k * 19);
     }
 
-    // The map's record at this difficulty (#101): best grade on the preview, the targets met under it, best time below.
+    // The map's record at this difficulty (#101): grade and targets below the map, best time below the blurb.
     if (c.preview.walls.empty()) {
         return;   // RANDOM has no record of its own
     }
@@ -1907,15 +1908,15 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     const bool won = rec != profile.mapRecords.end() && rec->second.wins > 0;
     if (won && rec->second.bestGrade < prog::GRADE_COUNT) {
         g.setColor(RGBA(0, 0, 0, 190));
-        g.fillRoundRect(px + pw - 34, py + 4, 30, 30, 8, 8);
-        g.setFont(20, true);
+        g.fillRoundRect(px + pw - 25, py + ph - 25, 23, 23, 6, 6);
+        g.setFont(16, true);
         g.setColor(rec->second.bestGrade == prog::GRADE_S ? kGold : pal::White);
-        centered(g, prog::gradeName(rec->second.bestGrade), px + pw - 19, py + 27);
+        centered(g, prog::gradeName(rec->second.bestGrade), px + pw - 13.5, py + ph - 8);
     }
     const char* const kTargets[3] = {"GHOST", "NIGHT", "STORM"};
     const bool met[3] = {won && rec->second.ghost, won && rec->second.night, won && rec->second.storm};
     for (int k = 0; k < 3; k++) {
-        const double tx = px + 4 + k * 52, ty = py + ph - 20;
+        const double tx = px + 2 + k * 51, ty = py + ph - 21;
         g.setColor(met[k] ? RGBA(255, 196, 60, 220) : RGBA(0, 0, 0, 150));
         g.fillRoundRect(tx, ty, 48, 16, 6, 6);
         g.setFont(10, true);
@@ -1960,7 +1961,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level, game.freeRoamEnabled());
+        drawCard(g, static_cast<int>(k), x, kCardRestY, time, profile, level, game.freeRoamEnabled());
     }
     g.clearClip();
 
@@ -2555,7 +2556,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time, game, profile, game.difficultyLevel()); break;
+        case 0: drawMapTab(g, time, game, profile, difficultyLevel()); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
@@ -3094,10 +3095,35 @@ std::string keyName(int code) {
     if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
         return std::string(1, static_cast<char>(code));
     }
-    if (code >= KEY_F1 && code <= KEY_F12) {
+    // Saved bindings use GLFW codes, including keys outside the shared menu input subset.
+    if (code >= 320 && code <= 329) {
+        return "KP " + std::to_string(code - 320);
+    }
+    if (code >= KEY_F1 && code <= 314) {
         return "F" + std::to_string(code - KEY_F1 + 1);
     }
     switch (code) {
+        case 256: return "ESC";
+        case 260: return "INSERT";
+        case 261: return "DELETE";
+        case 266: return "PAGE UP";
+        case 267: return "PAGE DOWN";
+        case 268: return "HOME";
+        case 269: return "END";
+        case 280: return "CAPS LOCK";
+        case 281: return "SCROLL LOCK";
+        case 282: return "NUM LOCK";
+        case 283: return "PRINT SCREEN";
+        case 284: return "PAUSE";
+        case 330: return "KP .";
+        case 331: return "KP /";
+        case 332: return "KP *";
+        case 333: return "KP -";
+        case 334: return "KP +";
+        case 335: return "KP ENTER";
+        case 336: return "KP =";
+        case 343: case 347: return "SUPER";
+        case 348: return "MENU";
         case KEY_SPACE: return "SPACE";
         case KEY_LEFT_SHIFT: case KEY_RIGHT_SHIFT: return "SHIFT";
         case KEY_LEFT_CONTROL: case KEY_RIGHT_CONTROL: return "CTRL";
@@ -3253,16 +3279,15 @@ MenuAction SettingsMenu::update(Settings& s) {
         }
     }
 
-    const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens || before.padSens != s.padSens ||
-                         before.padDeadzone != s.padDeadzone || before.padMoveDeadzone != s.padMoveDeadzone ||
-                         before.padCurve != s.padCurve || before.padInvertY != s.padInvertY ||
-                         before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
-                         before.weatherVolume != s.weatherVolume || settings::volumePreviewChannel(before, s) >= 0 || before.flashColor != s.flashColor ||
-                         before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
-                         before.smoothing != s.smoothing || before.lens != s.lens ||
-                         before.hud != s.hud || before.colorblind != s.colorblind ||
-                         before.displayMode != s.displayMode || before.windowResolution != s.windowResolution;
-    return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
+    // Compare the same values the rows display, including other pages
+    // affected by RESET DEFAULTS. A drag release still requests a save.
+    for (int row = 0; row < R_COUNT; ++row) {
+        const bool changed = kRows[row].kind == RowKind::Slider
+            ? sliderRef(before, row) != sliderRef(s, row)
+            : choiceValue(before, row) != choiceValue(s, row);
+        if (changed) return MenuAction::SettingsChanged;
+    }
+    return released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
 void SettingsMenu::draw(Canvas& g, const Settings& s) const {

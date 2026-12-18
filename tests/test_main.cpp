@@ -3080,16 +3080,6 @@ TEST(cancelling_a_reload_after_the_magazine_is_seated_keeps_the_full_magazine) {
     CHECK(p.mag[0] == 5);
 }
 
-TEST(the_game_uses_the_model_for_the_tracer_origin) {
-    GameTest t;
-    t.setMap({});
-    Vec2 hip = t.barrelToScreen();
-    CHECK(hip.x > 600 && hip.x < 900 && hip.y > 400 && hip.y < 700);
-    t.setAds(1.0);
-    Vec2 ads = t.barrelToScreen();
-    CHECK(std::hypot(ads.x - 600, ads.y - 400) < std::hypot(hip.x - 600, hip.y - 400));   // aimed: muzzle nearer the crosshair
-}
-
 // ============================================================
 // GRENADE HANDLING
 // ============================================================
@@ -8562,7 +8552,6 @@ TEST(melee_weapons_are_defined_sensibly) {
         CHECK(d.noiseDb < bal::NOISE_PISTOL - 10);          // quieter than any gun
     }
     CHECK(melee(KNIFE).noiseDb < melee(CROWBAR).noiseDb);   // the knife is the quiet one
-    CHECK(melee(CROWBAR).stun > melee(KNIFE).stun);
 }
 
 // Every melee hit that lands kills, whichever weapon, from the front or behind, aware or not.

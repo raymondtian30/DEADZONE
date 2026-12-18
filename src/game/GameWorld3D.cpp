@@ -1833,7 +1833,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         const float pz=static_cast<float>(std::max(player.jumpH,supportAt(player.x,player.y,22))*WALL_WORLD_HEIGHT);
         const float pf=static_cast<float>(player.angle-orbitYaw);
         const float ph=static_cast<float>((0.52-0.2*player.crouchAmount)*WALL_WORLD_HEIGHT);
-        actors.push_back(soldiergpu::actor(pose,lookFromProfile(profile_),px,py,pz,pf,ph));
+        SoldierLook look = lookFromProfile(profile_);
+        look.nvgDown = nvgOn;
+        actors.push_back(soldiergpu::actor(pose,look,px,py,pz,pf,ph));
         if (pose.armed) {
             soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),px,py,pz,pf,ph);
         }
@@ -1893,14 +1895,14 @@ void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& o
     }
 }
 
-// C10b: see Game.h. A look is the colours appendSoldiers sends (normal and impact flash).
-std::vector<std::array<float, 18>> Game::soldierLooks() const {
-    std::vector<std::array<float, 18>> out;
+// C10b: see Game.h. A look is the equipment and colours appendSoldiers sends (normal and impact flash).
+std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
+    std::vector<w3d::SkinAppearance> out;
     auto add = [&out](const Enemy& enemy) {
         SoldierLook look = lookForEnemy(enemy);
         for (int flash = 0; flash < 2; ++flash) {
             if (flash) flashSoldier(look);
-            const auto c = soldiergpu::colors(look);
+            const w3d::SkinAppearance c{soldiergpu::colors(look), soldiergpu::style(look)};
             if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
         }
     };
@@ -1960,7 +1962,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
         if (soldierWarmLevel_ != curLevel || soldierWarmSink_ != &sink) {
             soldierWarmLevel_ = curLevel;
             soldierWarmSink_ = &sink;
-            sink.prewarmSoldiers(soldierLooks());
+            sink.prewarmAppearances(soldierLooks());
         }
         gpuSoldierActors.clear();
         skinScratch_.clear();

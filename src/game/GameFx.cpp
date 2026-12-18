@@ -151,13 +151,13 @@ void Game::tagSoundChannels() {
 }
 
 // A short sample on volume channel `ch`, so a moved slider is heard at its new level (#98).
-void Game::previewChannel(int ch) {
-    switch (ch) {
+void Game::previewChannel(settings::VolumePreview preview) {
+    switch (preview.channel) {
         case audiomix::CH_EFFECTS:
             playLocal(audio.valid(sfx.pistol) ? sfx.pistol : pick(sfx.steps), 0.5);
             break;
         case audiomix::CH_AMBIENCE:
-            playLocal(sfx.thunderFar, 0.6);
+            playLocal(sfx.thunderFar, 0.6 * (preview.weather ? settings_.weatherVolume : 1.0));
             break;
         case audiomix::CH_VOICE:
             if (static_cast<int>(sfx.voice.size()) > static_cast<int>(Voice::Hold)) {
@@ -349,6 +349,12 @@ double Game::hitSoundPitch(bool head, double jitter01) {
 }
 
 void Game::confirmHit(const Bullet& bullet, bool head, bool kill) {
+    // #740: accuracy counts at most one hit per trigger pull, as shots are counted (shootOne). The pellets of one
+    // shotgun shot share their feedback, so only the first to land counts: nine pellets on one pull used to show
+    // as 900% in the debrief and gave full accuracy marks at half a hit per pull.
+    if (!bullet.feedback || !bullet.feedback->hit) {
+        shotsHit++;
+    }
     if (auto* feedback = bullet.feedback.get()) {
         if (feedback->hit) {
             // Upgrade the first contact without replaying its tick or restarting the marker.

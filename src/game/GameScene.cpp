@@ -126,11 +126,15 @@ void Game::drawNvgOverlay(Canvas& g) const {
 void Game::renderBackdrop(Canvas& g, double dt) {
     timeNow += dt;
     updateEnvironment(dt);
-    player.angle += dt * 0.07;
+    const double realAngle = player.angle, realPitch = player.pitch;
+    backdropYaw_ = normAng(backdropYaw_ + dt * 0.07);
+    player.angle = realAngle + backdropYaw_;
     player.pitch = 0.02;
     renderScene(g);
     applyVignette(g);
     drawWeather(g);
+    player.angle = realAngle;
+    player.pitch = realPitch;
 }
 
 // ============================================================
@@ -139,6 +143,7 @@ void Game::renderBackdrop(Canvas& g, double dt) {
 
 void Game::renderScene(Canvas& g) {
     canvasGl_ = g.canDrawGl();
+    sceneEye_ = eye();
     const Affine sceneTransform = g.getTransform();
     const Vec2 shift = shakeOffset();
     g.translate(shift.x, shift.y);
@@ -215,6 +220,7 @@ void Game::renderScene(Canvas& g) {
     drawTracers(g);
 
     g.setTransform(sceneTransform);
+    sceneEye_.reset();
 }
 
 // Down the sights the eye holds the middle of the picture sharp and the rest of the view goes soft: the world
