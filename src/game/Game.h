@@ -653,6 +653,7 @@ public:
     // Screenshots: stand a few steps from the first staircase, looking at it, on the ground floor or after
     // climbing it.
     void standByStairs(bool onTheFloor);
+    void raiseNavigationForShot(bool compass, bool gps);   // screenshots (--compass / --gps): held up already
     // Screenshots: stand out in the street looking at a building that has an upper floor.
     void standOutsideStoreyBuilding();
     void standByTraffic();   // screenshots: at the roadside, a car coming toward you

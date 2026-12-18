@@ -5,6 +5,7 @@
 
 #include "game/Game.h"
 #include "gfx/Canvas.h"
+#include "gfx/Model3D.h"
 #include "core/Cosmetics.h"
 
 // The wrist compass and the GPS, drawn. What they point at is worked out in GameNavigation.cpp.
@@ -31,6 +32,18 @@ RGBA gpsZone(ZoneType z) {
     return RGBA(206, 214, 196);
 }
 
+// Held-item 3D (#23): the compass's arm and housing and the GPS's body are real geometry, lit like the gun in hand,
+// placed by taking the old 2D layout back into the view at a depth, so the card and the map screen drawn on top
+// still land on their faces. Metres, the camera at the origin looking along +z, y up.
+struct ViewPlace {
+    double f = cfg::focalPx(cfg::FOV);
+    m3::V3 at(double sx, double sy, double z) const {
+        return {(sx - WIDTH / 2.0) * z / f, (HEIGHT / 2.0 - sy) * z / f, z};
+    }
+    double size(double px, double z) const { return px * z / f; }
+    m3::Camera cam() const { return m3::Camera{f, WIDTH / 2.0, HEIGHT / 2.0, 0.02}; }
+};
+
 double ease(double x) {
     x = std::max(0.0, std::min(1.0, x));
     return x * x * (3 - 2 * x);
@@ -48,30 +61,31 @@ void Game::drawWristCompass(Canvas& g) const {
     const double k = std::max(0.18, std::min(1.0, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
     const bool dark = k < 0.45 || (nvgOn && profile_.nvg > 0);
     const double cx = 330, cy = HEIGHT - 170 + (1 - r01) * 360;
-    // Sleeve and glove.
-    g.setColor(lit(u.uniformDark, k));
-    {
-        const double xs[4] = {cx - 150, cx + 40, cx + 120, cx - 60};
-        const double ys[4] = {HEIGHT + 60.0, cy + 30, cy + 110, HEIGHT + 120.0};
-        g.fillPolygon(xs, ys, 4);
-    }
-    g.setColor(lit(RGBA(52, 54, 60), k));
-    g.fillOval(cx + 40, cy - 70, 120, 90);   // the back of the gloved hand beyond the wrist
-    // Strap.
-    g.setColor(lit(RGBA(24, 24, 26), k));
-    {
-        const double xs[4] = {cx - 70, cx + 60, cx + 90, cx - 40};
-        const double ys[4] = {cy - 10, cy - 60, cy + 10, cy + 60};
-        g.fillPolygon(xs, ys, 4);
-    }
-    // Housing and bezel.
     const double R = 62;
-    g.setColor(lit(RGBA(30, 32, 30), k));
-    g.fillOval(cx - R - 8, cy - R - 8, (R + 8) * 2, (R + 8) * 2);
-    g.setColor(lit(RGBA(70, 72, 66), k));
-    g.setStroke(4);
-    g.drawOval(cx - R - 6, cy - R - 6, (R + 6) * 2, (R + 6) * 2);
-    g.setStroke(1);
+    {
+        // The forearm in its sleeve from the lower left, the gloved hand beyond the wrist, the strap and the
+        // housing with its bezel, its face toward you at the depth the card is drawn for.
+        const ViewPlace vp;
+        const double Z = 0.42, rm = vp.size(R, Z);
+        m3::Model m;
+        const m3::V3 elbow = vp.at(cx - 300, cy + 330, Z + 0.16), wrist = vp.at(cx - 10, cy + 20, Z + 0.025);
+        m.cylinder(elbow, wrist, rm * 1.45, rm * 1.15, 16, u.uniformDark);                             // sleeve
+        const m3::V3 along = wrist - elbow;
+        const double alen = std::max(1e-6, std::sqrt(along.x * along.x + along.y * along.y + along.z * along.z));
+        const m3::V3 dir{along.x / alen, along.y / alen, along.z / alen};
+        const m3::V3 cuff{wrist.x + dir.x * rm * 0.3, wrist.y + dir.y * rm * 0.3, wrist.z + dir.z * rm * 0.3};
+        m.cylinder(wrist, cuff, rm * 1.0, rm * 0.95, 14, RGBA(52, 54, 60));                            // glove cuff
+        // The back of the gloved hand, on past the wrist along the forearm.
+        const m3::V3 hand{wrist.x + dir.x * rm * 1.7, wrist.y + dir.y * rm * 1.7, wrist.z + dir.z * rm * 1.7 + 0.01};
+        m.ellipsoid(hand, {rm * 0.85, rm * 0.62, rm * 0.42}, 14, 9, RGBA(52, 54, 60));
+        const m3::V3 s0{wrist.x - dir.x * rm * 0.9, wrist.y - dir.y * rm * 0.9, wrist.z - dir.z * rm * 0.9};
+        const m3::V3 s1{wrist.x - dir.x * rm * 0.45, wrist.y - dir.y * rm * 0.45, wrist.z - dir.z * rm * 0.45};
+        m.cylinder(s0, s1, rm * 1.2, rm * 1.18, 16, RGBA(24, 24, 26));                                  // strap
+        const m3::V3 face = vp.at(cx, cy, Z);
+        m.cylinder({face.x, face.y, Z + 0.016}, {face.x, face.y, Z + 0.001}, rm * 1.13, rm * 1.13, 28, RGBA(30, 32, 30));   // housing
+        m.cylinder({face.x, face.y, Z + 0.004}, {face.x, face.y, Z - 0.002}, rm * 1.12, rm * 1.06, 28, RGBA(70, 72, 66));   // bezel
+        drawHeldModel(g, m, m3::Xform{}, vp.cam(), heldLightM3(heldLight()));
+    }
     g.setColor(lit(RGBA(214, 210, 196), k));   // the card's face
     g.fillOval(cx - R, cy - R, R * 2, R * 2);
     // The card turns under the fixed lubber line: north on the card points to north in the world.
@@ -124,18 +138,27 @@ void Game::drawGps(Canvas& g) const {
     const double k = std::max(0.25, std::min(1.0, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
     const int bw = 420, bh = 520;
     const double bx = WIDTH / 2.0 - bw / 2.0 - 60, by = HEIGHT - bh * 0.78 * r01 - 50;
-    // Hands round it.
-    g.setColor(lit(RGBA(52, 54, 60), k));
-    g.fillOval(bx - 60, by + bh * 0.45, 130, 170);
-    g.fillOval(bx + bw - 70, by + bh * 0.45, 130, 170);
-    // Body: rubber bumpers, a little lighter face.
-    g.setColor(lit(RGBA(34, 36, 32), k));
-    g.fillRoundRect(bx, by, bw, bh, 46, 46);
-    g.setColor(lit(RGBA(58, 62, 54), k));
-    g.fillRoundRect(bx + 12, by + 12, bw - 24, bh - 24, 36, 36);
-    g.setColor(lit(RGBA(24, 25, 23), k));
-    for (int i = 0; i < 3; i++) {
-        g.fillOval(bx + bw / 2.0 - 70 + i * 55, by + bh - 90, 30, 30);   // buttons
+    (void)k;
+    {
+        // The rugged body (rubber bumper, a lighter face plate, three buttons) and the gloved hands round it, in
+        // 3D (#23). Its face is square to you at the depth the map screen below is drawn for.
+        const ViewPlace vp;
+        const double Z = 0.36, d = vp.size(1, Z);   // metres per screen pixel at that depth
+        const m3::V3 tl = vp.at(bx, by, Z), br = vp.at(bx + bw, by + bh, Z);
+        m3::Model m;
+        m.bevelBox({tl.x, br.y, Z + 0.004}, {br.x, tl.y, Z + 0.032}, 0.006, RGBA(34, 36, 32));                    // bumper
+        m.bevelBox({tl.x + 12 * d, br.y + 12 * d, Z + 0.001}, {br.x - 12 * d, tl.y - 12 * d, Z + 0.006}, 0.003,
+                   RGBA(58, 62, 54));                                                                              // face plate
+        for (int i = 0; i < 3; i++) {
+            const m3::V3 c = vp.at(bx + bw / 2.0 - 55 + i * 55, by + bh - 75, Z);
+            m.cylinder({c.x, c.y, Z + 0.002}, {c.x, c.y, Z - 0.002}, 15 * d, 13 * d, 14, RGBA(24, 25, 23));     // buttons
+        }
+        for (double side : {-1.0, 1.0}) {
+            // A gloved hand round each side, its fingers over the bumper's edge (in front of it, not behind).
+            const double hx = side < 0 ? bx + 14 : bx + bw - 14;
+            m.ellipsoid(vp.at(hx, by + bh * 0.66, Z - 0.006), {48 * d, 82 * d, 0.022}, 14, 9, RGBA(52, 54, 60));
+        }
+        drawHeldModel(g, m, m3::Xform{}, vp.cam(), heldLightM3(heldLight()));
     }
     // The screen (backlit: not darkened by the scene, only dimmed a little at night to spare your eyes).
     const int sx = static_cast<int>(bx + 40), sy = static_cast<int>(by + 46), sw = bw - 80, sh = 330;
