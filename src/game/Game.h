@@ -1407,7 +1407,6 @@ private:
     // 0 level .. 1 looking 50 degrees or more up or down: how far the round's start moves onto the eye's line.
     double steepAim() const { return std::max(0.0, std::min(1.0, (std::fabs(player.pitch) - 0.35) / 0.5)); }
     Vec2 crosshairWorldHit() const;
-    Vec2 barrelToScreen() const;
     void updateProjectiles(double dt);
     void updateEffects(double dt);
     void updateViewmodel(double dt);
