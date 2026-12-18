@@ -467,6 +467,8 @@ void Game::simulateOtherFloors(double dt) {
         radioQueue.clear();
         stashInto(levels[static_cast<size_t>(here)]);
         restoreFrom(levels[li]);
+        radioQueue = std::move(levels[li].radio);   // this floor's own calls still on their way (#760)
+        levels[li].radio.clear();
         curLevel = static_cast<int>(li);
         groundSwap = true;
         offFloorSim = true;
@@ -507,6 +509,8 @@ void Game::simulateOtherFloors(double dt) {
         std::swap(squadT, offSquadT[li]);
         offFloorSim = false;
         groundSwap = false;
+        levels[li].radio = std::move(radioQueue);   // (#760: kept for this floor's next turn, not thrown away)
+        radioQueue.clear();
         curLevel = here;
         stashInto(levels[li]);
         restoreFrom(levels[static_cast<size_t>(here)]);
