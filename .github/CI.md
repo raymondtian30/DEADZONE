@@ -16,7 +16,8 @@ or `gh workflow run CI --ref <branch>`). The repository is public, so GitHub-hos
 A free account runs 5 macOS jobs at a time. Each CI run uses 2 of them, so two or three pull requests are tested at
 once. `tools/ci_run_shards.sh` runs the shards of one suite side by side on one runner (3 cores), each in its own work
 folder with its own `build/`, `HOME` and temp folder, so shards never share a file; it prints every shard's log and
-fails naming the shards that failed. When Auto-merge merges a pull request it cancels that pull request's CI runs that
+fails naming the shards that failed. A shard still running after `SHARD_TIMEOUT` seconds (default 2400) is
+stopped and fails with status 124, so a hang is named with its log instead of running the job out of time. When Auto-merge merges a pull request it cancels that pull request's CI runs that
 are still queued or running, since nothing they test can merge any more.
 
 Run every shard locally the way CI does (after `make build/tests`): `tools/ci_run_shards.sh build/tests 5 3 build/shard-logs`.
@@ -63,6 +64,30 @@ group, so it never displaces a pending CI-completion run. GitHub keeps only one 
 skips scheduled runs, so each CI-completion run also checks every open PR whose CI went green in the last day. Each
 PR is handled in its own subshell: an error on one PR (an API hiccup, a label or branch call) is a warning and the
 run goes on to the next, instead of stopping every PR after it.
+
+The release is made right after the merge, before branch and issue cleanup (a cleanup error used to lose it), from
+the merge commit itself (`readme_merge.py --release-version`): only when that merge changed the README's version
+line, and at that commit, so a later merge or a version left unreleased by a hand merge cannot be released under
+the wrong notes.
+
+**Stuck runs are re-run.** A PR whose latest CI run was cancelled with nothing newer (more than 10 minutes ago, at
+most twice) gets that run re-run, and a first attempt that failed only in setup (Set up job, checkout, or an
+`Install ...` step: brew, apt or pip over the network) gets its failed jobs re-run once. A real test failure, or a
+merge check whose merge conflicted, is left as it is.
+
+**main always gets a result.** Pull request runs (and merge checks of the same commit) cancel their older run;
+`main`'s runs never do. Every merge used to cancel the run before it, so `main` itself was never tested to the end.
+A newer `main` run waits behind the running one.
+
+**CI tests itself.** The asset-check job runs `python3 -m unittest discover -s .github` on every pull request: the
+merge bot's resolver (`test_readme_merge.py`), the CI failure and conflict trackers, the shard runner
+(`test_ci_shards.py`: every shard once, failures and hangs named) and the workflows (`test_workflows.py`: every
+shell step parses, every job has a time limit, `CI passed` gates every required job, `main` is never cancelled,
+the merge queue's rules). A change to any of them is tested before it merges, not after. `test_workflows.py`
+needs PyYAML (`pip install pyyaml`); without it those tests are skipped.
+
+A docs-only pull request (which skips the macOS jobs) is judged on every path it touches, including a renamed file's
+old path: moving code into a Markdown file is not documentation only.
 
 ## CI failure issues
 

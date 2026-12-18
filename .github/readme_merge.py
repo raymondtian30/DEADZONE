@@ -2,8 +2,9 @@
 
 README.md conflicts are resolved in favour of the PR; the result merges on the PR's own green CI. A PR that bumps
 the version always lands with a version main has not had, so every such merge makes its own release: its own number
-when that is above main's, otherwise main's bumped at the PR's level (patch, minor or major). `--bump` makes that
-merge for a PR whose README merges cleanly but whose version is already taken. Conflicts in other text files are resolved only when every conflicting hunk is lines both sides
+when that is above main's, otherwise main's bumped at the PR's level (patch, minor or major). `--needs-bump` finds
+a PR whose README merges cleanly but whose version is already taken (prepare then makes that merge), and
+`--release-version <merge commit>` names the version a merge releases (none unless it changed the version line). Conflicts in other text files are resolved only when every conflicting hunk is lines both sides
 added at the same place (nothing either side changed or removed): both additions are kept whole, main's first. That
 result is new code, so the workflow tests it before it merges.
 """
@@ -66,12 +67,33 @@ def merged_version(main, original, incoming):
     return ".".join(map(str, bumped)).encode()
 
 
+def _readme(ref):
+    """README.md at ref, or b"" when ref has none (or no merge base was found)."""
+    result = subprocess.run(["git", "show", ref + ":README.md"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return result.stdout if result.returncode == 0 else b""
+
+
 def needs_bump(main, head):
     """True when head bumped the version but main already has that number or a later one."""
-    base = oid("merge-base", main, head)
-    texts = [git("show", ref + ":README.md") for ref in (main, base, head)]
-    vm, vb, vp = (_version(t) for t in texts)
+    base = subprocess.run(["git", "merge-base", main, head], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    vm, vp = _version(_readme(main)), _version(_readme(head))
+    vb = _version(_readme(base.stdout.decode().strip())) if base.returncode == 0 else None
     return None not in (vm, vp) and vp != vb and vp <= vm
+
+
+def release_version(merge):
+    """The version a merge commit on main releases: its README's, when that differs from its first parent's.
+
+    Empty when the merge did not change the version line (a PR that did not bump, or no version line): main may
+    carry a version that was never released (a merge by hand), and a later unrelated merge must not release it
+    under its own notes. Read from the merge commit itself, not from main's tip, which a later merge may move."""
+    parents = oid("rev-list", "--parents", "-n", "1", merge).split()[1:]
+    if not parents:
+        return ""
+    now, before = VERSION.findall(_readme(merge)), VERSION.findall(_readme(parents[0]))
+    if len(now) != 1 or now == before:
+        return ""
+    return now[0].decode()
 
 
 def _inserts(base, side):
@@ -202,5 +224,7 @@ if __name__ == "__main__":
         print(tested_parent(sys.argv[2]))
     elif sys.argv[1] == "--needs-bump":
         print(check_bump(sys.argv[2], sys.argv[3]))
+    elif sys.argv[1] == "--release-version":
+        print(release_version(sys.argv[2]))
     else:
         print(prepare(*sys.argv[1:]))
