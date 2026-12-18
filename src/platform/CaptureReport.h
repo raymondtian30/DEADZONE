@@ -2,11 +2,15 @@
 
 #include "core/PerfStats.h"
 #include <algorithm>
+#include <cstdio>
+#include <string>
 #include <vector>
 
 namespace platform {
 inline void reportCapture(bool ok, const char* path, int frame, double cpuMs, int warmup,
-                          const std::vector<double>& wallSamples, const std::vector<int>& scaleSamples) {
+                          const std::vector<double>& wallSamples, const std::vector<int>& scaleSamples,
+                          const std::string& error = {}) {
+    if (!ok && !error.empty()) std::fprintf(stderr, "Screenshot '%s' failed: %s\n", path, error.c_str());
     std::printf("%s %s | %d frames | avg CPU update+render %.2f ms\n",
                 ok ? "saved" : "FAILED to save", path, frame, cpuMs / frame);
     if (perf::enabled()) {
