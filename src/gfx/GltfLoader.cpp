@@ -1,6 +1,7 @@
 #include "gfx/GltfLoader.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -10,9 +11,9 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace gltf {
 namespace {
@@ -632,19 +633,22 @@ size_t simplify(std::vector<Tri>& tris, size_t budget) {
     struct Face {
         uint32_t c[3];
         RGBA color;
+        float gloss;
+        uint8_t surface;
+        bool painted;
     };
     std::vector<m3::V3> pos;
     std::vector<Face> faces;
-    // At most 128^3 = 2^21 cells, so three cluster indices fit the 63-bit face key below.
+    // Each axis uses seven bits, leaving room for the material in the cell key.
     for (int g = 128; g >= 4; g = g * 4 / 5) {
         std::unordered_map<uint64_t, uint32_t> cell;
         std::vector<m3::V3> sum;
         std::vector<int> count;
-        auto clusterOf = [&](const m3::V3& q) {
+        auto clusterOf = [&](const m3::V3& q, uint64_t material) {
             auto ix = [&](double v, double l) {
                 return static_cast<uint64_t>(std::min<double>(g - 1, std::max(0.0, std::floor((v - l) / ext * g))));
             };
-            const uint64_t key = (ix(q.x, lo.x) * 512 + ix(q.y, lo.y)) * 512 + ix(q.z, lo.z);
+            const uint64_t key = (material << 21) | (ix(q.x, lo.x) << 14) | (ix(q.y, lo.y) << 7) | ix(q.z, lo.z);
             auto it = cell.emplace(key, static_cast<uint32_t>(sum.size()));
             if (it.second) {
                 sum.push_back({0, 0, 0});
@@ -655,9 +659,15 @@ size_t simplify(std::vector<Tri>& tris, size_t budget) {
             return it.first->second;
         };
         faces.clear();
-        std::unordered_set<uint64_t> seen;
+        // Material boundaries can split each spatial cell into several clusters.
+        std::set<std::array<uint32_t, 3>> seen;
         for (const Tri& t : tris) {
-            Face f{{clusterOf(t.p[0]), clusterOf(t.p[1]), clusterOf(t.p[2])}, t.color};
+            uint32_t glossBits;
+            static_assert(sizeof(glossBits) == sizeof(t.gloss));
+            std::memcpy(&glossBits, &t.gloss, sizeof(glossBits));
+            const uint64_t material = (uint64_t{glossBits} << 9) | (uint64_t{t.surface} << 1) | t.painted;
+            Face f{{clusterOf(t.p[0], material), clusterOf(t.p[1], material), clusterOf(t.p[2], material)},
+                   t.color, t.gloss, t.surface, t.painted};
             if (f.c[0] == f.c[1] || f.c[1] == f.c[2] || f.c[0] == f.c[2]) {
                 continue;
             }
@@ -665,8 +675,7 @@ size_t simplify(std::vector<Tri>& tris, size_t budget) {
             int r = 0;
             if (f.c[1] < f.c[r]) r = 1;
             if (f.c[2] < f.c[r]) r = 2;
-            const uint64_t key = (static_cast<uint64_t>(f.c[r]) << 42) | (static_cast<uint64_t>(f.c[(r + 1) % 3]) << 21)
-                    | f.c[(r + 2) % 3];
+            const std::array<uint32_t, 3> key{f.c[r], f.c[(r + 1) % 3], f.c[(r + 2) % 3]};
             if (seen.insert(key).second) {
                 faces.push_back(f);
             }
@@ -699,6 +708,9 @@ size_t simplify(std::vector<Tri>& tris, size_t budget) {
         const m3::V3 n = fn[i] * (1.0 / len);
         Tri t;
         t.color = faces[i].color;
+        t.gloss = faces[i].gloss;
+        t.surface = faces[i].surface;
+        t.painted = faces[i].painted;
         t.hasNormals = anyNormals;   // without normals the winding is a guess: the faces stay two-sided
         for (int k = 0; k < 3; k++) {
             const uint32_t c = faces[i].c[k];

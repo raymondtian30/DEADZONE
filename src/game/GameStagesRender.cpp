@@ -53,7 +53,7 @@ void Game::drawObjectiveProps(Canvas& g) const {
         }
         g.setColor(RGBA(0, 0, 0, 80));
         g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
-        if (o.kind == 3) {
+        if (o.kind == static_cast<int>(objective::Kind::Data)) {
             // A section's laptop (#97): a dark base with its screen up, lit green.
             const double w = r * 1.3, h = r * 0.9;
             g.setColor(RGBA(36, 38, 42));
@@ -70,7 +70,7 @@ void Game::drawObjectiveProps(Canvas& g) const {
             g.setColor(RGBA(255, 60, 40));
             g.fillRect(sx - w / 2 + w * 0.15, floorY - h * 0.85, w * 0.2, std::max(1.0, h * 0.06));
         } else {
-            const bool intel = o.kind == 1;
+            const bool intel = o.kind == static_cast<int>(objective::Kind::Intel);
             const double w = intel ? r * 1.2 : r * 1.8, h = intel ? r * 0.7 : r * 1.1;
             g.setColor(intel ? RGBA(42, 44, 48) : RGBA(74, 90, 52));
             g.fillRect(sx - w / 2, floorY - h, w, h);

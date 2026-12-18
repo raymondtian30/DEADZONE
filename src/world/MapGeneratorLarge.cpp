@@ -34,12 +34,22 @@ enum Side { kTop = 1, kBottom = 2, kLeft = 4, kRight = 8 };
 // A wall across the map with a gate in it: (x0, y0)-(x1, y1) is vertical or horizontal; gatePos is the
 // coordinate of the gate along it.
 int MapGenerator::divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m) {
-    if (x0 == x1) {
-        runY(y0, y1, x0 - kDividerT / 2, kDividerT, m, {{gatePos, 120, true}});
-    } else {
-        runX(x0, x1, y0 - kDividerT / 2, kDividerT, m, {{gatePos, 120, true}});
+    // #774: runX / runY drop a gap that does not fit inside the run, silently. The gate is kept inside the wall (with
+    // a short stub of wall each side), and the index returned is the door this call added, or -1 if none was: the
+    // last door in the list used to be returned regardless, so a gate near an end sealed some other door as the
+    // stage gate while this wall stayed solid.
+    constexpr int kGate = 120, kStub = 20;
+    const int a = x0 == x1 ? std::min(y0, y1) : std::min(x0, x1), b = x0 == x1 ? std::max(y0, y1) : std::max(x0, x1);
+    if (b - a >= kGate + 2 * kStub) {
+        gatePos = std::clamp(gatePos, a + kGate / 2 + kStub, b - kGate / 2 - kStub);
     }
-    return static_cast<int>(L.doors.size()) - 1;
+    const size_t before = L.doors.size();
+    if (x0 == x1) {
+        runY(y0, y1, x0 - kDividerT / 2, kDividerT, m, {{gatePos, kGate, true}});
+    } else {
+        runX(x0, x1, y0 - kDividerT / 2, kDividerT, m, {{gatePos, kGate, true}});
+    }
+    return L.doors.size() > before ? static_cast<int>(L.doors.size()) - 1 : -1;
 }
 
 // A hedge maze: a perfect maze (one way between any two cells) of tall hedges, with an entrance on the
@@ -233,6 +243,7 @@ void MapGenerator::buildEstate() {
     }
     const IRect garage{500, 2750, 1700, 560};
     building(garage, WallMat::Concrete, WallMat::Plaster, ZoneType::Warehouse, 0, kTop | kRight, 2, false);
+    sheds_.back().cars = true;   // (its cars are parked in it on purpose)
     placeCover(kCar, garage.x + 120, garage.y + 100, 20);
     placeCover(kCar, garage.x + 560, garage.y + 100, 20);
     placeCover(kCar, garage.x + 1000, garage.y + 100, 20);
