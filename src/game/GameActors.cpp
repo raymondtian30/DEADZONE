@@ -1560,7 +1560,7 @@ void Game::flinchEnemy(Enemy& e, double damage, double dx, double dy) {
     e.hitT = bal::HIT_FLINCH_TIME;
 }
 
-void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
+bool Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
     const double hpBefore = e.health;
     if (e.surrendered && !e.shotSurrendered && !enemyBlast_ && !enemyRound_) {
         e.shotSurrendered = true;
@@ -1573,10 +1573,10 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.health <= 0) {
         killEnemy(e, headshot);
-        return;
+        return true;
     }
     if (e.surrendered) {
-        return;   // wounded on his knees: no alarm, no radio call
+        return false;   // wounded on his knees: no alarm, no radio call
     }
     moraleHit(e, bal::MORALE_HIT + bal::MORALE_HIT_PER_HP * std::min(damage, std::max(0.0, hpBefore)) / std::max(1.0, e.maxHealth));
     if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
@@ -1586,7 +1586,9 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     // Being shot is credible evidence: they know the rough direction.
     const AwareState before = e.aw.state;
     e.aw.alarm();
-    if (!e.canSee) {
+    // (Hurt by a soldier's own frag, or a car or barrel a soldier's round set off: nothing about the player to learn,
+    // #739.)
+    if (!e.canSee && !enemyBlast_ && !enemyRound_) {
         // Shot by someone he cannot see: he knows the rough direction, vaguer the farther the shot came from (#109).
         double a = rand.nextDouble() * kPi * 2;
         const double err = bal::HIT_ERR_BASE + std::hypot(fromX - e.x, fromY - e.y) * bal::HIT_ERR_PER_DIST;
@@ -1604,6 +1606,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         onEnemyStateRaised(e, before);
     }
     e.thinkT = 0;
+    return false;
 }
 
 void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
