@@ -198,6 +198,29 @@ void Game::standByStairs(bool onTheFloor) {
     }
 }
 
+// Screenshots (--below, after --floor): one of the floor below's own soldiers stands where the flight from here comes
+// down, under the open well you look down, so his feet against the floor below can be checked (#36).
+bool Game::standSoldierBelow() {
+    if (stairs.empty()) {
+        return false;
+    }
+    const Stair& s = stairs[0];
+    if (s.up || s.toLevel < 0 || s.toLevel >= static_cast<int>(levels.size()) || s.toLevel == curLevel) {
+        return false;
+    }
+    std::vector<Enemy>& below = levels[static_cast<size_t>(s.toLevel)].enemies;
+    for (Enemy& e : below) {
+        if (!e.dead) {
+            // A little past the foot of the flight, away from you, so the near edge of this floor does not hide him.
+            const double dx = s.arrive.x - player.x, dy = s.arrive.y - player.y, d = std::max(1.0, std::hypot(dx, dy));
+            e.x = s.arrive.x + dx / d * 60;
+            e.y = s.arrive.y + dy / d * 60;
+            return true;
+        }
+    }
+    return false;
+}
+
 // A couple of soldiers on each floor above and below.
 void Game::spawnFloorEnemies() {
     if (levels.size() < 2) {
