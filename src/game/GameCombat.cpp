@@ -237,8 +237,6 @@ void Game::kickDoor() {
     if (player.health <= 0) {
         return;
     }
-    double fx = std::cos(player.angle);
-    double fy = std::sin(player.angle);
     int best = doorInFront();
     if (best < 0) {
         return;
@@ -274,9 +272,18 @@ void Game::kickDoor() {
     addPoints(bal::XP_DOOR_KICK);
     requestProfileSave();
 
-    // Blast cone behind the door: stagger + damage campers.
-    double bx = door.centerX() + fx * 60;
-    double by = door.centerY() + fy * 60;
+    // Blast cone behind the door: stagger + damage campers. #751: straight through the door along its thin axis, on
+    // the side away from the player (as the mirror looks, updateMirror). Along the player's facing, a kick from up to
+    // ~53 degrees off-axis put this point beside the doorway or in the jamb, and the sight check from it missed the
+    // men right behind the door.
+    double ax = 0, ay = 0;
+    if (door.w < door.h) {
+        ax = door.centerX() > player.x ? 1 : -1;
+    } else {
+        ay = door.centerY() > player.y ? 1 : -1;
+    }
+    double bx = door.centerX() + ax * 60;
+    double by = door.centerY() + ay * 60;
 
     for (Enemy& enemy : enemies) {
         if (enemy.dead) {
