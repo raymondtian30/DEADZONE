@@ -327,9 +327,25 @@ bool readElement(const Doc& d, const Json& acc, size_t i, double* out, int comps
     const std::vector<uint8_t>& buf = d.buffers[static_cast<size_t>(bi)];
     const int ct = acc.intOr("componentType", 5126);
     const size_t csize = ct == 5126 || ct == 5125 ? 4 : ct == 5123 || ct == 5122 ? 2 : 1;
-    const size_t stride = view.numOr("byteStride", 0) > 0 ? static_cast<size_t>(view.numOr("byteStride", 0)) : csize * comps;
-    const size_t off = static_cast<size_t>(view.numOr("byteOffset", 0) + acc.numOr("byteOffset", 0)) + i * stride;
-    if (off + csize * comps > buf.size()) {
+    // #785: the offsets and stride come from the file as doubles. A negative, NaN or huge one made an undefined cast,
+    // and i * stride or off + size could wrap below buf.size(), so a crafted file read outside the buffer. Checked
+    // here without any arithmetic that can overflow.
+    const double viewOff = view.numOr("byteOffset", 0), accOff = acc.numOr("byteOffset", 0);
+    const double rawStride = view.numOr("byteStride", 0);
+    if (!(viewOff >= 0) || !(accOff >= 0) || !(rawStride >= 0) || !std::isfinite(viewOff + accOff + rawStride)) {
+        return false;
+    }
+    const size_t elem = csize * static_cast<size_t>(comps);
+    if (viewOff + accOff > static_cast<double>(buf.size()) || rawStride > static_cast<double>(buf.size())) {
+        return false;
+    }
+    const size_t start = static_cast<size_t>(viewOff + accOff);
+    const size_t stride = rawStride > 0 ? static_cast<size_t>(rawStride) : elem;
+    if (stride > 0 && i > (buf.size() - start) / stride) {
+        return false;
+    }
+    const size_t off = start + i * stride;
+    if (off > buf.size() || elem > buf.size() - off) {
         return false;
     }
     for (int c = 0; c < comps; c++) {
@@ -452,9 +468,10 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
         }
         std::vector<m3::V3> pos(count), nrm(nrmAcc ? count : 0);
         std::vector<RGBA> vertexColor(colorAcc ? count : 0);
-        for (size_t k = 0; k < count; k++) {
+        bool readable = true;
+        for (size_t k = 0; k < count && readable; k++) {
             double v[3] = {0, 0, 0};
-            readElement(d, posAcc, k, v, 3);
+            readable = readElement(d, posAcc, k, v, 3);   // (a position outside its buffer: the primitive is dropped)
             pos[k] = world.point({v[0], v[1], v[2]});
             if (nrmAcc) {
                 double nv[3] = {0, 0, 1};
@@ -471,6 +488,9 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
                     vertexColor[k] = RGBA(channel(0), channel(1), channel(2));
                 }
             }
+        }
+        if (!readable) {
+            continue;
         }
         for (size_t k = 0; k + 2 < idx.size(); k += 3) {
             if (idx[k] >= count || idx[k + 1] >= count || idx[k + 2] >= count) {
