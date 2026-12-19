@@ -9425,6 +9425,25 @@ TEST(a_section_passed_unseen_pays_a_ghost_bonus_and_its_gate_can_be_overridden) 
     CHECK(!r.stageDone(0) && r.gateSealed(0));
 }
 
+// #761: a soldier never opens a stage gate, so his search and patrol spots stay in his own section, and a route
+// through a shut gate costs more than any way round.
+TEST(soldiers_keep_to_their_section_and_route_round_a_shut_gate) {
+    GameTest t(7, 2, true);
+    const IRect g = t.gateRect(0);
+    const Vec2 c{g.x + g.width / 2.0, g.y + g.height / 2.0};
+    int checked = 0;
+    for (int i = 0; i < 200; i++) {
+        Vec2 p;
+        if (!t.reachableNear(c, 80, 500, p, 0)) continue;
+        checked++;
+        const int at = t.stageOf(p.x, p.y);
+        CHECK_MSG(at == 0 || at < 0, "a section-0 spot in section %d at %.0f,%.0f", at, p.x, p.y);
+    }
+    CHECK(checked > 50);
+    CHECK(t.gateSealed(0));
+    CHECK(t.pathCostAt(c.x, c.y) >= 1e5);
+}
+
 // A checkpoint past each cleared section's gate (#77): killed later, retry from it on the same map, with the sections
 // before it done and empty, the next one still garrisoned, you where you stood with the kit you had, and the
 // mission's money as it was then (the K.I.A. payout taken back).
