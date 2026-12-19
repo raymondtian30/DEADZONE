@@ -17258,6 +17258,48 @@ TEST(gltf_models_load_with_their_node_transforms_and_normals) {
     CHECK(!gltf::load("build/no_such_model.gltf", tris, &err));
 }
 
+// #787: a node graph that is not a tree (a cycle, or a child listed twice) loads each node once, at once, and a file
+// with no scene does not draw a child twice (once as a root and once under its parent).
+TEST(gltf_node_cycles_and_repeated_children_draw_each_node_once) {
+    const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    std::string bytes(reinterpret_cast<const char*>(pos), sizeof pos);
+    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string b64;
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        uint32_t v = static_cast<uint8_t>(bytes[i]) << 16;
+        if (i + 1 < bytes.size()) v |= static_cast<uint8_t>(bytes[i + 1]) << 8;
+        if (i + 2 < bytes.size()) v |= static_cast<uint8_t>(bytes[i + 2]);
+        b64 += k[(v >> 18) & 63];
+        b64 += k[(v >> 12) & 63];
+        b64 += i + 1 < bytes.size() ? k[(v >> 6) & 63] : '=';
+        b64 += i + 2 < bytes.size() ? k[v & 63] : '=';
+    }
+    auto write = [&](const std::string& path, const std::string& head) {
+        std::ofstream out(path);
+        out << head << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],)"
+            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],)"
+            << R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],)"
+            << R"("buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,)" << b64 << R"("}]})";
+    };
+    const std::string cyc = "build/test_cycle.gltf", flat = "build/test_noscene.gltf";
+    // A with children [B, B], B with children [A, A]: A has the mesh.
+    write(cyc, R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"children":[1,1]},{"children":[0,0]}],)");
+    // No scene: a parent with the mesh and its child with the mesh too.
+    write(flat, R"({"asset":{"version":"2.0"},"nodes":[{"mesh":0,"children":[1]},{"mesh":0}],)");
+    std::vector<gltf::Tri> tris;
+    std::string err;
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK_MSG(gltf::load(cyc, tris, &err), "%s", err.c_str());
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    CHECK_MSG(tris.size() == 1, "%zu triangles from a cycle", tris.size());
+    CHECK_MSG(ms < 1000, "%.0f ms", ms);
+    tris.clear();
+    CHECK_MSG(gltf::load(flat, tris, &err), "%s", err.c_str());
+    CHECK_MSG(tris.size() == 2, "%zu triangles with no scene (parent and child once each)", tris.size());
+    std::remove(cyc.c_str());
+    std::remove(flat.c_str());
+}
+
 TEST(a_turned_heavy_model_file_gun_is_cut_down_and_lined_up) {
     if (!gunmodel::hasModelFiles(loadout::SNIPER)) {
         return;   // nothing in assets/models/m24: the built-in M24 is used
