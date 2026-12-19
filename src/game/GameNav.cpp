@@ -43,6 +43,9 @@ double Game::barricadeCost(int cx, int cy) const {
         return 0;
     }
     const Door& door = doors[static_cast<size_t>(d)];
+    if (door.closed() && (door.sealed || door.manual)) {
+        return 1e6;   // a shut stage gate: soldiers never open one (#761), so any other way round wins
+    }
     if (!door.barricaded || door.broken || !door.closed()) {
         return 0;
     }
@@ -299,7 +302,7 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
 // SPATIAL QUERIES
 // ============================================================
 
-bool Game::randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries) {
+bool Game::randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries, int stage) {
     const int main = nav.largestComponent();
     for (int i = 0; i < tries; i++) {
         double a = rand.nextDouble() * kPi * 2;
@@ -310,6 +313,14 @@ bool Game::randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out,
         }
         if (nav.component(cx, cy) != main || nav.doorAt(cx, cy) >= 0) {
             continue;
+        }
+        // #761: a soldier of a staged map keeps to his own section; the shut gate to the next is never his way.
+        if (stage >= 0 && !stages.empty()) {
+            const Vec2 c = nav.center(cx, cy);
+            const int at = stageAt(c.x, c.y);
+            if (at >= 0 && at != stage) {
+                continue;
+            }
         }
         out = nav.center(cx, cy);
         return true;

@@ -517,17 +517,26 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
     }
 }
 
-void walk(const Doc& d, int nodeIndex, const M4& parent, std::vector<Tri>& out, int depth) {
+// A node is drawn at most once (#787). glTF gives each node one parent at most, so a node reached a second time is a
+// broken (or hostile) file: children [B, B] under A and [A, A] under B used to fan out 2^64 visits.
+void walk(const Doc& d, int nodeIndex, const M4& parent, std::vector<Tri>& out, int depth, std::vector<char>& seen) {
     const Json* nodes = d.j.get("nodes");
     if (!nodes || nodeIndex < 0 || static_cast<size_t>(nodeIndex) >= nodes->arr.size() || depth > 64) {
         return;
     }
+    if (seen.size() < nodes->arr.size()) {
+        seen.resize(nodes->arr.size(), 0);
+    }
+    if (seen[static_cast<size_t>(nodeIndex)]) {
+        return;
+    }
+    seen[static_cast<size_t>(nodeIndex)] = 1;
     const Json& node = nodes->arr[static_cast<size_t>(nodeIndex)];
     const M4 world = parent * nodeMatrix(node);
     emitMesh(d, node.intOr("mesh", -1), world, out);
     if (const Json* kids = node.get("children")) {
         for (const Json& k : kids->arr) {
-            walk(d, static_cast<int>(k.num), world, out, depth + 1);
+            walk(d, static_cast<int>(k.num), world, out, depth + 1, seen);
         }
     }
 }
@@ -594,12 +603,23 @@ static bool loadUnguarded(const std::string& path, std::vector<Tri>& out, std::s
     const Json* scenes = d.j.get("scenes");
     const int si = d.j.intOr("scene", 0);
     if (scenes && si >= 0 && static_cast<size_t>(si) < scenes->arr.size() && scenes->arr[static_cast<size_t>(si)].get("nodes")) {
+        std::vector<char> seen;
         for (const Json& n : scenes->arr[static_cast<size_t>(si)].get("nodes")->arr) {
-            walk(d, static_cast<int>(n.num), M4{}, out, 0);
+            walk(d, static_cast<int>(n.num), M4{}, out, 0, seen);
         }
     } else if (const Json* nodes = d.j.get("nodes")) {
+        // No scene: the roots are the nodes no other node lists as a child (each child under its parent once, #787).
+        std::vector<char> child(nodes->arr.size(), 0), seen;
+        for (const Json& n : nodes->arr) {
+            if (const Json* kids = n.get("children")) {
+                for (const Json& k : kids->arr) {
+                    const int c = static_cast<int>(k.num);
+                    if (c >= 0 && static_cast<size_t>(c) < child.size()) child[static_cast<size_t>(c)] = 1;
+                }
+            }
+        }
         for (size_t k = 0; k < nodes->arr.size(); k++) {
-            walk(d, static_cast<int>(k), M4{}, out, 0);   // no scene: every node as a root (children may repeat)
+            if (!child[k]) walk(d, static_cast<int>(k), M4{}, out, 0, seen);
         }
     } else if (const Json* meshes = d.j.get("meshes")) {
         for (size_t k = 0; k < meshes->arr.size(); k++) {
