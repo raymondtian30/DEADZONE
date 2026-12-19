@@ -1461,6 +1461,15 @@ void Game::updateGame(double dt) {
         // around after a respawn (N).
         pendingLook = 0;
         pendingPitch = 0;
+        // #744: the cosmetic world keeps running on the death screen: smoke, sparks, brass and impacts settle, and
+        // a message such as HEALING... runs out, instead of hanging mid-air until the retry.
+        updateEffects(dt);
+        if (hudMsgT > 0) {
+            hudMsgT -= dt;
+            if (hudMsgT <= 0) {
+                hudMsg.clear();
+            }
+        }
         return;
     }
 

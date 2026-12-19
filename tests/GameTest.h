@@ -1038,6 +1038,7 @@ struct GameTest {
     double leanReach() { return game.leanReach(); }
     double leanRollNow() const { return game.leanRoll(); }
     std::string hudMsg() { return game.hudMsgT > 0 ? game.hudMsg : std::string(); }
+    void showHudMsg(const std::string& m, double secs) { game.hudMsg = m; game.hudMsgT = secs; }
     Game::CompoundState compound() { return game.compoundState(); }
     void camera() { game.toggleCamera(); }
     void orbit(double dx, double dy) { game.addOrbit(dx, dy); }

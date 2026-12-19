@@ -4310,6 +4310,25 @@ TEST(a_wreck_pushes_a_soldier_out_of_its_body) {
               bal::CAR_WID / 2);
 }
 
+// #744: on the death screen the cosmetic world keeps running: a message runs out and sparks settle; a retry starts
+// with no message left over from the last round.
+TEST(dying_does_not_freeze_messages_or_sparks) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.showHudMsg("HEALING...", 1.0);
+    Particle spark(1100, 1000, 30, 0, 0.3, RGBA(255, 220, 150), 3);
+    t.particles().push_back(spark);
+    t.player().health = 0;
+    t.run(1.5);
+    CHECK_MSG(t.hudMsg().empty(), "message still up: %s", t.hudMsg().c_str());
+    CHECK(t.particles().empty());   // a 0.3 s spark is gone after 1.5 s
+    t.showHudMsg("HEALING...", 30.0);
+    t.game.restartMap();
+    CHECK_MSG(t.hudMsg() != "HEALING...", "the last round's message carried over: %s", t.hudMsg().c_str());
+}
+
 TEST(a_sniper_takes_the_hilltop) {
     GameTest t;
     addHill(t, 1000, 1000, 800);

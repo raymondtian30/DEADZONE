@@ -174,6 +174,8 @@ void Game::resetRound() {
     heardT = alertedT = 0;
     player.score = 0;
     scoreFade_ = {};
+    hudMsg.clear();   // (#744: a message from the last round, e.g. HEALING..., does not carry into the retry)
+    hudMsgT = 0;
     kills = shotsFired = shotsHit = 0;
     mission_ = prog::MissionStats();
     mission_.xpStart = profile_.xp;
