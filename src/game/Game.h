@@ -1181,7 +1181,7 @@ private:
     double barricadeCost(int cx, int cy) const;
     bool arrived(const Enemy& enemy, double tolerance = 28) const;
     void moveEnemy(Enemy& enemy, double dt);
-    bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24);
+    bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24, int stage = -1);
     bool coverSpot(const Enemy& enemy, Vec2 target, double minD, double maxD, Vec2& out);
     bool flankPoint(const Enemy& enemy, Vec2 target, int side, Vec2& out);
     bool ambushSpot(const Enemy& enemy, Vec2 threat, Vec2& out, Vec2& watch);
