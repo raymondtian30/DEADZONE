@@ -17222,6 +17222,37 @@ TEST(gltf_models_load_with_their_node_transforms_and_normals) {
     CHECK(!gltf::load("build/no_such_model.gltf", tris, &err));
 }
 
+// #785: an accessor or buffer view with a negative, NaN or huge offset or stride is refused, not read outside the
+// buffer (under the sanitizers a wrapped offset was an out-of-bounds read).
+TEST(gltf_accessors_with_bad_offsets_or_strides_are_refused) {
+    const std::string b64 = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA";   // three float3 positions (36 bytes)
+    const char* views[] = {
+        R"({"buffer":0,"byteOffset":-1e20,"byteLength":36})",
+        R"({"buffer":0,"byteOffset":0,"byteLength":36,"byteStride":1e30})",
+        R"({"buffer":0,"byteOffset":1.8e19,"byteLength":36})",
+        R"({"buffer":0,"byteOffset":0,"byteLength":36,"byteStride":-4})",
+    };
+    for (const char* v : views) {
+        const std::string path = "build/test_badview.gltf";
+        {
+            std::ofstream out(path);
+            out << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+                << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],)"
+                << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],)"
+                << R"("bufferViews":[)" << v << R"(],)"
+                << R"("buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,)" << b64 << R"("}]})";
+        }
+        std::vector<gltf::Tri> tris;
+        std::string err;
+        gltf::load(path, tris, &err);   // refused or empty: what matters is that nothing outside the buffer is read
+        for (const gltf::Tri& t : tris) {
+            for (const m3::V3& p : t.p) CHECK(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
+        }
+        CHECK_MSG(tris.empty(), "%zu triangles from view %s", tris.size(), v);
+        std::remove(path.c_str());
+    }
+}
+
 TEST(a_turned_heavy_model_file_gun_is_cut_down_and_lined_up) {
     if (!gunmodel::hasModelFiles(loadout::SNIPER)) {
         return;   // nothing in assets/models/m24: the built-in M24 is used
