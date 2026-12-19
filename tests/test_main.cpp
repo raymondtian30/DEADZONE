@@ -4293,6 +4293,23 @@ TEST(a_car_stopped_for_someone_in_the_road_turns_round_after_a_while) {
     CHECK(t.me().health == 100);
 }
 
+// #770: a standing car or a wreck is solid for a soldier as it is for you: one standing in its body is put out of it.
+TEST(a_wreck_pushes_a_soldier_out_of_its_body) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    t.carRef(ci).wrecked = true;   // a burnt-out shell: it never drives off
+    const Car& c = t.car(ci);
+    t.placePlayer(c.x + 900, c.y + 600, 0);
+    t.enemies().clear();
+    t.addEnemy(c.x + 10, c.y + 8, 0, bal::Personality::Cautious);   // standing in the middle of it
+    t.enemy(0).aw.state = AwareState::Unaware;
+    t.run(0.2);
+    const double lateral = std::fabs(t.enemy(0).y - c.y);
+    CHECK_MSG(lateral >= bal::CAR_WID / 2 - 1, "soldier %.1f from the car's centre line (half width %.1f)", lateral,
+              bal::CAR_WID / 2);
+}
+
 // #744: on the death screen the cosmetic world keeps running: a message runs out and sparks settle; a retry starts
 // with no message left over from the last round.
 TEST(dying_does_not_freeze_messages_or_sparks) {
