@@ -4293,6 +4293,23 @@ TEST(a_car_stopped_for_someone_in_the_road_turns_round_after_a_while) {
     CHECK(t.me().health == 100);
 }
 
+// #770: a standing car or a wreck is solid for a soldier as it is for you: one standing in its body is put out of it.
+TEST(a_wreck_pushes_a_soldier_out_of_its_body) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    t.carRef(ci).wrecked = true;   // a burnt-out shell: it never drives off
+    const Car& c = t.car(ci);
+    t.placePlayer(c.x + 900, c.y + 600, 0);
+    t.enemies().clear();
+    t.addEnemy(c.x + 10, c.y + 8, 0, bal::Personality::Cautious);   // standing in the middle of it
+    t.enemy(0).aw.state = AwareState::Unaware;
+    t.run(0.2);
+    const double lateral = std::fabs(t.enemy(0).y - c.y);
+    CHECK_MSG(lateral >= bal::CAR_WID / 2 - 1, "soldier %.1f from the car's centre line (half width %.1f)", lateral,
+              bal::CAR_WID / 2);
+}
+
 TEST(a_sniper_takes_the_hilltop) {
     GameTest t;
     addHill(t, 1000, 1000, 800);
@@ -9406,6 +9423,25 @@ TEST(a_section_passed_unseen_pays_a_ghost_bonus_and_its_gate_can_be_overridden) 
     r.setRaid(true);
     r.run(bal::GATE_OVERRIDE_TIME + 1.0, hold);
     CHECK(!r.stageDone(0) && r.gateSealed(0));
+}
+
+// #761: a soldier never opens a stage gate, so his search and patrol spots stay in his own section, and a route
+// through a shut gate costs more than any way round.
+TEST(soldiers_keep_to_their_section_and_route_round_a_shut_gate) {
+    GameTest t(7, 2, true);
+    const IRect g = t.gateRect(0);
+    const Vec2 c{g.x + g.width / 2.0, g.y + g.height / 2.0};
+    int checked = 0;
+    for (int i = 0; i < 200; i++) {
+        Vec2 p;
+        if (!t.reachableNear(c, 80, 500, p, 0)) continue;
+        checked++;
+        const int at = t.stageOf(p.x, p.y);
+        CHECK_MSG(at == 0 || at < 0, "a section-0 spot in section %d at %.0f,%.0f", at, p.x, p.y);
+    }
+    CHECK(checked > 50);
+    CHECK(t.gateSealed(0));
+    CHECK(t.pathCostAt(c.x, c.y) >= 1e5);
 }
 
 // A checkpoint past each cleared section's gate (#77): killed later, retry from it on the same map, with the sections
