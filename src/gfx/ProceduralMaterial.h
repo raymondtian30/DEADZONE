@@ -79,6 +79,14 @@ inline Texel texelOf(Mat m, int x, int y) {
             t.gloss = 0.45f;
             break;
         }
+        case kCarPaint: {
+            // Lacquer: nearly flat, a faint orange peel, and a high gloss so the sun and sky catch the panels.
+            const float n = fbm(fx, fy, 16, 7);
+            grey(0.96f + 0.03f * n);
+            t.height = 0.5f + 0.015f * n;
+            t.gloss = 0.92f;
+            break;
+        }
         case kStuds: {
             const float u = std::fmod(fx, 32.0f) - 16, v = std::fmod(fy, 32.0f) - 16;
             const float d = std::hypot(u, v);
@@ -348,7 +356,7 @@ inline Texel texelOf(Mat m, int x, int y) {
     return t;
 }
 
-constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6, 6};
+constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6, 6, 0.2f};
 
 // Fill two kTex-square RGBA images: albedo/tint and tangent-space normal/gloss.
 inline void generate(Mat m, uint8_t* a, uint8_t* n) {

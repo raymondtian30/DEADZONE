@@ -121,6 +121,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             gpsShot = true;
         } else if (std::strcmp(argv[i], "--floor") == 0) {
             stairsShot = 2;
+        } else if (std::strcmp(argv[i], "--below") == 0) {
+            stairsShot = 3;
         } else if (std::strcmp(argv[i], "--rail-menu") == 0 && i + 1 < argc) {
             railMenuShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--holster") == 0) {
@@ -325,7 +327,10 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
         game.raiseNavigationForShot(compassShot, gpsShot);
     }
     if (stairsShot > 0) {
-        game.standByStairs(stairsShot == 2);
+        game.standByStairs(stairsShot >= 2);
+        if (stairsShot == 3 && !game.standSoldierBelow()) {
+            std::fprintf(stderr, "--below: no flight down from here with a soldier below\n");
+        }
     }
     if (outsideShot) {
         game.standOutsideStoreyBuilding();

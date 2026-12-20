@@ -268,6 +268,20 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierLook look = lookForEnemy(enemy);
 
+    // A soldier on another floor: his shadow is flat paint with no depth of its own, so it shows only where his
+    // feet do. Under this floor's slab round a stairwell, half of it was left showing on the slab (#36).
+    if (drop != 0 && pose.shadowA >= 0) {
+        double fx = pose.x, fy = pose.feetY, d = distance;
+        if (tiltCam) {
+            d = tiltDepth(fx, fy, distance);
+            tiltPoint(pose.x, pose.feetY, fx, fy);
+        }
+        const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+        // (depthFor(true): this floor's ground counts, as for restoreNearer; a GPU frame leaves pixDepth unfilled.)
+        if (ix >= 0 && iy >= 0 && ix < WIDTH && iy < HEIGHT && depthFor(true)[static_cast<size_t>(iy) * WIDTH + ix] < d - 10) {
+            pose.shadowA = -1;
+        }
+    }
     // Both floors already draw the paint grid. A second screen-space pool obscures the splatter.
     if (groundTilt->ok && !onGpu) {
         drawSoldierShadow(g, pose);

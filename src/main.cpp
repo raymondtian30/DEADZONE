@@ -18,6 +18,7 @@
 //   --menu                          screenshot the start menu instead
 //   --compass / --gps               the wrist compass (K) or the GPS (M) held up (screenshots)
 //   --stairs / --floor              stand by the first staircase / on the floor it leads to (screenshots)
+//   --below                         as --floor, with a soldier of the floor below standing at the foot of the flight (screenshots)
 //   --outside                       stand in the street facing a building with an upper floor (screenshots)
 //   --car                           stand at the roadside with a car coming (COMPOUND / TOWN; screenshots)
 //   --truck                         stand beside the parked field truck (FIELD; screenshots)
