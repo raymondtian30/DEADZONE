@@ -13,7 +13,9 @@ def scope(name, length, obj_r, axis=42.0, parallax=False):
     p.add(body, "alu_black")
     for k in range(5):
         x = -half + 6 + k * 6
-        p.add(cut(tube(x, x + 3, 21.6, z=axis), tube(x - 1, x + 4, 17, z=axis)), "rubber")   # diopter ring grip (open: you look through it)
+        # Diopter ring grip: a band proud of the bell. Its inside stays buried in the bell wall (17 to 21): cut at the
+        # bore's own 17 it shared the bore's surface and z-fought into black hatching down the eyepiece (#26).
+        p.add(cut(tube(x, x + 3, 21.6, z=axis), tube(x - 1, x + 4, 20.4, z=axis)), "rubber")
     p.add(cut(tube(-half + 0.5, -half + 2, 17.4, z=axis), tube(-half, -half + 3, 15.6, z=axis)), "glass")   # lens rim only: open, you look through it
     p.add(tube(half - 2, half - 0.5, obj_r - 3, z=axis), "glass")
     p.add(tube(-12, 12, 18.5, z=axis), "alu_black")                         # turret saddle
