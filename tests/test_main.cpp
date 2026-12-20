@@ -4293,6 +4293,23 @@ TEST(a_car_stopped_for_someone_in_the_road_turns_round_after_a_while) {
     CHECK(t.me().health == 100);
 }
 
+// #770: a standing car or a wreck is solid for a soldier as it is for you: one standing in its body is put out of it.
+TEST(a_wreck_pushes_a_soldier_out_of_its_body) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    t.carRef(ci).wrecked = true;   // a burnt-out shell: it never drives off
+    const Car& c = t.car(ci);
+    t.placePlayer(c.x + 900, c.y + 600, 0);
+    t.enemies().clear();
+    t.addEnemy(c.x + 10, c.y + 8, 0, bal::Personality::Cautious);   // standing in the middle of it
+    t.enemy(0).aw.state = AwareState::Unaware;
+    t.run(0.2);
+    const double lateral = std::fabs(t.enemy(0).y - c.y);
+    CHECK_MSG(lateral >= bal::CAR_WID / 2 - 1, "soldier %.1f from the car's centre line (half width %.1f)", lateral,
+              bal::CAR_WID / 2);
+}
+
 TEST(a_sniper_takes_the_hilltop) {
     GameTest t;
     addHill(t, 1000, 1000, 800);
@@ -9406,6 +9423,25 @@ TEST(a_section_passed_unseen_pays_a_ghost_bonus_and_its_gate_can_be_overridden) 
     r.setRaid(true);
     r.run(bal::GATE_OVERRIDE_TIME + 1.0, hold);
     CHECK(!r.stageDone(0) && r.gateSealed(0));
+}
+
+// #761: a soldier never opens a stage gate, so his search and patrol spots stay in his own section, and a route
+// through a shut gate costs more than any way round.
+TEST(soldiers_keep_to_their_section_and_route_round_a_shut_gate) {
+    GameTest t(7, 2, true);
+    const IRect g = t.gateRect(0);
+    const Vec2 c{g.x + g.width / 2.0, g.y + g.height / 2.0};
+    int checked = 0;
+    for (int i = 0; i < 200; i++) {
+        Vec2 p;
+        if (!t.reachableNear(c, 80, 500, p, 0)) continue;
+        checked++;
+        const int at = t.stageOf(p.x, p.y);
+        CHECK_MSG(at == 0 || at < 0, "a section-0 spot in section %d at %.0f,%.0f", at, p.x, p.y);
+    }
+    CHECK(checked > 50);
+    CHECK(t.gateSealed(0));
+    CHECK(t.pathCostAt(c.x, c.y) >= 1e5);
 }
 
 // A checkpoint past each cleared section's gate (#77): killed later, retry from it on the same map, with the sections
@@ -16238,7 +16274,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
         {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
-        {WallMat::Car, 2232, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
@@ -17220,6 +17256,48 @@ TEST(gltf_models_load_with_their_node_transforms_and_normals) {
     }
     std::remove(path.c_str());
     CHECK(!gltf::load("build/no_such_model.gltf", tris, &err));
+}
+
+// #787: a node graph that is not a tree (a cycle, or a child listed twice) loads each node once, at once, and a file
+// with no scene does not draw a child twice (once as a root and once under its parent).
+TEST(gltf_node_cycles_and_repeated_children_draw_each_node_once) {
+    const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    std::string bytes(reinterpret_cast<const char*>(pos), sizeof pos);
+    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string b64;
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        uint32_t v = static_cast<uint8_t>(bytes[i]) << 16;
+        if (i + 1 < bytes.size()) v |= static_cast<uint8_t>(bytes[i + 1]) << 8;
+        if (i + 2 < bytes.size()) v |= static_cast<uint8_t>(bytes[i + 2]);
+        b64 += k[(v >> 18) & 63];
+        b64 += k[(v >> 12) & 63];
+        b64 += i + 1 < bytes.size() ? k[(v >> 6) & 63] : '=';
+        b64 += i + 2 < bytes.size() ? k[v & 63] : '=';
+    }
+    auto write = [&](const std::string& path, const std::string& head) {
+        std::ofstream out(path);
+        out << head << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],)"
+            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],)"
+            << R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],)"
+            << R"("buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,)" << b64 << R"("}]})";
+    };
+    const std::string cyc = "build/test_cycle.gltf", flat = "build/test_noscene.gltf";
+    // A with children [B, B], B with children [A, A]: A has the mesh.
+    write(cyc, R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"children":[1,1]},{"children":[0,0]}],)");
+    // No scene: a parent with the mesh and its child with the mesh too.
+    write(flat, R"({"asset":{"version":"2.0"},"nodes":[{"mesh":0,"children":[1]},{"mesh":0}],)");
+    std::vector<gltf::Tri> tris;
+    std::string err;
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK_MSG(gltf::load(cyc, tris, &err), "%s", err.c_str());
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    CHECK_MSG(tris.size() == 1, "%zu triangles from a cycle", tris.size());
+    CHECK_MSG(ms < 1000, "%.0f ms", ms);
+    tris.clear();
+    CHECK_MSG(gltf::load(flat, tris, &err), "%s", err.c_str());
+    CHECK_MSG(tris.size() == 2, "%zu triangles with no scene (parent and child once each)", tris.size());
+    std::remove(cyc.c_str());
+    std::remove(flat.c_str());
 }
 
 TEST(a_turned_heavy_model_file_gun_is_cut_down_and_lined_up) {
@@ -18985,6 +19063,26 @@ TEST(ogre_world_resends_the_level_after_a_pane_breaks_and_sends_doors_every_fram
     w3d::MeshData again;
     t.syncDynamicMeshInto(again);   // sent every frame, the same while nothing moves
     CHECK(again.idx.size() == doors.idx.size() && again.v.size() == doors.v.size());
+}
+
+// #31: an upper floor seen from the street that changes (a pane breaks up there) or comes within reach is put on the
+// static mesh again without rebuilding the map's own mesh (that rebuild was a hitch of about 430 ms on TOWN).
+TEST(an_upper_floor_changing_does_not_rebuild_the_whole_static_mesh) {
+    GameTest t(3, 1);
+    t.game.standOutsideStoreyBuilding();   // in the street, facing a building with an upper floor
+    w3d::MeshData first, second;
+    CHECK(t.syncStaticMeshInto(first));
+    const int builds = t.staticBaseBuilds();
+    const std::vector<int> uppers = t.upperLevelsDrawn();
+    CHECK(!uppers.empty());
+    if (uppers.empty()) return;
+    t.markPaneBroken(static_cast<size_t>(uppers[0]), 999999);
+    CHECK(t.syncStaticMeshInto(second));   // the upper floor's look changed: the mesh is sent again
+    CHECK_MSG(t.staticBaseBuilds() == builds, "map mesh built %d times, was %d", t.staticBaseBuilds(), builds);
+    CHECK(!second.idx.empty() && second.idx.size() % 3 == 0);
+    CHECK(std::all_of(second.idx.begin(), second.idx.end(), [&](uint32_t i) { return i < second.v.size(); }));
+    w3d::MeshData third;
+    CHECK(!t.syncStaticMeshInto(third));   // nothing changed since: nothing is sent
 }
 
 // ---- W03b: the grouping checked against an independent pass over the source triangles
