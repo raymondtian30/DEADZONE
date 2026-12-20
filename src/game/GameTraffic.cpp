@@ -157,6 +157,15 @@ void Game::carHits(Car& c) {
             if (e.health <= 0) {
                 killEnemy(e, false, true);
             }
+        } else if (moving <= 0.15 || e.carHitT > 0) {
+            // A standing or burnt-out car is solid for a soldier too: out of its body the way he is (#770). Only the
+            // player used to be pushed out; a guard on the road ended up standing inside a parked car or a wreck.
+            const double push = (bal::CAR_WID / 2 + e.radius + 1 - std::fabs(ly)) * (ly >= 0 ? 1 : -1);
+            const double nx = e.x - hy * push, ny = e.y + hx * push;
+            if (walkerFree(nx, ny, e.radius)) {
+                e.x = nx;
+                e.y = ny;
+            }
         }
     }
 }

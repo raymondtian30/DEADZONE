@@ -60,7 +60,7 @@ void Game::spawnEnemyPatrols() {
         e.patrol.push_back(e.post);
         for (int k = 0; k < 3; k++) {
             Vec2 p;
-            if (randomReachableNear(e.post, 250, 800, p)) {
+            if (randomReachableNear(e.post, 250, 800, p, 24, e.stage)) {
                 e.patrol.push_back(p);
             }
         }
@@ -616,13 +616,13 @@ void Game::thinkSuspicious(Enemy& e) {
     }
     e.pausing = false;
     Vec2 p;
-    if (e.searchIdx >= 3 && (e.aw.fought || raid_) && randomReachableNear({e.x, e.y}, 250, 700, p, 10)) {
+    if (e.searchIdx >= 3 && (e.aw.fought || raid_) && randomReachableNear({e.x, e.y}, 250, 700, p, 10, e.stage)) {
         // Wary after a fight (or in a raid): he does not stand down, he moves on and checks somewhere else (#129).
         e.heardPos = p;
         e.searchIdx = 0;
         return;
     }
-    if (e.searchIdx < 3 && randomReachableNear(e.heardPos, 100, 300, p, 10)) {
+    if (e.searchIdx < 3 && randomReachableNear(e.heardPos, 100, 300, p, 10, e.stage)) {
         setGoal(e, p, 2);
         e.searchIdx++;
     }
@@ -777,7 +777,7 @@ void Game::thinkAlert(Enemy& e) {
             clearedSearchSpots.push_back({e.searchPts.back(), timeNow});
         }
         Vec2 p;
-        if (randomReachableNear(target, 300, 900, p, 12)) {
+        if (randomReachableNear(target, 300, 900, p, 12, e.stage)) {
             buildSearch(e, p);
         } else {
             return;
