@@ -198,7 +198,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
             v.g = static_cast<uint8_t>((paint >> 8) & 255);
             v.b = static_cast<uint8_t>(paint & 255);
             v.a = 255;
-            v.mat = static_cast<float>(kPlastic);
+            v.mat = static_cast<float>(kCarPaint);
             v.glow = 0;
             m.v.push_back(v);
         }
@@ -219,7 +219,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
             const float* a = ring[0].data();
             const float* b = ring[static_cast<size_t>(i)].data();
             const float* c = ring[static_cast<size_t>(i + 1)].data();
-            m.quad(a, b, c, c, n, paint, kPlastic);
+            m.quad(a, b, c, c, n, paint, kCarPaint);
         }
     }
 }
@@ -282,11 +282,11 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
         const float r0 = rear - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
         const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
                                    {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
-        hexa(m, roofC, paint, kPlastic);
+        hexa(m, roofC, paint, kCarPaint);
     }
     if (hatchback) {
         // A shallow spoiler over the rear glass with a high-mounted stop lamp.
-        m.box(rear - 4, -W + inset + 4, roof, rear + 3, W - inset - 4, top, paint, kPlastic, 0, false);
+        m.box(rear - 4, -W + inset + 4, roof, rear + 3, W - inset - 4, top, paint, kCarPaint, 0, false);
         m.box(rear - 4.3f, -8, roof + 0.5f, rear - 4, 8, top - 0.5f, 0x922222, kGlass, 0, false);
     }
     const float mx = (c0 + c1) * 0.5f;
@@ -309,7 +309,7 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
                 {foot + half, y + 1, z}, {foot - half, y + 1, z},
                 {crown - half, upper - 1, roof}, {crown + half, upper - 1, roof},
                 {crown + half, upper + 1, roof}, {crown - half, upper + 1, roof}};
-            hexa(m, frame, paint, kPlastic);
+            hexa(m, frame, paint, kCarPaint);
         };
         pillar(c0 + 1, rear + 1, 2.0f);   // follows the hatchback's steeper back too
         pillar(mx, mx, 2.5f);

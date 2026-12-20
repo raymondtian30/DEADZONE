@@ -150,6 +150,7 @@ float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
 
 const std::string kMainFs = std::string("#version 330 core\n") +
     "#define MATERIAL_COUNT " + std::to_string(kMatCount) + "\n" +
+    "#define MAT_CAR_PAINT " + std::to_string(kCarPaint) + "\n" +
     "#define MAX_LIGHTS " + std::to_string(kMaxLights) + "\n" + tonemap::glsl() + R"(
 in vec3 vPos;
 in vec3 vNrm;
@@ -464,6 +465,12 @@ void main() {
         vec3 r = reflect(-V, Np);
         float fres = 0.3 + 0.6 * pow(1.0 - max(dot(Np, V), 0.0), 3.0);
         col = mix(alb * light * 0.5, skyAt(r) * (0.4 + 0.6 * (1.0 - indoor)), fres) + uSunCol * spec * 2.0;
+    }
+    if (vMat == MAT_CAR_PAINT) {
+        // Car lacquer (#239): the clear coat over the paint mirrors the sky, faintly face on, strongly at a glance.
+        vec3 r = reflect(-V, Np);
+        float fres = 0.04 + 0.55 * pow(1.0 - max(dot(Np, V), 0.0), 4.0);
+        col = mix(col, skyAt(r) * (0.35 + 0.65 * (1.0 - indoor)), fres) + uSunCol * spec;
     }
     float vDist = length(vPos - uEye);
     if (uWet > 0.0 && N.z > 0.7 && indoor < 0.5 && !leafCard) {
