@@ -62,7 +62,14 @@ gunmodel::Params Game::viewmodelParams() const {
     }
     p.supportBehind = ads01 > 0.5 && !player.reloading;
     p.reload = player.reloading ? std::min(1.0, player.reloadT / std::max(0.01, player.reloadTotal)) : -1.0;
-    if (!player.reloading && ammoCheckT >= 0 && gunmodel::specMagKind(player.slotWeapon[player.weapon]) != 5) {
+    if (!player.reloading && ammoCheckT >= 0 && boltAction()) {
+        // A bolt gun's magazine is inside the stock (#23): the check lifts the bolt and draws it part way back, so
+        // the top round (or the empty follower) shows in the open action. The magazine stays where it is.
+        p.boltLift = std::max(p.boltLift, ammoCheckPull());
+        p.boltBack = std::max(p.boltBack, ammoCheckPull() * bal::BOLT_TRAVEL * 0.5);
+        p.checkRounds = ammoCheckRounds();
+        p.checkCap = wdef().magSize;
+    } else if (!player.reloading && ammoCheckT >= 0 && gunmodel::specMagKind(player.slotWeapon[player.weapon]) != 5) {
         // The ammo check borrows the start of a magazine reload: the hand goes to the magazine and slides it out
         // about 6 cm (a revolver's cylinder swings open), and back; the model shows what is left on the magazine
         // itself (GunModels magCheckMarks). A shotgun's tube cannot be pulled: it is only tipped toward you.

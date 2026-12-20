@@ -1623,6 +1623,16 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const double bz = -p.boltBack, by = p.boltLift * 2.6, bx = -p.boltLift * 2.2;
         b.cyl(2.3, 3.0 + by * 0.4, 2 + bz, 6.6 + bx, 3.8 + by, 1 + bz, 0.45, 0.45, 6, kMetalLight);
         b.cyl(6.4 + bx, 3.8 + by, 0.4 + bz, 6.8 + bx, 3.8 + by, 1.6 + bz, 1.1, 1.1, 8, kMetal);
+        if (p.checkRounds >= 0 && p.boltBack > 1.5) {
+            // The ammo check (#23): with the bolt drawn back, the top round shows in the open action, or the bare
+            // follower when the magazine is empty.
+            if (p.checkRounds > 0) {
+                b.cyl(0.6, 3.6, 2.0, 0.6, 3.6, 6.4, 0.42, 0.42, 10, RGBA(201, 158, 74));   // case
+                b.cyl(0.6, 3.6, 6.4, 0.6, 3.6, 7.6, 0.42, 0.12, 8, RGBA(150, 100, 60));    // bullet
+            } else {
+                b.box(-0.2, 3.0, 2.0, 1.4, 3.2, 7.0, kBlack);   // the empty follower
+            }
+        }
     } else if (s.mag != 5 && !ak) {
         const double ch = -reloadRack(p.reload) * 5.5;                   // racked back at the end of a reload
         b.box(-1.5, 5.2, -13 + ch, 1.5, 6.5, -8.5 + ch, kBlack);         // charging handle
@@ -3196,6 +3206,9 @@ bool magCheckShows(const Params& p) {
     const loadout::GunStyle st = loadout::def(p.weapon).style;
     if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
         return true;
+    }
+    if (loadout::traits(p.weapon).action == loadout::Action::Bolt) {
+        return true;   // the bolt opens on the top round (#23)
     }
     const int kind = specFor(p.weapon).mag;
     if (kind == 3 || kind == 5) {
