@@ -16,6 +16,7 @@
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
 //   --menu                          screenshot the start menu instead
+//   --compass / --gps               the wrist compass (K) or the GPS (M) held up (screenshots)
 //   --stairs / --floor              stand by the first staircase / on the floor it leads to (screenshots)
 //   --below                         as --floor, with a soldier of the floor below standing at the foot of the flight (screenshots)
 //   --outside                       stand in the street facing a building with an upper floor (screenshots)

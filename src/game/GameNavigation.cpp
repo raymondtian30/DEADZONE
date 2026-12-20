@@ -17,6 +17,17 @@ void Game::toggleCompass() {
     compassUp = !compassUp;
 }
 
+void Game::raiseNavigationForShot(bool compass, bool gps) {
+    if (compass) {
+        compassUp = true;
+        compassRaise = 1;
+    }
+    if (gps) {
+        showBigMap = true;
+        gpsRaise = 1;
+    }
+}
+
 void Game::updateNavigation(double dt) {
     const bool alive = player.health > 0;
     if (!alive) {
