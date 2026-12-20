@@ -3324,6 +3324,25 @@ void Game::updateProjectiles(double dt) {
                 continue;
             }
         }
+        // #31: a round that rises past the storey line on its way into an upper floor's footprint ends this step
+        // where it crosses the line. The stretch below the line (the street, a ground-floor wall or a soldier) is
+        // then swept here on the ground floor as any other, and it goes in at the window on the next step. It used
+        // to be handed over at once, so nothing on the ground floor before the window could stop it.
+        if (bullet.storey == 0 && curLevel == 0 && sky0 < 1.0 && bullet.skyH > 1.0) {
+            bool intoUpper = false;
+            for (size_t li = 1; li < levels.size() && !intoUpper; li++) {
+                const IRect& f = levels[li].footprint;
+                intoUpper = levels[li].kind == 1 && !f.contains(static_cast<int>(bullet.px), static_cast<int>(bullet.py))
+                            && f.contains(static_cast<int>(bullet.x), static_cast<int>(bullet.y));
+            }
+            if (intoUpper) {
+                const double tc = std::clamp((1.0 - sky0) / (bullet.skyH - sky0), 0.0, 1.0);
+                bullet.x = bullet.px + (bullet.x - bullet.px) * tc;
+                bullet.y = bullet.py + (bullet.y - bullet.py) * tc;
+                bullet.height01 = h0 + (bullet.height01 - h0) * tc;
+                bullet.skyH = 1.0;
+            }
+        }
         // Up into a building's upper storey from the street: through a window into that floor, or into its wall.
         if (bullet.storey == 0 && curLevel == 0 && bullet.skyH > 1.0 && !roundIntoUpperFloor(bullet, sky0)) {
             continue;
