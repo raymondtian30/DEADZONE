@@ -1182,7 +1182,7 @@ private:
     double barricadeCost(int cx, int cy) const;
     bool arrived(const Enemy& enemy, double tolerance = 28) const;
     void moveEnemy(Enemy& enemy, double dt);
-    bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24);
+    bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24, int stage = -1);
     bool coverSpot(const Enemy& enemy, Vec2 target, double minD, double maxD, Vec2& out);
     bool flankPoint(const Enemy& enemy, Vec2 target, int side, Vec2& out);
     bool ambushSpot(const Enemy& enemy, Vec2 threat, Vec2& out, Vec2& watch);
@@ -2094,6 +2094,12 @@ private:
     gunmodel::GrenadeInWorld grenadeInWorld(double x, double y, double h, double depth, bool depthTest) const;
     std::unique_ptr<w3d::WorldRenderer> gpu;
     uint64_t gpuSignature = 0;
+    // The static mesh without the upper floors seen from the street, and what it was built for (#31: those come and
+    // go without rebuilding it). gpuBasePlaced_: its scanned-model placements, for an instancing renderer.
+    w3d::MeshData gpuStaticBase_;
+    uint64_t gpuBaseSig_ = 0;
+    int gpuBaseBuilds_ = 0;   // (tests: how often the map's own mesh was built)
+    std::vector<w3d::ModelPlacement> gpuBasePlaced_;
     w3d::MeshData gpuStatic, gpuDynamic, gpuVeil;
     // Upper floor: the ground level sunk a storey, seen out of the windows (buildBelowMesh). belowLevel is the
     // level it was built for (-1: build it again, e.g. after coming back up).
