@@ -1492,28 +1492,48 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
 
 bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
     const uint64_t sig = worldSignature();
+    bool baseStale = false;
     if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
         buildBelowMesh();
-        gpuSignature = 0;
+        baseStale = true;
     }
-    if (refreshUpperMeshes()) {
-        gpuSignature = 0;
-    }
-    if (sig == gpuSignature) {
+    const bool uppersChanged = refreshUpperMeshes();
+    if (!baseStale && !uppersChanged && sig == gpuSignature) {
         return false;
     }
     PERF_SCOPE("gpu static mesh rebuild");
     gpuSignature = sig;
-    if (sink.wantsModelInstances()) {
-        // W10: scanned models as placements for an instancing renderer, left out of the static mesh.
-        std::vector<w3d::ModelPlacement> placed;
-        {
-            worldmodel::Recorder record(&placed);
-            buildWorldMesh(gpuStatic);
+    // #31: the map's own mesh (with the floor below) is kept apart from the upper floors seen from the street. An
+    // upper floor coming within reach, or a pane breaking up there, only puts the upper floors on it again: it used
+    // to rebuild the whole map's mesh, a hitch of about 430 ms on TOWN.
+    if (baseStale || sig != gpuBaseSig_ || gpuBaseSig_ == 0) {
+        std::vector<UpperMesh> keepUppers = std::move(uppers_);
+        uppers_.clear();
+        if (sink.wantsModelInstances()) {
+            // W10: scanned models as placements for an instancing renderer, left out of the static mesh.
+            gpuBasePlaced_.clear();
+            worldmodel::Recorder record(&gpuBasePlaced_);
+            buildWorldMesh(gpuStaticBase_);
+        } else {
+            buildWorldMesh(gpuStaticBase_);
         }
-        sink.setModels(placed);
-    } else {
-        buildWorldMesh(gpuStatic);
+        uppers_ = std::move(keepUppers);
+        gpuBaseSig_ = sig;
+        gpuBaseBuilds_++;
+    }
+    gpuStatic = gpuStaticBase_;
+    if (curLevel == 0) {
+        for (const UpperMesh& u : uppers_) {
+            const uint32_t base = static_cast<uint32_t>(gpuStatic.v.size());
+            gpuStatic.v.insert(gpuStatic.v.end(), u.mesh.v.begin(), u.mesh.v.end());
+            gpuStatic.idx.reserve(gpuStatic.idx.size() + u.mesh.idx.size());
+            for (uint32_t k : u.mesh.idx) {
+                gpuStatic.idx.push_back(base + k);
+            }
+        }
+    }
+    if (sink.wantsModelInstances()) {
+        sink.setModels(gpuBasePlaced_);
     }
     sink.setStatic(gpuStatic);
     return true;

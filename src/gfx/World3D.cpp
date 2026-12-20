@@ -150,7 +150,7 @@ float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
 
 const std::string kMainFs = std::string("#version 330 core\n") +
     "#define MATERIAL_COUNT " + std::to_string(kMatCount) + "\n" +
-    "#define MAT_CAR_PAINT " + std::to_string(static_cast<int>(kCarPaint)) + "\n" +
+    "#define MAT_CAR_PAINT " + std::to_string(kCarPaint) + "\n" +
     "#define MAX_LIGHTS " + std::to_string(kMaxLights) + "\n" + tonemap::glsl() + R"(
 in vec3 vPos;
 in vec3 vNrm;
