@@ -41,6 +41,16 @@ double reloadRack(double t) {
 
 namespace {
 
+// A picatinny rail is hard-anodised: matte. Its teeth are many small flat faces, so at the default polymer shine
+// (finish(): 0.42) every face turned to the sun lit up whole and the rail read as white (#41).
+template <class Builder>
+void matteRail(Builder& b, size_t from) {
+    for (size_t i = from; i < b.M.polys.size(); i++) {
+        b.M.polys[i].gloss = 0.14f;
+    }
+}
+
+
 constexpr double kCm = 0.01;
 constexpr double kDeg = 3.14159265358979 / 180.0;
 
@@ -1613,6 +1623,16 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const double bz = -p.boltBack, by = p.boltLift * 2.6, bx = -p.boltLift * 2.2;
         b.cyl(2.3, 3.0 + by * 0.4, 2 + bz, 6.6 + bx, 3.8 + by, 1 + bz, 0.45, 0.45, 6, kMetalLight);
         b.cyl(6.4 + bx, 3.8 + by, 0.4 + bz, 6.8 + bx, 3.8 + by, 1.6 + bz, 1.1, 1.1, 8, kMetal);
+        if (p.checkRounds >= 0 && p.boltBack > 1.5) {
+            // The ammo check (#23): with the bolt drawn back, the top round shows in the open action, or the bare
+            // follower when the magazine is empty.
+            if (p.checkRounds > 0) {
+                b.cyl(0.6, 3.6, 2.0, 0.6, 3.6, 6.4, 0.42, 0.42, 10, RGBA(201, 158, 74));   // case
+                b.cyl(0.6, 3.6, 6.4, 0.6, 3.6, 7.6, 0.42, 0.12, 8, RGBA(150, 100, 60));    // bullet
+            } else {
+                b.box(-0.2, 3.0, 2.0, 1.4, 3.2, 7.0, kBlack);   // the empty follower
+            }
+        }
     } else if (s.mag != 5 && !ak) {
         const double ch = -reloadRack(p.reload) * 5.5;                   // racked back at the end of a reload
         b.box(-1.5, 5.2, -13 + ch, 1.5, 6.5, -8.5 + ch, kBlack);         // charging handle
@@ -1622,10 +1642,12 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     // ---- top rail with teeth ----
     if (s.optic == 0 || s.optic == 2 || s.optic == 3 || (opticId != attach::NONE && s.optic == 1)) {
         double railEnd = (s.railTo > 0 ? s.railTo : s.recFront + 4) + (rails ? attach::Fit::kSlideMax : 0);   // fixed length: sliding the optic must not stretch the rail
+        const size_t rail0 = b.M.polys.size();
         b.box(-1.15, 5.2, -13, 1.15, 6.0, railEnd, RGBA(28, 29, 33));
         for (double z = -12; z < railEnd - 1; z += 2.1) {
             b.box(-1.2, 5.9, z, 1.2, 6.5, z + 1.0, RGBA(20, 21, 24));
         }
+        matteRail(b, rail0);
     }
     if (s.optic == 3 && opticId == attach::NONE) {
         b.box(-2.6, 5.2, -12, 2.6, 8.6, 14, RGBA(38, 44, 36));           // feed tray cover
@@ -1944,6 +1966,8 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         // A Picatinny strip along z from z0 to z1: a flat bar with a cross slot at every notch. `rot` turns it to face
         // up (top), sideways or down; (x, y) is where its base sits.
         auto strip = [&](double x, double y, double z0, double z1, int face) {
+            const size_t rail0 = b.M.polys.size();
+            struct Matte { B& b; size_t from; ~Matte() { matteRail(b, from); } } matte{b, rail0};
             const double w = 1.05, h = 0.7;
             for (int k = 0; k <= static_cast<int>((z1 - z0) / attach::kNotch); k++) {
                 const double z = z0 + k * attach::kNotch;
@@ -1982,6 +2006,13 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             // the clamp bands round the handguard that hold the rails on
             for (double z : {rz(rg.r0 + 1.0), rz(rg.r1 - 2.0)}) {
                 b.box(-side - 0.2, under - 0.2, z, side + 0.2, 1.4, z + 1.0, ribCol);
+            }
+            // The body between them: a closed quad-rail handguard. Rails held only by the two bands left an open
+            // frame you saw the sky through (#41).
+            {
+                const size_t body0 = b.M.polys.size();
+                b.box(-side + 0.1, under + 0.1, rz(rg.r0 + 1.0), side - 0.1, 1.3, rz(rg.r1 - 1.0), B::tone(ribCol, 0.85));
+                matteRail(b, body0);
             }
         }
         if (fitted(p, attach::MAGNIFIER) == attach::MAGNIFIER_3X && !(p.magnifierIn && p.magnifierView)) {
@@ -3175,6 +3206,9 @@ bool magCheckShows(const Params& p) {
     const loadout::GunStyle st = loadout::def(p.weapon).style;
     if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
         return true;
+    }
+    if (loadout::traits(p.weapon).action == loadout::Action::Bolt) {
+        return true;   // the bolt opens on the top round (#23)
     }
     const int kind = specFor(p.weapon).mag;
     if (kind == 3 || kind == 5) {
