@@ -7,6 +7,7 @@
 #include "core/Difficulty.h"
 #include "core/Environment.h"
 #include "core/Profile.h"
+#include "core/Rgba.h"
 #include "core/Settings.h"
 #include "core/UiEase.h"
 #include "core/Weapons.h"
@@ -32,6 +33,12 @@ StatCompare compareStat(double v, double ref);
 std::string keyShort(int code);
 // The main menu's footer: Enter deploys only from the map and loadout tabs (#110, #561).
 const char* menuFooterHint(int tab);
+// HUD text over the live view (#1163): the view can be a white ceiling, so a prompt gets a nearly opaque pill
+// (hudPill), and a label with no panel of its own a dark edge under its own colour (hudText).
+void hudPill(Canvas& g, double x, double y, double w, double h, double r);
+void hudText(Canvas& g, const std::string& s, double x, double y, RGBA colour);
+// The gunsmith bar a line of EFFECT OF THE PARTS moves (#1155): a smith::Bar, or -1 when no bar shows it.
+int effectBar(const std::string& label);
 class Game;
 
 enum class MenuAction {
@@ -222,6 +229,7 @@ private:
     double railMenuX_ = 0, railMenuY_ = 0;
     int hoverRailEntry_ = -1;
     int hoverSpot_ = -1;
+    int hoverEffect_ = -1;         // the line of EFFECT OF THE PARTS under the pointer (#1155), -1 none
     mutable bool hasSpots_ = false;
     mutable double spotX_[6] = {0, 0, 0, 0, 0, 0}, spotY_[6] = {0, 0, 0, 0, 0, 0};
     mutable bool spotShown_[6] = {false, false, false, false, false, false};   // a spot is only there if something fits it
@@ -313,6 +321,7 @@ private:
     bool keysPage_ = false;  // the KEYBINDS page instead of the sliders
     int listening_ = -1;     // action waiting for its next key press
     int keyFocus_ = 0;
+    bool keyFocusHot_ = false;   // the keybinds row's highlight shows: the pointer is on it, or the keyboard last moved the focus (#1157)
     int hoverButton_ = -1;   // 0 back, 1 reset, 2 keybinds, 3 + n the tab of page n
     int page_ = 0;
     int focus_ = 0;
