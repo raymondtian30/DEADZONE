@@ -56,17 +56,22 @@ fragment float4 directPixel(Pixel in [[stage_in]], texture2d<float> src [[textur
     return float4(src.read(uint2(in.pos.xy)).rgb, 1.0);
 }
 
+// The sRGB frame is decoded on sample. Approximate perceptual brightness for
+// contrast decisions only, keeping all colour reconstruction in linear light.
+float edgeLuma(float3 rgb) {
+    return sqrt(max(0.0, dot(rgb, float3(.2126, .7152, .0722))));
+}
+
 // Estimate the edge tangent from diagonal luma differences. Limit the span on
 // shallow gradients and reject the wider reconstruction if it crosses an edge.
 fragment float4 smoothPixel(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]]) {
     float2 uv = flip(in.uv), px = 1.0 / float2(src.get_width(), src.get_height());
     float3 center = src.read(uint2(in.pos.xy)).rgb;
-    const float3 weights = float3(.299, .587, .114);
-    float m = dot(center, weights);
-    float a = dot(src.sample(bilinear, uv - px).rgb, weights);
-    float b = dot(src.sample(bilinear, uv + px * float2(1,-1)).rgb, weights);
-    float c = dot(src.sample(bilinear, uv + px * float2(-1,1)).rgb, weights);
-    float d = dot(src.sample(bilinear, uv + px).rgb, weights);
+    float m = edgeLuma(center);
+    float a = edgeLuma(src.sample(bilinear, uv - px).rgb);
+    float b = edgeLuma(src.sample(bilinear, uv + px * float2(1,-1)).rgb);
+    float c = edgeLuma(src.sample(bilinear, uv + px * float2(-1,1)).rgb);
+    float d = edgeLuma(src.sample(bilinear, uv + px).rgb);
     float lo = min(m, min(min(a,b), min(c,d))), hi = max(m, max(max(a,b), max(c,d)));
     if (hi - lo < max(.012, hi * .125)) return float4(center, 1);
     float2 dir = float2(c+d-a-b, a+c-b-d);
@@ -74,7 +79,7 @@ fragment float4 smoothPixel(Pixel in [[stage_in]], texture2d<float> src [[textur
     dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -6.0, 6.0) * px;
     float3 inner = .5 * (src.sample(bilinear, uv-dir/6.0).rgb + src.sample(bilinear, uv+dir/6.0).rgb);
     float3 wide = .5 * inner + .25 * (src.sample(bilinear, uv-dir*.5).rgb + src.sample(bilinear, uv+dir*.5).rgb);
-    float l = dot(wide, weights);
+    float l = edgeLuma(wide);
     return float4(mix(center, l < lo || l > hi ? inner : wide, .8), 1);
 }
 
@@ -103,7 +108,9 @@ fragment float4 contactPixel(Pixel in [[stage_in]], depth2d<float> depth [[textu
             float lateral = length(float2(delta)) / scale;
             float2 slopes = dz * rsqrt(dz*dz + lateral*lateral);
             float2 falloff = 1.0 - smoothstep(5.0, 22.0, abs(dz));
-            ao += saturate(dot(slopes, falloff) - .08);
+            // Reject the pair together. A distant tap must not leave its
+            // opposite slope unbalanced on a receding floor or wall.
+            ao += saturate(slopes.x + slopes.y - .08) * min(falloff.x, falloff.y);
         }
     }
     return float4(float3(1.0 - .035 * ao * smoothstep(1.0, 3.0, radius)), 1);

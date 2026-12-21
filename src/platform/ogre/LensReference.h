@@ -18,6 +18,18 @@ namespace lensref {
 
 using shadermath::smoothstep;
 
+// Metal's pre-lens contrast and contact decisions. Inputs are linear RGB
+// and opposing view-space depth differences in world units, respectively.
+inline float edgeLuma(float r, float g, float b) {
+    return std::sqrt(std::max(0.f, .2126f*r + .7152f*g + .0722f*b));
+}
+
+inline float contactPair(float a, float b, float lateral) {
+    auto slope = [lateral](float z) { return z / std::hypot(z, lateral); };
+    const float weight = 1 - smoothstep(5.f, 22.f, std::max(std::abs(a), std::abs(b)));
+    return std::clamp(slope(a) + slope(b) - .08f, 0.f, 1.f) * weight;
+}
+
 // Metal's bilinear filter with clamp-to-edge at Metal texture coordinates (s, t), t = 0 the top row: channel c.
 inline float sample(const platform::Image& in, float s, float t, int c) {
     const float x = std::clamp(s, 0.0f, 1.0f) * in.width - 0.5f, y = std::clamp(t, 0.0f, 1.0f) * in.height - 0.5f;

@@ -12164,6 +12164,16 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     CHECK(!s.save("build/no_such_directory/settings.txt"));         // an unwritable place fails cleanly
 }
 
+TEST(metal_dark_edge_contrast_and_paired_contact_rejection) {
+    const float hi = lensref::edgeLuma(.009f, .009f, .009f);
+    const float lo = lensref::edgeLuma(.001f, .001f, .001f);
+    CHECK(hi - lo > std::max(.012f, hi * .125f));
+    CHECK(lensref::contactPair(4, -4, 3) == 0);
+    CHECK(lensref::contactPair(4, -24, 3) == 0);
+    CHECK(lensref::contactPair(-24, 4, 3) == 0);
+    CHECK(lensref::contactPair(4, 0, 3) > .6f);
+}
+
 TEST(metal_smoothing_recovers_at_vsync_and_backs_off_after_failed_retry) {
     SmoothGovernor g;
     auto run = [&](int hz, int seconds) {
