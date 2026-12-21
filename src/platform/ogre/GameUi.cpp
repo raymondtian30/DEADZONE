@@ -10,7 +10,7 @@ GameUi::GameUi(Audio& audio, Game& game, const GameLaunch& launch)
     : audio_(audio), game_(game), screen_(launch.initialScreen()) {
     launch.prepare(game_, menu_, bag_);
     loadingShot_ = launch.loadingCapture();
-    if (screen_ == Screen::Debrief) debrief_.open(true);   // a capture of the report: the bar already full
+    if (screen_ == Screen::Debrief) debrief_.open(true, false, !game_.debrief().won);   // a capture of the report: the bar already full
 }
 
 GameUi::~GameUi() {
@@ -138,7 +138,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
                 game_.requestProfileSave();
-                debrief_.open(false, game_.canRetryCheckpoint());   // RETRY FROM CHECKPOINT after a death (#556)
+                debrief_.open(false, game_.canRetryCheckpoint(), !game_.debrief().won);   // (#556, #843)
                 screen_ = Screen::Debrief;
             }
         }

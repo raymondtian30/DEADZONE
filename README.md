@@ -455,7 +455,7 @@ About two seconds after **MISSION COMPLETE**, or a moment after you are killed, 
 
 The Map tab offers Recruit, Regular, Veteran and Realism. Difficulty scales garrison size, enemy damage, reaction, accuracy and hearing. Mission earnings pay 0.75×, 1×, 1.5× and 2× respectively. The debrief shows your difficulty and fastest extraction for that map and level.
 
-**CONTINUE** goes to the main menu, **RETRY** plays the same map again from the start (same buildings, sky and soldiers) and **NEXT MAP** moves on to the next layout. Esc continues. If **CHECKPOINT** cannot restore the saved stage, the same map restarts from the beginning.
+**MAIN MENU** goes to the main menu, **RETRY** plays the same map again from the start (same buildings, sky and soldiers) and **NEXT MAP** moves on to the next layout. Esc (pad **B**) goes to the main menu after a win; after a loss it does nothing and **RETRY** (or **CHECKPOINT**) is picked, so one key press never throws the run away. If **CHECKPOINT** cannot restore the saved stage, the same map restarts from the beginning.
 
 The classic HUD reserves room for reload progress so the noise meter stays in place.
 

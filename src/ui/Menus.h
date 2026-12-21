@@ -269,19 +269,23 @@ private:
 void drawLoadingOverlay(Canvas& g, const std::string& mapName);
 
 // After-action report: opens when a mission is won or the player dies (Game::debriefReady). Shows the result, the
-// mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). CONTINUE goes
+// mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). MAIN MENU goes
 // to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap). Killed with a
 // checkpoint to go back to (#77), it offers CHECKPOINT (RetryCheckpoint, picked by default) and RESTART as well.
+// After a loss no single key leaves the run (#843): RETRY / CHECKPOINT has the focus and Esc / pad B do nothing.
 class DebriefMenu {
 public:
     // `instant`: the experience bar starts full and input is taken at once (a capture opening on the debrief).
-    // `checkpoint`: there is a checkpoint to retry from.
-    void open(bool instant = false, bool checkpoint = false) {
+    // `checkpoint`: there is a checkpoint to retry from. `lost`: the mission was not completed.
+    void open(bool instant = false, bool checkpoint = false, bool lost = false) {
         checkpoint_ = checkpoint;
-        hover_ = checkpoint ? 1 : 0;
+        lost_ = lost || checkpoint;
+        hover_ = lost_ ? 1 : 0;
+        pointerSeen_ = pointerMoved_ = false;
         t_ = instant ? kBarTime : 0;
     }
     MenuAction update(double dt);
+    int focus() const { return hover_; }
     double barFraction() const { return std::min(1.0, t_ / kBarTime); }
     static constexpr double kBarTime = 1.6;    // seconds for the experience bar to fill
     static constexpr double kInputGrace = 0.4; // a key still held from the fight does not skip the report
@@ -293,6 +297,11 @@ public:
 
 private:
     bool checkpoint_ = false;
+    bool lost_ = false;
+    // The pointer takes the focus only once it moves, and after a loss clicks only then: a fire click with the pointer
+    // left lying on a button does nothing.
+    bool pointerSeen_ = false, pointerMoved_ = false;
+    double lastMx_ = 0, lastMy_ = 0;
     int hover_ = 0;
     double t_ = 0;   // seconds open: the experience bar fills over the first moments
 };

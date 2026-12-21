@@ -371,7 +371,7 @@ int main(int argc, char** argv) {
         if (screen == Screen::Playing) {
             enterPlay();
         } else if (screen == Screen::Debrief) {
-            debriefMenu.open(true);   // a capture of the report: the bar already full
+            debriefMenu.open(true, false, !game.debrief().won);   // a capture of the report: the bar already full
         }
 
         int frame = 0;
@@ -522,7 +522,7 @@ int main(int argc, char** argv) {
                     }
                     if (!scripted && game.debriefReady()) {
                         game.requestProfileSave();
-                        debriefMenu.open(false, game.canRetryCheckpoint());
+                        debriefMenu.open(false, game.canRetryCheckpoint(), !game.debrief().won);
                         enterMenu(Screen::Debrief);
                     }
                     break;

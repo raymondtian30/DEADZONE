@@ -3689,8 +3689,8 @@ constexpr double kDebW = 820, kDebH = 600;
 constexpr double kDebX = WIDTH / 2.0 - kDebW / 2.0, kDebY = HEIGHT / 2.0 - kDebH / 2.0;
 constexpr double kDebButtonY = kDebY + kDebH - 70;
 constexpr double kDebButtonW = 200, kDebButtonGap = 24;
-const char* const kDebItems[DebriefMenu::kItems] = {"CONTINUE", "RETRY", "NEXT MAP"};
-const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"CONTINUE", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
+const char* const kDebItems[DebriefMenu::kItems] = {"MAIN MENU", "RETRY", "NEXT MAP"};
+const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"MAIN MENU", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
 
 // Four buttons are a little narrower, to stay inside the panel.
 double debButtonW(int n) {
@@ -3743,10 +3743,15 @@ MenuAction DebriefMenu::update(double dt) {
     }
     Vector2 m = menuInput::pointerPosition();
     const int at = itemAt(m.x, m.y);
-    if (at >= 0) {
+    const bool moved = pointerSeen_ && (m.x != lastMx_ || m.y != lastMy_);
+    pointerMoved_ = pointerMoved_ || moved;
+    if (at >= 0 && moved) {
         hover_ = at;
     }
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    pointerSeen_ = true;
+    lastMx_ = m.x;
+    lastMy_ = m.y;
+    if (IsKeyPressed(KEY_ESCAPE) && !lost_) {
         return MenuAction::MainMenu;
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
@@ -3755,7 +3760,10 @@ MenuAction DebriefMenu::update(double dt) {
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
         hover_ = (hover_ + 1) % n;
     }
-    if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0 && (!lost_ || pointerMoved_)) {
+        return actionAt(at);
+    }
+    if (IsKeyPressed(KEY_ENTER)) {
         return actionAt(hover_);
     }
     return MenuAction::None;

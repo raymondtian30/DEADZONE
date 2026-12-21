@@ -235,6 +235,46 @@ TEST(the_metal_debrief_retries_from_the_checkpoint_after_a_death) {
     CHECK(!game.playerDead());
 }
 
+// #843: after a loss with no checkpoint, Esc and a fire click with the pointer resting on MAIN MENU leave the report
+// up, and Enter plays the map again.
+TEST(one_key_never_throws_a_lost_run_away) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    game.forceMissionEnd(false);
+    for (int i = 0; i < 600 && ui.playing(); ++i) CHECK(ui.update(frame, kSize));
+    CHECK(!ui.playing());   // on the debrief
+    DebriefMenu probe;
+    float px = -1, py = -1;
+    for (int y = 0; y < kSize.logicalHeight && px < 0; y += 4) {
+        for (int x = 0; x < kSize.logicalWidth && px < 0; x += 4) {
+            const float sx = float(cfg::WIDTH) / kSize.logicalWidth, sy = float(cfg::HEIGHT) / kSize.logicalHeight;
+            if (probe.itemAt(x * sx, y * sy) == 0) {
+                px = float(x);
+                py = float(y);
+            }
+        }
+    }
+    CHECK(px >= 0);
+    frame.pointerX = px;
+    frame.pointerY = py;
+    for (int i = 0; i < 60; ++i) ui.update(frame, kSize);
+    platform::InputFrame press = frame;
+    press.pressedCodes = {256};   // Esc / pad B
+    CHECK(ui.update(press, kSize));
+    press.pressedCodes = {settings::kMouseBase};   // a click where the pointer already lies
+    CHECK(ui.update(press, kSize));
+    CHECK(!ui.playing());
+    press.pressedCodes = {257};   // Enter: RETRY
+    CHECK(ui.update(press, kSize));
+    CHECK(ui.playing());
+    CHECK(!game.playerDead());
+}
+
 // Third person: holding the orbit binding swings the camera, not the player (#557); without it the look turns him.
 TEST(orbit_input_moves_the_third_person_camera_not_the_player) {
     Audio audio;

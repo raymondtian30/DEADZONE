@@ -542,6 +542,17 @@ TEST(the_debrief_offers_the_checkpoint_after_a_death_that_has_one) {
     CHECK(d.actionAt(4) == MenuAction::None);
 }
 
+// #843: after a loss the report opens on the button that keeps the run, checkpoint or not.
+TEST(the_debrief_focuses_retry_after_a_loss) {
+    DebriefMenu d;
+    d.open(true, false, true);
+    CHECK(d.actionAt(d.focus()) == MenuAction::Restart);
+    d.open(true, true);
+    CHECK(d.actionAt(d.focus()) == MenuAction::RetryCheckpoint);
+    d.open(true);   // a win: the run is banked, MAIN MENU is fine
+    CHECK(d.actionAt(d.focus()) == MenuAction::MainMenu);
+}
+
 TEST(the_debrief_skips_its_animation_when_opened_for_a_capture) {
     DebriefMenu d;
     d.open();
