@@ -255,7 +255,7 @@ struct Game::WallMeshBuilder {
                                    alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod)) {
                     // Shared uprights get one mounting shoe each, seated in the coping.
                     for (int end = 0; end <= (k == panels - 1 ? 1 : 0); ++end) {
-                        const float at = end ? b - 4 : a + (k ? 0 : 4);
+                        const float at = end ? b - 6 : a + (k ? 0 : 6);
                         const float x = alongX ? at : cxw, y = alongX ? cyw : at;
                         m.box(x - 6, y - 6, top - 1, x + 6, y + 6, top + 1.5f, 0x414240, kDiamond);
                         m.box(x - 4, y - 4, top + 1.5f, x + 4, y + 4, top + 5, 0x676966, kPlastic);
