@@ -41,6 +41,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/SoundTravel.h"
 #include "core/Morale.h"
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
@@ -1900,6 +1901,18 @@ TEST(a_shot_gets_the_environment_tail_of_the_space_round_you) {
     // A 2000 x 1600 hall.
     shoot({{1000, 1200, 2000, 10}, {1000, 2800, 2000, 10}, {1000, 1200, 10, 1600}, {3000, 1200, 10, 1600}}, ZoneType::Warehouse, q, d, sp);
     CHECK(sp == Space::Hall && q == 1 && std::fabs(d - tail(Space::Hall).delay) < 1e-9);
+}
+
+// Distant fire is heard late and loses its highs (#02): 343 m/s at 43 world units per metre.
+TEST(distant_sound_arrives_late_and_loses_its_highs) {
+    using namespace soundtravel;
+    CHECK(delaySeconds(0) == 0);
+    CHECK(delaySeconds(20 * kUnitsPerMetre) == 0);                    // close fire is never late
+    CHECK(std::fabs(delaySeconds(300 * kUnitsPerMetre) - 0.875) < 0.01);   // ~0.87 s from 300 m
+    CHECK(delaySeconds(100 * kUnitsPerMetre) < delaySeconds(200 * kUnitsPerMetre));
+    CHECK(delaySeconds(200 * kUnitsPerMetre) < delaySeconds(400 * kUnitsPerMetre));
+    CHECK(!airMuffled(50 * kUnitsPerMetre));
+    CHECK(airMuffled(200 * kUnitsPerMetre));
 }
 
 TEST(no_shooting_through_walls) {

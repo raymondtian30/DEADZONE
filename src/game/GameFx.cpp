@@ -2,6 +2,7 @@
 
 #include "audio/Audio.h"
 #include "core/Parallel.h"
+#include "core/SoundTravel.h"
 #include "game/Game.h"
 #include "world/Materials.h"
 
@@ -262,6 +263,9 @@ bool Game::playAt(SampleId id, double x, double y, double volume, double range, 
     bool muffled = false;
     if (audio.valid(id) && spatialize(x, y, volume, range, vol, pan, pf, muffled)) {
         vol = static_cast<float>(vol * mixer.admit(timeNow));   // a pile-up of voices is turned down (#175)
+        if (soundtravel::airMuffled(std::hypot(x - player.x, y - player.y))) {   // the air took the highs on the way (#02)
+            muffled = true;
+        }
         if (suppression::muffles(suppressionLevel) && id != sfx.bulletWhiz) {   // ears ringing: the world comes through dull
             muffled = true;
             vol = static_cast<float>(vol * bal::SUPPRESS_MUFFLE_VOLUME);
@@ -337,7 +341,13 @@ bool Game::gunReport(GunClass cls, double x, double y, bool positional, double v
         return false;
     }
     if (positional) {
-        playAt(id, x, y, volume, bal::GUNFIRE_RANGE, pitch);
+        // A shot from far off is heard late (#02); playAt runs when its sound arrives, so occlusion and pan are then.
+        const double delay = soundtravel::delaySeconds(std::hypot(x - player.x, y - player.y));
+        if (delay > 0) {
+            pendingAt_.push_back({id, delay, x, y, volume, bal::GUNFIRE_RANGE, pitch});
+        } else {
+            playAt(id, x, y, volume, bal::GUNFIRE_RANGE, pitch);
+        }
     } else {
         playLocal(id, volume, pitch, true);
     }
@@ -465,7 +475,14 @@ void Game::enemyShotSound(const Enemy& enemy) {
         audio.playTone(105 + fxRand.nextDouble() * 20, 95, mixer.weaponsGain() * 0.25 * std::max(0.1, 1 - d / 3000));
         return;
     }
-    playAt(id, enemy.x, enemy.y, (far ? 0.95 : 0.8) * gain, bal::GUNFIRE_RANGE, 0.9 + fxRand.nextDouble() * 0.12);
+    const double vol = (far ? 0.95 : 0.8) * gain;
+    const double pitch = 0.9 + fxRand.nextDouble() * 0.12;
+    const double delay = soundtravel::delaySeconds(d);
+    if (delay > 0) {
+        pendingAt_.push_back({id, delay, enemy.x, enemy.y, vol, bal::GUNFIRE_RANGE, pitch});
+    } else {
+        playAt(id, enemy.x, enemy.y, vol, bal::GUNFIRE_RANGE, pitch);
+    }
 }
 
 void Game::clickSound() {
@@ -707,7 +724,13 @@ void Game::radioChatter(const Enemy& receiver, Voice line) {
 void Game::explosionSound(double x, double y) {
     mixer.duckAmbience(std::max(0.0, 1.0 - std::hypot(x - player.x, y - player.y) / 2000.0));   // (#175)
     if (audio.valid(sfx.explosion)) {
-        playAt(sfx.explosion, x, y, 1.0, 6000, 0.9 + fxRand.nextDouble() * 0.15);
+        const double pitch = 0.9 + fxRand.nextDouble() * 0.15;
+        const double delay = soundtravel::delaySeconds(std::hypot(x - player.x, y - player.y));
+        if (delay > 0) {
+            pendingAt_.push_back({sfx.explosion, delay, x, y, 1.0, 6000, pitch});
+        } else {
+            playAt(sfx.explosion, x, y, 1.0, 6000, pitch);
+        }
         return;
     }
     audio.playTone(45, 400, 1.0);
@@ -1747,4 +1770,14 @@ void Game::updatePendingSounds(double dt) {
     pendingSounds_.erase(std::remove_if(pendingSounds_.begin(), pendingSounds_.end(),
                                         [](const PendingSound& p) { return p.t <= 0; }),
                          pendingSounds_.end());
+    // Distant fire, heard once its sound has crossed the distance (#02).
+    for (PendingAt& p : pendingAt_) {
+        p.t -= dt;
+        if (p.t <= 0) {
+            playAt(p.id, p.x, p.y, p.volume, p.range, p.pitch);
+        }
+    }
+    pendingAt_.erase(std::remove_if(pendingAt_.begin(), pendingAt_.end(),
+                                    [](const PendingAt& p) { return p.t <= 0; }),
+                     pendingAt_.end());
 }
