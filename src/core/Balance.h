@@ -523,6 +523,9 @@ inline constexpr int BRASS_POOL = 10;            // cases in the air at once (th
 inline constexpr double BRASS_SPEED = 3.2;       // m/s out of a rifle's port (pistols, shotguns less)
 inline constexpr double BRASS_GRAVITY = 9.8;     // m/s^2
 inline constexpr double BRASS_LIFE = 0.9;        // seconds a case is drawn for
+inline constexpr double BRASS_BOUNCE = 0.3;      // restitution: share of its downward speed a case bounces back with
+inline constexpr double BRASS_SKID = 0.6;        // horizontal speed kept on each bounce (spin is halved)
+inline constexpr double BRASS_GROUND_LIFE = 1.6; // extra seconds a case that has landed stays drawn
 // The fireball itself (effects/Blast.h, #143): soft puffs of fire, smoke and ground dust, and the flash's light.
 inline constexpr int BLAST_FIRE_PUFFS = 12;
 inline constexpr int BLAST_SMOKE_PUFFS = 7;

@@ -865,6 +865,53 @@ TEST(spent_cases_fly_from_the_ejection_port_several_at_once) {
     CHECK(pool.alive() == bal::BRASS_POOL);   // full: the oldest makes way
 }
 
+// Spent cases bounce off the floor (effects/Brass.h): low restitution, half the spin and most of the speed lost on
+// each bounce, resting on the plane after the second contact and lingering there; with no floor (NAN) they fall on.
+TEST(spent_cases_bounce_off_the_floor_and_rest) {
+    brass::Pool pool;
+    pool.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    const double dt = 1.0 / 240;
+    double lowest = pool.cases[0].y;
+    int mostBounces = 0;
+    for (int i = 0; i < 480; ++i) {
+        pool.step(dt, 0, 0, 0, 1.5);
+        lowest = std::min(lowest, pool.cases[0].y);
+        mostBounces = std::max(mostBounces, pool.cases[0].bounces);
+    }
+    CHECK(lowest >= -1.5 - 1e-6);                           // never through the floor
+    CHECK(mostBounces == 2 && pool.cases[0].bounces == 2);  // bounces, then rests
+    CHECK(pool.cases[0].vy == 0.0 && std::fabs(pool.cases[0].y + 1.5) < 1e-6);
+    CHECK(pool.cases[0].live());                            // still drawn on the ground past BRASS_LIFE
+    pool.step(bal::BRASS_LIFE + bal::BRASS_GROUND_LIFE, 0, 0, 0, 1.5);
+    CHECK(!pool.cases[0].live());                           // and then its slot is free
+
+    // Pitched view: the floor is world-horizontal, so the case rests on y*cos(pitch) + z*sin(pitch) = -floorDrop.
+    brass::Pool tilted;
+    tilted.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    const double pitch = 0.4, cp = std::cos(pitch), sp = std::sin(pitch);
+    bool aboveFloor = true;
+    for (int i = 0; i < 480; ++i) {
+        tilted.step(dt, pitch, 0, 0, 1.5);
+        const brass::Case& c = tilted.cases[0];
+        aboveFloor = aboveFloor && -(c.y * cp + c.z * sp) <= 1.5 + 1e-6;
+    }
+    const brass::Case& rest = tilted.cases[0];
+    CHECK(aboveFloor);
+    CHECK(rest.bounces == 2 && rest.vy == 0.0 && rest.vz == 0.0);
+    CHECK(std::fabs(rest.y * cp + rest.z * sp + 1.5) < 1e-6);
+
+    // No floor: the old behaviour, the case falls past where a floor would be and its life is BRASS_LIFE.
+    brass::Pool air, noFloor;
+    air.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    noFloor.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    for (int i = 0; i < 240; ++i) {
+        air.step(dt, 0, 0, 0);
+        noFloor.step(dt, 0, 0, 0, std::nan(""));
+    }
+    CHECK(air.cases[0].y < -1.5 && air.cases[0].bounces == 0 && !air.cases[0].live());
+    CHECK(air.cases[0].y == noFloor.cases[0].y && air.cases[0].vy == noFloor.cases[0].vy);
+}
+
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
 // open-bolt belt gun never goes over its belt (#138).
 TEST(magazine_reload_sounds_follow_the_reload_and_only_an_empty_one_releases_the_bolt) {

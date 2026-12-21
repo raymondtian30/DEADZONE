@@ -78,8 +78,12 @@ struct Case {
     double vx = 0, vy = 0, vz = 0;   // metres per second
     double spin = 0, angle = 0;      // radians per second, radians (the case's turn in the picture)
     double age = 1e9;
+    int bounces = 0;                 // floor contacts so far; 2 or more: resting on the ground
     Kind kind = Kind::None;
-    bool live() const { return kind != Kind::None && age < bal::BRASS_LIFE; }
+    bool live() const {
+        const double life = bal::BRASS_LIFE + (bounces > 0 ? bal::BRASS_GROUND_LIFE : 0.0);
+        return kind != Kind::None && age < life;
+    }
 };
 
 class Pool {
@@ -108,9 +112,12 @@ class Pool {
     }
 
     // Moves them on: gravity (world down, seen from a view pitched up by `pitch`), and the view turning by dYaw
-    // (to the right) and dPitch (up) since the last step, which swings the cases the other way.
-    void step(double dt, double pitch, double dYaw, double dPitch) {
+    // (to the right) and dPitch (up) since the last step, which swings the cases the other way. With `floorDrop`
+    // (metres from the eye down to the floor; NAN for none) they bounce on the floor, lose spin and come to rest.
+    void step(double dt, double pitch, double dYaw, double dPitch, double floorDrop = NAN) {
         const double cy = std::cos(dYaw), sy = std::sin(dYaw), cp = std::cos(dPitch), sp = std::sin(dPitch);
+        const double cpitch = std::cos(pitch), spitch = std::sin(pitch);
+        const bool hasFloor = !std::isnan(floorDrop);
         for (Case& c : cases) {
             if (!c.live()) continue;
             if (dYaw != 0) {
@@ -123,13 +130,40 @@ class Pool {
                 const double vy = c.vy * cp - c.vz * sp, vz = c.vy * sp + c.vz * cp;
                 c.y = y; c.z = z; c.vy = vy; c.vz = vz;
             }
-            c.vy -= bal::BRASS_GRAVITY * std::cos(pitch) * dt;
-            c.vz -= bal::BRASS_GRAVITY * std::sin(pitch) * dt;
+            if (hasFloor && c.bounces >= 2) {
+                // Resting on the floor: no more motion, just stay on the plane below the eye.
+                c.age += dt;
+                const double over = -(c.y * cpitch + c.z * spitch) - floorDrop;
+                c.y -= over * cpitch;
+                c.z -= over * spitch;
+                continue;
+            }
+            c.vy -= bal::BRASS_GRAVITY * cpitch * dt;
+            c.vz -= bal::BRASS_GRAVITY * spitch * dt;
             c.x += c.vx * dt;
             c.y += c.vy * dt;
             c.z += c.vz * dt;
             c.angle += c.spin * dt;
             c.age += dt;
+            if (!hasFloor) continue;
+            // World-vertical is (0, cos pitch, sin pitch) in view space; the floor is floorDrop below the eye.
+            const double over = -(c.y * cpitch + c.z * spitch) - floorDrop;
+            if (over <= 0) continue;
+            c.y += over * cpitch;
+            c.z += over * spitch;
+            const double vn = c.vy * cpitch + c.vz * spitch;   // world-vertical speed, up positive
+            if (vn >= 0) continue;
+            c.bounces++;
+            if (c.bounces >= 2) {
+                c.vx = c.vy = c.vz = 0;
+                c.spin = 0;
+                continue;
+            }
+            const double hy = c.vy - vn * cpitch, hz = c.vz - vn * spitch;   // horizontal part of the velocity
+            c.vx *= bal::BRASS_SKID;
+            c.vy = -bal::BRASS_BOUNCE * vn * cpitch + hy * bal::BRASS_SKID;
+            c.vz = -bal::BRASS_BOUNCE * vn * spitch + hz * bal::BRASS_SKID;
+            c.spin *= 0.5;
         }
     }
 
