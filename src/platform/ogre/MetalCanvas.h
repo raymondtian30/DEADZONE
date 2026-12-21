@@ -4,7 +4,7 @@
 #include <mutex>
 #include <vector>
 #include "gfx/Canvas.h"
-#include "core/Lens.h"
+#include "MetalLens.h"
 #include "Compositor/OgreCompositorWorkspaceListener.h"
 
 namespace Ogre { class TextureGpu; }
@@ -32,7 +32,11 @@ public:
     using LensFrame = std::function<Ogre::TextureGpu*()>;
     using LensParams = std::function<lens::Params()>;
     void setLens(LensFrame frame, LensParams params);
-    // F05e: legacy's aim focus on the world frame, just before the first-person pass draws the held item over it.
+    void setQuality(LensFrame depth, std::function<platform::PostQuality()> quality) {
+        depth_ = std::move(depth);
+        quality_ = std::move(quality);
+    }
+    // F05e: aim focus follows world contact shadows and precedes the held item.
     void setAimFocus(std::function<float()> strength) { focus_ = std::move(strength); }
 private:
     void workspacePosUpdate(Ogre::CompositorWorkspace*) override;
@@ -45,7 +49,9 @@ private:
     Canvas canvas_;
     int width_{}, height_{};
     std::exception_ptr pending_;
-    LensFrame lensFrame_;
+    LensFrame lensFrame_, depth_;
+    std::function<platform::PostQuality()> quality_;
+    bool smooth_ = false;
     LensParams lensParams_;
     std::shared_ptr<void> lens_;   // platform::MetalLens (kept opaque: this header is included by C++ files)
     void drawLens();

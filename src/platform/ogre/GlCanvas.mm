@@ -123,11 +123,28 @@ float4 scene(sampler2D t, float2 uv, float lod) { return textureLod(t, uv, lod);
 const char* kBrightFs = R"(
 uniform sampler2D uScene;
 uniform float uThreshold;
+uniform vec2 uOutputSize;
+vec3 extractLight(vec3 c) {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return c * smoothstep(uThreshold, 1.0, max(l, max(c.r, max(c.g, c.b)) * 0.92));
+}
 void main() {
-    float3 c = scene(uScene, sceneUV(vUv), 0.0).rgb;
-    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
-    float k = smoothstep(uThreshold, 1.0, max(l, max(c.r, max(c.g, c.b)) * 0.92));
-    fragColour = float4(c * k, 1.0);
+    ivec2 size = textureSize(uScene, 0);
+    vec2 footprint = vec2(size) / uOutputSize;
+    if (all(lessThanEqual(footprint, vec2(2.0)))) {
+        fragColour = vec4(extractLight(scene(uScene, sceneUV(vUv), 0.0).rgb), 1.0);
+        return;
+    }
+    vec2 start = floor(sceneUV(vUv) * uOutputSize) * footprint;
+    vec2 stop = min(start + footprint, vec2(size));
+    vec3 sum = vec3(0);
+    for (int y = int(start.y); float(y) < stop.y; ++y)
+        for (int x = int(start.x); float(x) < stop.x; ++x) {
+            vec2 q = vec2(x,y);
+            vec2 w = min(q+1.0,stop) - max(q,start);
+            sum += extractLight(texelFetch(uScene, ivec2(x,y), 0).rgb) * w.x * w.y;
+        }
+    fragColour = vec4(sum / (footprint.x * footprint.y), 1.0);
 }
 )";
 const char* kCopyFs = R"(
@@ -745,6 +762,7 @@ void GlCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
                 G.target(G.brightTex, bw, bh);
                 glUseProgram(G.bright);
                 G.bind(G.bright, 0, "uScene", G.sceneCopy, G.trilinear);
+                glUniform2f(glGetUniformLocation(G.bright, "uOutputSize"), float(bw), float(bh));
                 glUniform1f(glGetUniformLocation(G.bright, "uThreshold"), 0.8f);
                 glUniform1i(glGetUniformLocation(G.bright, "uSceneTopFirst"), 0);   // the lens frame is GL's, bottom row first
                 G.full();
