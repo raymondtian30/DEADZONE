@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/Doppler.h"
 #include "core/WaitRing.h"
 #include "core/Hints.h"
 #include "core/Objectives.h"
@@ -4291,6 +4292,56 @@ TEST(a_car_stopped_for_someone_in_the_road_turns_round_after_a_while) {
     t.run(bal::CAR_GIVE_UP + 4.0);
     CHECK(t.car(ci).dir == -dir0);   // gave up and went back the way it came
     CHECK(t.me().health == 100);
+}
+
+TEST(doppler_pitch_factor_rises_toward_and_falls_away_from_the_listener) {
+    const double c = doppler::kSpeedOfSound;
+    const double v = 420.0;
+    CHECK(std::fabs(c - 343.0 * 43.0) < 1e-9);
+    CHECK(doppler::factor(0, 0, 0, 0, 300, 400) == 1.0);                       // parked
+    CHECK(std::fabs(doppler::factor(0, 0, 0, v, 300, 0) - 1.0) < 1e-12);       // broadside
+    const double toward = doppler::factor(0, 0, v, 0, 300, 0);
+    const double away = doppler::factor(0, 0, -v, 0, 300, 0);
+    CHECK(toward > 1.0 && away < 1.0);
+    CHECK(std::fabs(toward - c / (c - v)) < 1e-12);
+    CHECK(std::fabs(away - c / (c + v)) < 1e-12);
+    // Only the part of the velocity along the line of hearing counts.
+    CHECK(std::fabs(doppler::factor(0, 0, v * 0.6, v * 0.8, 600, 800) - toward) < 1e-12);
+    const double glancing = doppler::factor(0, 0, v, 0, 300, 400);
+    CHECK(glancing > 1.0 && glancing < toward);
+    // Symmetric: coming in from either side gives the same factor...
+    CHECK(std::fabs(doppler::factor(600, 0, -v, 0, 300, 0) - toward) < 1e-12);
+    // ...and the rise and fall at one speed mirror each other about 1 (to within (v/c)^2).
+    CHECK(std::fabs((toward - 1.0) - (1.0 - away)) < 2.0 * (v / c) * (v / c));
+    // Clamped to 0.8 .. 1.25, even at absurd speeds (and at sound's own limit).
+    CHECK(doppler::factor(0, 0, 0.3 * c, 0, 300, 0) == doppler::kMaxFactor);
+    CHECK(doppler::factor(0, 0, -0.3 * c, 0, 300, 0) == doppler::kMinFactor);
+    CHECK(doppler::factor(0, 0, 2.0 * c, 0, 300, 0) == doppler::kMaxFactor);
+    CHECK(doppler::factor(0, 0, v, 0, 0, 0) == 1.0);                           // on top of the listener
+}
+
+TEST(a_close_fast_car_replays_its_engine_more_often_for_the_pitch_sweep) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, bal::CAR_SPEED);
+    const Car& c0 = t.car(ci);
+    t.placePlayer(c0.x, c0.y + 300, cfg::kPi);                  // close by, off its lane
+    t.carRef(ci).engineT = 0.0;
+    t.run(0.02);   // one frame at 60 Hz
+    const Car& near = t.car(ci);
+    CHECK_MSG(near.engineT > 0.63 && near.engineT < 0.66, "near fast car replay in %.3f s", near.engineT);
+    // Far away the engine keeps its 1.28 s replay: no extra voices for a car you can hardly hear.
+    t.placePlayer(near.x + 600, near.y + 800, cfg::kPi);
+    t.carRef(ci).engineT = 0.0;
+    t.run(0.02);
+    const Car& far = t.car(ci);
+    CHECK_MSG(far.engineT > 1.27 && far.engineT < 1.30, "far car replay in %.3f s", far.engineT);
+    // Near but crawling (under half speed): the old interval too.
+    t.placePlayer(far.x, far.y + 300, cfg::kPi);
+    t.carRef(ci).speed = bal::CAR_SPEED * 0.4;
+    t.carRef(ci).engineT = 0.0;
+    t.run(0.02);
+    CHECK_MSG(t.car(ci).engineT > 1.27 && t.car(ci).engineT < 1.30, "slow car replay in %.3f s", t.car(ci).engineT);
 }
 
 // #770: a standing car or a wreck is solid for a soldier as it is for you: one standing in its body is put out of it.
