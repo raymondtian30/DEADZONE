@@ -2,6 +2,9 @@
 
 #include "core/Rgba.h"
 
+#include <algorithm>
+#include <cmath>
+
 struct Impact {
     double x, y;
     double age = 0;
@@ -66,6 +69,26 @@ inline bool landSolid(Particle& p, double ground) {
     p.rested = true;
     return true;
 }
+
+// The hurt cue's shape on screen (#852): a soft glow along the picture's edge on the side the hit came from.
+namespace hurtcue {
+
+// Where a bearing relative to the view (0 = ahead = up, + = right) meets the edge of a w by h screen, pulled
+// `inset` back toward the middle.
+inline void edgePoint(double rel, double w, double h, double inset, double& x, double& y) {
+    const double dx = std::sin(rel), dy = -std::cos(rel);
+    const double k = std::min(w * 0.5 / std::max(1e-9, std::fabs(dx)), h * 0.5 / std::max(1e-9, std::fabs(dy)));
+    x = w * 0.5 + dx * (k - inset);
+    y = h * 0.5 + dy * (k - inset);
+}
+
+// Strength across the glow: full on the bearing (t = 0), fading smoothly to nothing at its ends (t = -1 and 1).
+inline double fade(double t) {
+    const double c = std::cos(std::clamp(t, -1.0, 1.0) * 1.57079632679489661923);
+    return c * c;
+}
+
+} // namespace hurtcue
 
 // Enemy gunfire marker on the minimap.
 struct Ping {

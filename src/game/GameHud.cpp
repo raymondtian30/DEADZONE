@@ -1011,25 +1011,32 @@ void Game::drawDamageIndicators(Canvas& g, bool classic) const {
             g.fillPolygon(tx, ty, 3);
             g.setStroke(1);
         } else {
-            // Realistic HUD: subtle soft peripheral pulse on the outer edge (no ring, arrow, or UI chrome).
-            const double rx = WIDTH * 0.44;
-            const double ry = HEIGHT * 0.44;
-            const double halfSpan = 0.45 + 0.25 * d.intensity;
-            const int segs = 12;
-            const int edgeA = static_cast<int>(90 * alpha);
-            g.setColor(base.withAlpha(edgeA));
-            for (int i = 0; i < segs; ++i) {
-                const double t0 = -1.0 + 2.0 * i / segs;
-                const double t1 = -1.0 + 2.0 * (i + 1) / segs;
-                const double a0 = rel + t0 * halfSpan;
-                const double a1 = rel + t1 * halfSpan;
-                const double fade = 1.0 - std::fabs((t0 + t1) * 0.5);
-                g.setColor(base.withAlpha(static_cast<int>(edgeA * fade)));
-                g.setStroke(16.0 * (0.4 + 0.6 * fade), Cap::Round);
-                g.drawLine(cx + std::sin(a0) * rx, cy - std::cos(a0) * ry,
-                           cx + std::sin(a1) * rx, cy - std::cos(a1) * ry);
+            // Realistic HUD: a soft glow on the edge of the picture toward the shooter (no ring, arrow or chrome),
+            // feathered inward and at both ends, so it has no hard rim and no beads (#852).
+            const double halfSpan = 0.42 + 0.22 * d.intensity;
+            const double depth = HEIGHT * (0.13 + 0.09 * d.intensity);
+            const double peak = std::min(205.0, 235.0 * alpha);
+            constexpr int kSteps = 24;
+            const double insets[3] = {0.0, depth * 0.4, depth};
+            const double strength[3] = {1.0, 0.45, 0.0};
+            g.beginTriangles();
+            for (int i = 0; i < kSteps; ++i) {
+                const double t0 = -1.0 + 2.0 * i / kSteps, t1 = -1.0 + 2.0 * (i + 1) / kSteps;
+                for (int band = 0; band < 2; ++band) {
+                    auto corner = [&](double t, int ring) {
+                        double x, y;
+                        hurtcue::edgePoint(rel + t * halfSpan, WIDTH, HEIGHT, insets[ring], x, y);
+                        g.vertex(x, y, base.withAlpha(static_cast<int>(peak * strength[ring] * hurtcue::fade(t))));
+                    };
+                    corner(t0, band + 1);
+                    corner(t0, band);
+                    corner(t1, band);
+                    corner(t0, band + 1);
+                    corner(t1, band);
+                    corner(t1, band + 1);
+                }
             }
-            g.setStroke(1);
+            g.endTriangles();
         }
     }
 }

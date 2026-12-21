@@ -14703,16 +14703,22 @@ TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops big;
     big.splash(0, 2.0);
     CHECK(big.drops().size() > d.drops().size());
-    // The heavy ones run down and leave a streak; all of them dry up within ten seconds.
+    // Blood stays where it struck, no streaks (#852); water still runs; all of them dry up within ten seconds.
+    for (const injury::Drop& p : big.drops()) CHECK(p.r < 0.05f);
+    injury::LensDrops water;
+    for (int i = 0; i < 40; i++) water.rainDrop();
+    bool ran = false;
+    for (int i = 0; i < 45; i++) {
+        water.update(1.0 / 30);
+        for (const injury::Drop& p : water.drops()) ran = ran || p.trail > 0.01f;
+    }
+    CHECK(ran);
     std::vector<float> startY;
     for (const injury::Drop& p : big.drops()) startY.push_back(p.y);
     for (int i = 0; i < 60; i++) big.update(1.0 / 30);
-    bool ran = false;
     for (size_t i = 0; i < big.drops().size(); i++) {
-        CHECK(big.drops()[i].y >= startY[i]);
-        ran = ran || big.drops()[i].trail > 0.01f;
+        CHECK(big.drops()[i].y == startY[i] && big.drops()[i].trail == 0.0f);
     }
-    CHECK(ran);
     for (int i = 0; i < 300; i++) big.update(1.0 / 30);
     CHECK(big.drops().empty());
     // Never more than the shader takes.
@@ -14723,6 +14729,21 @@ TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops s;
     s.sweatBead();
     CHECK(s.drops().size() == 1 && s.drops()[0].kind == injury::SWEAT && s.drops()[0].y < -0.85f);
+}
+
+// #852: the edge glow lands on the side the hit came from and fades out at both ends.
+TEST(hurt_cue_sits_on_the_edge_toward_the_shooter) {
+    double x, y;
+    hurtcue::edgePoint(0, 1600, 900, 0, x, y);
+    CHECK(std::fabs(x - 800) < 1e-6 && std::fabs(y) < 1e-6);          // ahead: top
+    hurtcue::edgePoint(cfg::kPi / 2, 1600, 900, 0, x, y);
+    CHECK(std::fabs(x - 1600) < 1e-6 && std::fabs(y - 450) < 1e-6);   // right
+    hurtcue::edgePoint(-cfg::kPi / 2, 1600, 900, 100, x, y);
+    CHECK(std::fabs(x - 100) < 1e-6);                                 // left, pulled in
+    hurtcue::edgePoint(cfg::kPi, 1600, 900, 0, x, y);
+    CHECK(std::fabs(y - 900) < 1e-6);                                 // behind: bottom
+    CHECK(hurtcue::fade(0) == 1.0 && hurtcue::fade(1) < 1e-12 && hurtcue::fade(-1) < 1e-12);
+    CHECK(hurtcue::fade(0.3) > hurtcue::fade(0.7));
 }
 
 TEST(injury_look_heart_and_breath_grow_as_health_falls) {
