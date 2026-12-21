@@ -542,7 +542,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
             auto* frame = node->addTextureDefinition(platform::kLensFrame);
             frame->format = Ogre::PFG_BGRA8_UNORM_SRGB;   // as the window's, so the lens can copy it
             frame->textureFlags = Ogre::TextureFlags::RenderToTexture;
-            node->addRenderTextureView(platform::kLensFrame)->setForTextureDefinition(platform::kLensFrame, frame);
+            auto* view = node->addRenderTextureView(platform::kLensFrame);
+            view->setForTextureDefinition(platform::kLensFrame, frame);
+            auto* depth = node->addTextureDefinition(platform::kLensDepth);
+            depth->format = Ogre::PFG_D32_FLOAT;
+            depth->textureFlags = Ogre::TextureFlags::RenderToTexture;
+            view->depthAttachment.textureName = platform::kLensDepth;
         }
         node->setNumTargetPass(lensFrame ? 2 : 1);
         if (lensFrame) {
@@ -557,7 +562,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->mShadowNode = shadowNode;
         world->setAllClearColours(Ogre::ColourValue(.10f, .15f, .19f));
         world->setAllLoadActions(Ogre::LoadAction::Clear);
-        world->mStoreActionDepth = Ogre::StoreAction::DontCare;
+        world->mStoreActionDepth = lensFrame ? Ogre::StoreAction::Store : Ogre::StoreAction::DontCare;
         world->mStoreActionStencil = Ogre::StoreAction::DontCare;
         world->mLastRQ = firstperson::kQueue;
         auto* held = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
@@ -763,6 +768,18 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                            if (!game || !ui || !ui->showsGameView()) return {};
                            return game->lensParams();   // optics (F05a), hurt (F05b), night vision (F05c)
                        });
+        canvas.setQuality([node] { return node->getDefinedTexture(platform::kLensDepth); },
+            [&game, &ui, &diagnostic, camera, governor = SmoothGovernor{},
+             previous = std::chrono::steady_clock::now()]() mutable {
+                const auto now = std::chrono::steady_clock::now();
+                const double dt = std::chrono::duration<double>(now - previous).count();
+                previous = now;
+                if (!diagnostic.empty() || !game || !ui || !ui->showsGameView()) return platform::PostQuality{};
+                // Wall time includes vsync. Allow recovery on a steady 60 Hz display.
+                const bool high = governor.step(dt, game->settings().smoothing, 1.0 / 57) == 2;
+                return platform::PostQuality{high, float(camera->getNearClipDistance()), float(camera->getFarClipDistance()),
+                    float(camera->getProjectionMatrix()[1][1]), Ogre::Root::getSingleton().getRenderSystem()->isReverseDepth()};
+            });
         canvas.setAimFocus([&game, &ui]() -> float {
             return game && ui && ui->showsGameView() ? float(game->aimFocusStrength()) : 0.0f;
         });

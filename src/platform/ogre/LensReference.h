@@ -18,6 +18,18 @@ namespace lensref {
 
 using shadermath::smoothstep;
 
+// Metal's pre-lens contrast and contact decisions. Inputs are linear RGB
+// and opposing view-space depth differences in world units, respectively.
+inline float edgeLuma(float r, float g, float b) {
+    return std::sqrt(std::max(0.f, .2126f*r + .7152f*g + .0722f*b));
+}
+
+inline float contactPair(float a, float b, float lateral) {
+    auto slope = [lateral](float z) { return z / std::hypot(z, lateral); };
+    const float weight = 1 - smoothstep(5.f, 22.f, std::max(std::abs(a), std::abs(b)));
+    return std::clamp(slope(a) + slope(b) - .08f, 0.f, 1.f) * weight;
+}
+
 // Metal's bilinear filter with clamp-to-edge at Metal texture coordinates (s, t), t = 0 the top row: channel c.
 inline float sample(const platform::Image& in, float s, float t, int c) {
     const float x = std::clamp(s, 0.0f, 1.0f) * in.width - 0.5f, y = std::clamp(t, 0.0f, 1.0f) * in.height - 0.5f;
@@ -74,13 +86,30 @@ inline std::vector<Mip> brightChain(const platform::Image& in, int logicalW, int
     Mip& m = chain[0];
     m.w = std::max(1, logicalW / 2), m.h = std::max(1, logicalH / 2);
     m.rgb.resize(size_t(m.w) * m.h * 3);
+    const float fw = float(in.width) / m.w, fh = float(in.height) / m.h;
     for (int y = 0; y < m.h; ++y)
         for (int x = 0; x < m.w; ++x) {
-            float c[3];
-            for (int k = 0; k < 3; ++k) c[k] = sample(in, (x + 0.5f) / m.w, (y + 0.5f) / m.h, k);
-            const float l = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
-            const float t = smoothstep(threshold, 1.0f, std::max(l, std::max(c[0], std::max(c[1], c[2])) * 0.92f));
-            for (int k = 0; k < 3; ++k) m.rgb[(size_t(y) * m.w + x) * 3 + k] = c[k] * t;
+            auto add = [&](float r, float g, float b, float weight) {
+                const float l = .2126f*r + .7152f*g + .0722f*b;
+                const float t = weight * smoothstep(threshold, 1.f, std::max(l, .92f * std::max({r,g,b})));
+                float* out = &m.rgb[(size_t(y) * m.w + x) * 3];
+                out[0] += r*t;
+                out[1] += g*t;
+                out[2] += b*t;
+            };
+            if (fw <= 2 && fh <= 2) {
+                const float u = (x+.5f)/m.w, v = (y+.5f)/m.h;
+                add(sample(in,u,v,0), sample(in,u,v,1), sample(in,u,v,2), 1);
+                continue;
+            }
+            const float x0 = x*fw, y0 = y*fh, x1 = x0+fw, y1 = y0+fh;
+            for (int j = int(y0); j < y1 && j < in.height; ++j)
+                for (int i = int(x0); i < x1 && i < in.width; ++i) {
+                    const float dx = std::min(i+1.f,x1) - std::max(float(i),x0);
+                    const float dy = std::min(j+1.f,y1) - std::max(float(j),y0);
+                    const auto* c = &in.pixels[(size_t(j)*in.width+i)*4];
+                    add(c[0]/255.f, c[1]/255.f, c[2]/255.f, dx*dy/(fw*fh));
+                }
         }
     while (chain.back().w > 1 || chain.back().h > 1) {
         const Mip& a = chain.back();

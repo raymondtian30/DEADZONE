@@ -47,6 +47,13 @@ struct Params {
     // after the lens, in display values). The Metal lens mixes it last (F07c); legacy's LensPass does not read it.
     float flashOver = 0;
 
+    // A plain sRGB transfer is safe only when every visible modifier is neutral.
+    bool identity() const {
+        return !nvg && distortion == 0 && aberration == 0 && vigMax == 0 && glare == 0 && dirt == 0 &&
+               grain == 0 && desat == 0 && blur == 0 && tunnel == 0 && dim == 0 && drops == 0 &&
+               flash == 0 && flashOver == 0;
+    }
+
     bool needed() const { return on || injured() || nvg; }
 };
 

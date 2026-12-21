@@ -243,7 +243,9 @@ void MetalCanvasPass::passPreExecute(Ogre::CompositorPass* pass) {
     if (def->mFirstRQ != firstperson::kQueue) return;   // the first-person pass, over the world frame
     try {
         const float strength = focus_();
-        if (strength <= 0) return;
+        const auto quality = quality_ ? quality_() : platform::PostQuality{};
+        smooth_ = quality.enabled;
+        if (strength <= 0 && !smooth_) return;
         Ogre::TextureGpu* frame = lensFrame_();
         id<MTLTexture> target = frame ? static_cast<Ogre::MetalTextureGpu*>(frame)->getFinalTextureName() : nil;
         if (!target) return;
@@ -251,7 +253,13 @@ void MetalCanvasPass::passPreExecute(Ogre::CompositorPass* pass) {
         window_.getCustomAttribute("MetalDevice", &device);
         Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
         if (!lens_) lens_ = std::make_shared<platform::MetalLens>();
-        static_cast<platform::MetalLens*>(lens_.get())->focus((__bridge void*)device->mDevice,
+        if (smooth_ && depth_) {
+            auto* depth = static_cast<Ogre::MetalTextureGpu*>(depth_());
+            if (depth) static_cast<platform::MetalLens*>(lens_.get())->contacts((__bridge void*)device->mDevice,
+                (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)target,
+                (__bridge void*)depth->getFinalTextureName(), quality);
+        }
+        if (strength > 0) static_cast<platform::MetalLens*>(lens_.get())->focus((__bridge void*)device->mDevice,
             (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)target, strength, width_, height_);
     } catch (...) {
         if (!pending_) pending_ = std::current_exception();
@@ -271,7 +279,7 @@ void MetalCanvasPass::drawLens() {
     const lens::Params params = lensParams_ ? lensParams_() : lens::Params{};
     static_cast<platform::MetalLens*>(lens_.get())->draw((__bridge void*)device->mDevice,
         (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)source, (__bridge void*)target, params, width_,
-        height_);
+        height_, smooth_);
 }
 
 void MetalCanvasPass::drawFrame() {

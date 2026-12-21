@@ -12168,6 +12168,62 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     CHECK(!s.save("build/no_such_directory/settings.txt"));         // an unwritable place fails cleanly
 }
 
+TEST(metal_dark_edge_contrast_and_paired_contact_rejection) {
+    const float hi = lensref::edgeLuma(.009f, .009f, .009f);
+    const float lo = lensref::edgeLuma(.001f, .001f, .001f);
+    CHECK(hi - lo > std::max(.012f, hi * .125f));
+    CHECK(lensref::contactPair(4, -4, 3) == 0);
+    CHECK(lensref::contactPair(4, -24, 3) == 0);
+    CHECK(lensref::contactPair(-24, 4, 3) == 0);
+    CHECK(lensref::contactPair(4, 0, 3) > .6f);
+}
+
+TEST(metal_smoothing_recovers_at_vsync_and_backs_off_after_failed_retry) {
+    SmoothGovernor g;
+    auto run = [&](int hz, int seconds) {
+        for (int i = 0; i < hz * seconds; ++i) g.step(1.0 / hz, settings::SMOOTH_AUTO, 1.0 / 57);
+        return g.scale;
+    };
+    CHECK(run(30, 2) == 1);
+    CHECK(run(60, 10) == 1);
+    CHECK(run(60, 12) == 2);
+    CHECK(run(30, 2) == 1);
+    CHECK(run(60, 30) == 1);
+}
+
+TEST(lens_identity_requires_every_visible_modifier_to_be_neutral) {
+    lens::Params p;
+    CHECK(!p.identity());
+    p.vigMax = 0;
+    CHECK(p.identity());
+    for (float* effect : {&p.distortion, &p.aberration, &p.glare, &p.dirt, &p.grain, &p.desat, &p.blur,
+                          &p.tunnel, &p.dim, &p.flash, &p.flashOver}) {
+        *effect = .001f;
+        CHECK(!p.identity());
+        *effect = 0;
+    }
+    p.drops = 1;
+    CHECK(!p.identity());
+    p.drops = 0;
+    p.nvg = true;
+    CHECK(!p.identity());
+}
+
+TEST(retina_bright_extraction_preserves_patch_energy_at_every_phase) {
+    for (int width : {32, 29})
+        for (int y = 4; y < 8; ++y)
+            for (int x = 4; x < 8; ++x) {
+                platform::Image image{width, 32, std::vector<uint8_t>(width * 32 * 4)};
+                for (int j = y; j < y+2; ++j)
+                    for (int i = x; i < x+2; ++i)
+                        for (int c = 0; c < 3; ++c) image.pixels[(j*width+i)*4+c] = 255;
+                auto chain = lensref::brightChain(image, 16, 16);
+                float energy = 0;
+                for (size_t i = 0; i < chain.front().rgb.size(); i += 3) energy += chain.front().rgb[i];
+                CHECK(std::abs(energy * (width / 8.f) * 4 - 4) < .0001f);
+            }
+}
+
 TEST(edge_smoothing_auto_drops_on_long_frames_and_comes_back_when_there_is_room) {
     SmoothGovernor g;
     CHECK(g.step(1.0 / 60, settings::SMOOTH_AUTO) == 2);
