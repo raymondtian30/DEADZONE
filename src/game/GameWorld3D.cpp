@@ -109,6 +109,104 @@ uint32_t shade32(uint32_t c, float k) {
     return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
+// A compact pleated/ribbed columnar cactus with two curved arms (for planters and office pots).
+void ribbedCactus(w3d::MeshData& m, float cx, float cy, float z0, float radius, float height, uint32_t seed) {
+    using namespace w3d;
+    auto flutedTube = [&](const std::vector<std::array<float, 3>>& pts, const std::vector<float>& rads,
+                          int ribs, uint32_t ridgeRgb, uint32_t troughRgb) {
+        const int nSeg = ribs * 2;
+        const size_t nR = pts.size();
+        if (nR < 2) return;
+        std::vector<std::array<float, 3>> e1(nR), e2(nR), tang(nR);
+        for (size_t i = 0; i < nR; ++i) {
+            const auto& a = pts[i > 0 ? i - 1 : 0];
+            const auto& b = pts[i + 1 < nR ? i + 1 : nR - 1];
+            float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+            const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (l > 1e-6f) { dx /= l; dy /= l; dz /= l; } else { dx = 0; dy = 0; dz = 1; }
+            tang[i] = {dx, dy, dz};
+            const float rx = std::fabs(dx) < 0.85f ? 1.0f : 0.0f, ry = std::fabs(dx) < 0.85f ? 0.0f : 1.0f;
+            float u1 = dy * 0 - dz * ry, u2 = dz * rx - dx * 0, u3 = dx * ry - dy * rx;
+            const float ul = std::sqrt(u1 * u1 + u2 * u2 + u3 * u3);
+            u1 /= ul; u2 /= ul; u3 /= ul;
+            e1[i] = {u1, u2, u3};
+            e2[i] = {dy * u3 - dz * u2, dz * u1 - dx * u3, dx * u2 - dy * u1};
+        }
+        auto emitTri = [&](const float* p0, const float* p1, const float* p2, uint32_t col) {
+            const float ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+            const float vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+            float n[3] = {uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx};
+            const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl < 1e-6f) return;
+            for (float& c : n) c /= nl;
+            m.quad(p0, p1, p2, p2, n, col, kPlastic);
+        };
+        std::vector<std::vector<std::array<float, 3>>> ring(nR, std::vector<std::array<float, 3>>(static_cast<size_t>(nSeg)));
+        for (size_t i = 0; i < nR; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(nR - 1);
+            const float fade = t < 0.85f ? 1.0f : std::max(0.15f, (1.0f - t) / 0.15f);
+            for (int s = 0; s < nSeg; ++s) {
+                const float th = 6.2831853f * s / nSeg;
+                const float flute = 1.0f + fade * ((s & 1) ? -0.17f : 0.17f);
+                const float r = std::max(0.1f, rads[i] * flute);
+                const float c = std::cos(th), sn = std::sin(th);
+                ring[i][static_cast<size_t>(s)] = {
+                    pts[i][0] + (e1[i][0] * c + e2[i][0] * sn) * r,
+                    pts[i][1] + (e1[i][1] * c + e2[i][1] * sn) * r,
+                    pts[i][2] + (e1[i][2] * c + e2[i][2] * sn) * r,
+                };
+            }
+        }
+        for (size_t i = 0; i + 1 < nR; ++i) {
+            for (int s = 0; s < nSeg; ++s) {
+                const int s2 = (s + 1) % nSeg;
+                const uint32_t col = (s & 1) ? troughRgb : ridgeRgb;
+                emitTri(ring[i][static_cast<size_t>(s)].data(), ring[i][static_cast<size_t>(s2)].data(),
+                        ring[i + 1][static_cast<size_t>(s2)].data(), col);
+                emitTri(ring[i][static_cast<size_t>(s)].data(), ring[i + 1][static_cast<size_t>(s2)].data(),
+                        ring[i + 1][static_cast<size_t>(s)].data(), col);
+            }
+        }
+        const float tip[3] = {pts.back()[0] + tang.back()[0] * rads.back() * 0.4f,
+                              pts.back()[1] + tang.back()[1] * rads.back() * 0.4f,
+                              pts.back()[2] + tang.back()[2] * rads.back() * 0.4f};
+        for (int s = 0; s < nSeg; ++s) {
+            emitTri(ring.back()[static_cast<size_t>(s)].data(),
+                    ring.back()[static_cast<size_t>((s + 1) % nSeg)].data(), tip, ridgeRgb);
+        }
+    };
+    const uint32_t ridge = 0x4c7442, trough = 0x2f4c2a;
+    // Main column
+    std::vector<std::array<float, 3>> stem;
+    std::vector<float> stemR;
+    for (int i = 0; i < 6; ++i) {
+        const float t = i / 5.0f;
+        const float r = t < 0.8f ? radius * (0.86f + 0.16f * std::sin(t * 2.5f)) : radius * 0.55f;
+        stem.push_back({cx, cy, z0 + t * height});
+        stemR.push_back(r);
+    }
+    flutedTube(stem, stemR, 8, ridge, trough);
+    // Two asymmetric curved ribbed arms
+    const float baseAz = ((seed & 255) / 255.0f) * 6.2831853f;
+    for (int a = 0; a < 2; ++a) {
+        const float az = baseAz + (a == 0 ? 0.0f : 3.05f);
+        const float ax = std::cos(az), ay = std::sin(az);
+        const float az0 = z0 + height * (a == 0 ? 0.34f : 0.46f);
+        const float outL = radius * (a == 0 ? 2.1f : 1.85f);
+        const float rise = height * (a == 0 ? 0.38f : 0.28f);
+        const float ar = radius * 0.68f;
+        std::vector<std::array<float, 3>> arm = {
+            {cx, cy, az0},
+            {cx + ax * outL * 0.65f, cy + ay * outL * 0.65f, az0 + outL * 0.12f},
+            {cx + ax * outL, cy + ay * outL, az0 + outL * 0.68f},
+            {cx + ax * outL, cy + ay * outL, az0 + outL * 0.68f + rise * 0.72f},
+            {cx + ax * outL, cy + ay * outL, az0 + outL * 0.68f + rise},
+        };
+        std::vector<float> armR = {ar * 0.65f, ar, ar * 0.98f, ar * 0.92f, ar * 0.42f};
+        flutedTube(arm, armR, 6, ridge, trough);
+    }
+}
+
 // A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
 // A car's lower body as one rounded, smoothly shaded shell (#194): cross-sections along its length with rounded
 // shoulders and a slight tumblehome, the corners rounded in plan, the bonnet sloping to a rounded nose and the boot
@@ -796,12 +894,35 @@ void Game::appendDecor(w3d::MeshData& m) const {
                 m.cylinder(cx, cy, 0, 20, half * 0.8f, 10, (hb & 8) ? 0x6c7074 : 0x2e3034, kPlastic);
                 m.cylinder(cx, cy, 20, 22, half * 0.88f, 10, 0x4a4c50, kPlastic);
                 break;
-            case DecorKind::Plant:
-                m.cylinder(cx, cy, 0, 16, half * 0.8f, 10, (hb & 2) ? 0xb06a44 : 0xd8d4cc, kPlastic);
-                m.cylinder(cx, cy, 15, 16.5f, half * 0.72f, 10, 0x4a3a2a, kGravel);
-                m.ellipsoid(cx, cy, 34, half * 1.1f, half * 1.1f, 20, 8, 5, (hb & 4) ? 0x4f8f3a : 0x3f7a34, kLeaves);
-                m.ellipsoid(cx + half * 0.3f, cy - half * 0.2f, 50, half * 0.7f, half * 0.7f, 10, 8, 5, 0x5f9f44, kLeaves);
+            case DecorKind::Plant: {
+                // Tapered pot with rim and soil; alternating ribbed potted cactus and crossed-card leafy plant.
+                const uint32_t pot = (hb & 2) ? 0xb06a44 : 0xd8d4cc;
+                m.frustum(cx, cy, 0, 14.5f, half * 0.64f, half * 0.80f, 12, pot, kPlastic);
+                m.frustum(cx, cy, 14.0f, 16.5f, half * 0.83f, half * 0.84f, 12, pot, kPlastic);
+                m.cylinder(cx, cy, 14.5f, 15.8f, half * 0.74f, 12, 0x4a3a2a, kGravel);
+                if (hb & 1) {
+                    ribbedCactus(m, cx, cy, 15.5f, std::max(2.6f, half * 0.28f), 34.0f, hb);
+                } else {
+                    const float p0[3] = {cx, cy, 15.0f};
+                    for (int s = 0; s < 3; ++s) {
+                        const float ang = s * 2.0944f + (hb & 7) * 0.2f;
+                        const float px = cx + std::cos(ang) * half * 0.28f;
+                        const float py = cy + std::sin(ang) * half * 0.28f;
+                        const float pz = 28.0f + (s & 1) * 9.0f;
+                        const float p1[3] = {px, py, pz};
+                        m.limb(p0, p1, 1.0f, 0.55f, 4, 0x625344, kBark);
+                        const float sz = std::max(7.0f, half * 0.75f);
+                        for (int c = 0; c < 2; ++c) {
+                            const float ya = ang + c * 1.5708f;
+                            const float cc[3] = {px, py, pz + sz * 0.35f};
+                            const float u[3] = {std::cos(ya) * sz, std::sin(ya) * sz, 0};
+                            const float v[3] = {-std::sin(ya) * 0.3f * sz, std::cos(ya) * 0.3f * sz, sz * 0.92f};
+                            m.card(cc, u, v, (c & 1) ? 0x4b7438 : 0x3b632f);
+                        }
+                    }
+                }
                 break;
+            }
             case DecorKind::Printer:
                 // A copier on its cabinet: a box, the paper tray at the front and a dark lid.
                 local(-half + 2, -half + 2, 0, half - 2, half - 2, 30, 0x9a9c98, kPlastic);

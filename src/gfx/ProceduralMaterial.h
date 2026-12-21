@@ -223,12 +223,18 @@ inline Texel texelOf(Mat m, int x, int y) {
             break;
         }
         case kLeaves: {
-            int id = 0;
-            const float d = worley(fx, fy, 20, 41, &id);
-            const float v = hashF(id, 0, 43);
-            grey(0.6f + 0.45f * v * clamp01(1.2f - d));
-            t.height = clamp01(1.0f - d);
-            t.gloss = 0.25f;
+            // Soft overlapping multi-scale matte leaf cluster texture (no Worley bubbles).
+            const float macro = fbm(fx, fy, 8, 41, 4);
+            const float detailA = fbm(fx * 1.4f, fy * 0.85f, 24, 43, 3);
+            const float detailB = fbm(fx * 0.8f, fy * 1.5f, 24, 59, 3);
+            const float fine = vnoise(fx, fy, 64, 67);
+            const float cluster = 0.5f * detailA + 0.5f * detailB;
+            grey(0.76f + 0.14f * macro + 0.10f * cluster + 0.04f * (fine - 0.5f));
+            t.r *= 0.94f + 0.06f * detailA;
+            t.g *= 1.00f + 0.05f * cluster;
+            t.b *= 0.90f;
+            t.height = 0.44f + 0.12f * (macro - 0.5f) + 0.10f * (cluster - 0.5f) + 0.04f * (fine - 0.5f);
+            t.gloss = 0.10f;
             break;
         }
         case kCeiling: {
@@ -300,22 +306,22 @@ inline Texel texelOf(Mat m, int x, int y) {
                     h ^= h << 5;
                     return (h >> 8) * (1.0f / 16777216.0f);
                 };
-                for (int i = 0; i < 110; i++) {
-                    const float a = rnd() * 6.2831853f, rr = std::sqrt(rnd()) * kProc * 0.38f;
+                for (int i = 0; i < 150; i++) {
+                    const float a = rnd() * 6.2831853f, rr = std::sqrt(rnd()) * kProc * 0.36f;
                     const float ang = rnd() * 6.2831853f;
                     const float tone = rnd();
                     out.push_back({kProc * 0.5f + std::cos(a) * rr, kProc * 0.5f + std::sin(a) * rr, std::cos(ang),
-                                   std::sin(ang), 16 + rnd() * 16, 6 + rnd() * 5, 0.16f + 0.14f * tone,
-                                   0.32f + 0.22f * tone + 0.06f * rnd(), 0.10f + 0.08f * tone});
+                                   std::sin(ang), 18 + rnd() * 16, 7 + rnd() * 5, 0.14f + 0.12f * tone,
+                                   0.29f + 0.20f * tone + 0.06f * rnd(), 0.09f + 0.07f * tone});
                 }
                 return out;
             }();
             t.tint = 0;   // (alpha is coverage here: see the shader)
-            t.r = 0.22f;   // the empty texels leaf-coloured, so mipmapping blends no grey fringe into the edges
-            t.g = 0.36f;
-            t.b = 0.15f;
-            t.height = 0.3f;
-            t.gloss = 0.25f;
+            t.r = 0.20f;   // the empty texels leaf-coloured, so mipmapping blends no grey fringe into the edges
+            t.g = 0.33f;
+            t.b = 0.14f;
+            t.height = 0.35f;
+            t.gloss = 0.14f;
             float best = -1;
             for (const Leaf& l : leaves) {
                 const float dx = fx - l.x, dy = fy - l.y;
@@ -356,7 +362,7 @@ inline Texel texelOf(Mat m, int x, int y) {
     return t;
 }
 
-constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6, 6, 0.2f};
+constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 1.8f, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6, 6, 0.2f};
 
 // Fill two kTex-square RGBA images: albedo/tint and tangent-space normal/gloss.
 inline void generate(Mat m, uint8_t* a, uint8_t* n) {
