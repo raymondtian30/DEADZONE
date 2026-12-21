@@ -14,10 +14,10 @@ class Draw {
     m3::V3 eye, right, up, normal;
     float behind = 0;   // E06a: carried in Vert::glow, which effects do not otherwise use (they never glow)
 
-    uint32_t vertex(m3::V3 p, RGBA c, double opacity) {
+    uint32_t vertex(m3::V3 p, RGBA c, double opacity, w3d::Mat mat = w3d::kEffect) {
         const auto i = static_cast<uint32_t>(mesh.v.size());
         mesh.v.push_back({float(p.x), float(p.y), float(p.z), float(normal.x), float(normal.y), float(normal.z), c.r,
-                          c.g, c.b, uint8_t(c.a * std::clamp(opacity, 0.0, 1.0)), float(w3d::kEffect), behind});
+                          c.g, c.b, uint8_t(c.a * std::clamp(opacity, 0.0, 1.0)), float(mat), behind});
         return i;
     }
 
@@ -33,13 +33,14 @@ class Draw {
         up = m3::cross(right, normal);
     }
 
-    void puff(m3::V3 p, double radius, RGBA c, double opacity, double aspect = 1) {
+    void puff(m3::V3 p, double radius, RGBA c, double opacity, double aspect = 1,
+              w3d::Mat mat = w3d::kEffect) {
         if (radius <= 0 || opacity <= 0) return;
-        const uint32_t center = vertex(p, c, opacity);
+        const uint32_t center = vertex(p, c, opacity, mat);
         constexpr unsigned sides = 16;
         for (unsigned i = 0; i < sides; ++i) {
             const double a = 2 * cfg::kPi * i / sides;
-            vertex(p + right * (radius * std::cos(a)) + up * (radius * aspect * std::sin(a)), c, 0);
+            vertex(p + right * (radius * std::cos(a)) + up * (radius * aspect * std::sin(a)), c, 0, mat);
             mesh.idx.insert(mesh.idx.end(), {center, center + 1 + i, center + 1 + (i + 1) % sides});
         }
     }
@@ -83,7 +84,27 @@ class Draw {
         const m3::V3 head{p.x, p.y, p.height01 * cfg::WALL_WORLD_HEIGHT};
         const double radius = p.dust ? p.size * (0.5 + 1.0 * (1 - f)) : p.size * (0.25 + 0.25 * f);
         if (p.dust) {
-            puff(head, radius, p.color, 0.45 * f * f);   // swelling and thinning out (#121)
+            // Swelling and thinning out (#121).
+            puff(head, radius, p.color, 0.38 * f * f, 1, w3d::kParticle);
+            const double spread = radius * (0.65 - 0.42 * f);
+            puff(head + right * spread + up * (0.55 * spread), radius * 0.68, p.color, 0.26 * f * f, 1, w3d::kParticle);
+            puff(head - right * spread, radius * 0.55, p.color, 0.22 * f * f, 1, w3d::kParticle);
+        } else if (p.fragment != Fragment::None) {
+            const m3::V3 velocity{p.vx, p.vy, p.vz * cfg::WALL_WORLD_HEIGHT};
+            if (p.fragment == Fragment::Spark) {
+                const auto tail = head - velocity * std::min(p.age, 0.032);
+                puff(head, radius * 2.8, {255, 112, 24}, 0.42 * f);
+                line(tail, head, radius * 0.42, {255, int(80 + 130 * f), 40}, f);
+                puff(head, radius, p.color, f);
+            } else if (p.fragment == Fragment::Water) {
+                line(head - velocity * 0.014, head, radius * 0.48, p.color, 0.68 * f);
+            } else {
+                const double a = p.vx + p.age * (p.vy < 0 ? -18 : 18);
+                const auto axis = right * std::cos(a) + up * std::sin(a);
+                const double length = p.fragment == Fragment::Splinter ? 2.4 : 1.1;
+                const double width = p.fragment == Fragment::Stone ? 0.72 : 0.31;
+                line(head - axis * (radius * length), head + axis * (radius * length), radius * width, p.color, f);
+            }
         } else if (p.blood) {
             const m3::V3 velocity{p.vx, p.vy, p.vz * cfg::WALL_WORLD_HEIGHT};
             line(head - velocity * 0.035, head, radius * 0.7, p.color, f);
@@ -96,7 +117,9 @@ class Draw {
     void blast(double x, double y, double age, double size, uint32_t seed, double z0 = 0) {
         static thread_local std::vector<blastfx::Puff> puffs;
         blastfx::puffs(size, age, seed, puffs);
-        for (const blastfx::Puff& p : puffs) puff({x + p.dx, y + p.dy, z0 + p.z}, p.radius, p.color, p.alpha);
+        for (const blastfx::Puff& p : puffs)
+            puff({x + p.dx, y + p.dy, z0 + p.z}, p.radius, p.color, p.alpha, 1,
+                 p.airborneDebris ? w3d::kParticle : w3d::kEffect);
     }
 };
 } // namespace worldeffects

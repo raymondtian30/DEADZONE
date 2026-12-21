@@ -2,10 +2,10 @@
  "name": "ak74",
  "kind": "gun",
  "parts": {
-  "body": 5356,
+  "body": 6732,
   "muzzle": 654,
-  "mag": 368,
-  "mag_extended": 404,
+  "mag": 588,
+  "mag_extended": 712,
   "charging_handle": 664,
   "trigger": 20
  }

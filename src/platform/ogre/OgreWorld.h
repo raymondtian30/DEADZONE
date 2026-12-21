@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gfx/Model3D.h"
+#include "gfx/GroundCover.h"
 #include "gfx/World3D.h"
 #include "gfx/HeldGunMesh.h"
 #include "WorldGroups.h"
@@ -92,6 +93,8 @@ public:
     // W10: scanned models as instances: one mesh set per model file (at its own size), shared by every placement,
     // each placement a scene node that scales and moves it. Model meshes no longer placed are released.
     bool wantsWorldSprites() const override { return true; }
+    bool wantsGroundCover() const override { return true; }
+    void setGroundCover(const std::vector<cover::Placement>& placements) override;
     bool wantsModelInstances() const override { return true; }
     void setModels(const std::vector<w3d::ModelPlacement>& placements) override;
     struct ModelStats {
@@ -104,7 +107,6 @@ public:
     // F02a: legacy's sky behind the level (off until set, like the fog: fixtures keep their plain clear colour).
     void setSky(bool shown);
     void setFog(bool enabled) { grids_.setFog(enabled); }   // F01: the height fog (off until set)
-    void setLegacyLightSum(bool enabled) { grids_.setLegacyLightSum(enabled); }   // F04a (off until set)
     void setGlslNoConst(bool enabled) { grids_.setGlslNoConst(enabled); }   // F06: the macOS GL3Plus harness only
     // F06: the macOS GL3Plus harness only: OGRE's Forward+ light fetch needs texture buffers its GL 4.1 path lacks.
     void disableClusteredLights();
@@ -198,17 +200,31 @@ private:
     w3d::View lastView_;
     void placeViewmodel();
     Ogre::MeshPtr makeMesh(const std::string& prefix, const std::string& datablock, const worldgroups::Group& group);
-    struct ModelMeshes {
-        std::vector<std::pair<Ogre::MeshPtr, std::string>> meshes;   // one per datablock group, with its datablock
-        float size[3] = {1, 1, 1};
-        size_t triangles = 0;
+    struct ModelPart {
+        std::array<Ogre::MeshPtr, 3> levels;
+        std::array<size_t, 3> triangles{};
     };
-    std::map<std::string, ModelMeshes> models_;   // by model file (+ "#solid" without its cut-out parts)
+    struct ModelMeshes {
+        std::vector<ModelPart> parts;
+        float size[3] = {1, 1, 1};
+    };
+    std::map<std::string, ModelMeshes> models_;
     struct Instance {
+        w3d::ModelPlacement placement;
+        ModelMeshes* model = nullptr;
         Ogre::SceneNode* node = nullptr;
         std::vector<Ogre::Item*> items;
+        int band = -1;
     };
     std::vector<Instance> instances_;
+    void updateDetail(Instance& in, const w3d::View& view);
+    struct CoverPool {
+        Ogre::MeshPtr mesh;
+        struct Slot { Ogre::SceneNode* node; Ogre::Item* item; };
+        std::vector<Slot> slots;
+        size_t active = 0;
+    };
+    std::array<CoverPool, cover::Count> coverPools_;
     struct DynamicGroup {
         Ogre::MeshPtr mesh;
         Ogre::Item* item = nullptr;

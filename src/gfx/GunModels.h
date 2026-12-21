@@ -81,6 +81,9 @@ bool hasModelFiles(int weapon);
 // Reads every gun's model files on a background thread, so the first draw of a gun does not wait for them.
 void preload();
 
+// Palm centred at the origin for the utility overlay.
+m3::Model buildThrowHand(RGBA glove, RGBA sleeve);
+
 // A melee weapon in the hand: origin at the grip, +z toward the tip. Glove and sleeve are layer 1.
 m3::Model buildMelee(int meleeKind, RGBA glove, RGBA sleeve);
 // Melee weapons and grenades from model files: assets/models/melee/<knife|machete|crowbar|tomahawk>/ and

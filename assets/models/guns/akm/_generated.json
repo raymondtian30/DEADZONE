@@ -2,10 +2,10 @@
  "name": "akm",
  "kind": "gun",
  "parts": {
-  "body": 5324,
+  "body": 6700,
   "muzzle": 402,
-  "mag": 416,
-  "mag_extended": 428,
+  "mag": 724,
+  "mag_extended": 760,
   "charging_handle": 664,
   "trigger": 20
  }

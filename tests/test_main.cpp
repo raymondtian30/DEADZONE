@@ -15,6 +15,7 @@
 #include <regex>
 #include <algorithm>
 #include "gfx/ClassicAtmosphere.h"
+#include "gfx/GroundCover.h"
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -41,6 +42,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/SoundTravel.h"
 #include "core/Morale.h"
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
@@ -59,6 +61,7 @@
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
+#include "game/StepEcho.h"
 #include "game/WorldEffects.h"
 #include "game/WorldSprites.h"
 #include "game/HeliMesh.h"
@@ -71,6 +74,8 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "platform/ogre/MaterialCache.h"
+#include "platform/ogre/ModelDetail.h"
 #include "platform/ogre/FirstPerson.h"
 #include "core/DustMotes.h"
 #include "gfx/FloorPaint.h"
@@ -89,6 +94,7 @@
 #include "gfx/WorldModel.h"
 #include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
+#include "gfx/SoldierOutfit.h"
 #include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
@@ -763,6 +769,17 @@ TEST(muzzle_flash_follows_the_muzzle_device_and_is_sized_in_3d) {
     CHECK(extent(Shape::SideJets, side) > extent(Shape::Star, side) * 1.5);
     CHECK(extent(Shape::Forward, ahead) > extent(Shape::SideJets, ahead) * 1.5);
     CHECK(extent(Shape::Puff, side) < extent(Shape::Round, side) * 0.6);
+    std::vector<muzzleflash::Vert> smoke;
+    auto afterShot = [&](double age) {
+        muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, smoke, age, false);
+    };
+    afterShot(0.1);
+    CHECK(!smoke.empty());
+    const auto initial = smoke.front();
+    afterShot(0.3);
+    CHECK(smoke.front().p.y > initial.p.y && smoke.front().c.a < initial.c.a);
+    afterShot(muzzleflash::smokeLife);
+    CHECK(smoke.empty());
     // A shot's own turn and scale change it.
     std::vector<muzzleflash::Vert> a, b;
     muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, a);
@@ -846,6 +863,53 @@ TEST(spent_cases_fly_from_the_ejection_port_several_at_once) {
     CHECK(pool.alive() == 0);
     for (int i = 0; i < bal::BRASS_POOL + 3; ++i) pool.spawn(brass::Kind::Rifle, 0, 0, 1, 1, 0, 0, 3, 0.5, 0.5, 0.5);
     CHECK(pool.alive() == bal::BRASS_POOL);   // full: the oldest makes way
+}
+
+// Spent cases bounce off the floor (effects/Brass.h): low restitution, half the spin and most of the speed lost on
+// each bounce, resting on the plane after the second contact and lingering there; with no floor (NAN) they fall on.
+TEST(spent_cases_bounce_off_the_floor_and_rest) {
+    brass::Pool pool;
+    pool.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    const double dt = 1.0 / 240;
+    double lowest = pool.cases[0].y;
+    int mostBounces = 0;
+    for (int i = 0; i < 480; ++i) {
+        pool.step(dt, 0, 0, 0, 1.5);
+        lowest = std::min(lowest, pool.cases[0].y);
+        mostBounces = std::max(mostBounces, pool.cases[0].bounces);
+    }
+    CHECK(lowest >= -1.5 - 1e-6);                           // never through the floor
+    CHECK(mostBounces == 2 && pool.cases[0].bounces == 2);  // bounces, then rests
+    CHECK(pool.cases[0].vy == 0.0 && std::fabs(pool.cases[0].y + 1.5) < 1e-6);
+    CHECK(pool.cases[0].live());                            // still drawn on the ground past BRASS_LIFE
+    pool.step(bal::BRASS_LIFE + bal::BRASS_GROUND_LIFE, 0, 0, 0, 1.5);
+    CHECK(!pool.cases[0].live());                           // and then its slot is free
+
+    // Pitched view: the floor is world-horizontal, so the case rests on y*cos(pitch) + z*sin(pitch) = -floorDrop.
+    brass::Pool tilted;
+    tilted.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    const double pitch = 0.4, cp = std::cos(pitch), sp = std::sin(pitch);
+    bool aboveFloor = true;
+    for (int i = 0; i < 480; ++i) {
+        tilted.step(dt, pitch, 0, 0, 1.5);
+        const brass::Case& c = tilted.cases[0];
+        aboveFloor = aboveFloor && -(c.y * cp + c.z * sp) <= 1.5 + 1e-6;
+    }
+    const brass::Case& rest = tilted.cases[0];
+    CHECK(aboveFloor);
+    CHECK(rest.bounces == 2 && rest.vy == 0.0 && rest.vz == 0.0);
+    CHECK(std::fabs(rest.y * cp + rest.z * sp + 1.5) < 1e-6);
+
+    // No floor: the old behaviour, the case falls past where a floor would be and its life is BRASS_LIFE.
+    brass::Pool air, noFloor;
+    air.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    noFloor.spawn(brass::Kind::Rifle, 0, -0.1, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    for (int i = 0; i < 240; ++i) {
+        air.step(dt, 0, 0, 0);
+        noFloor.step(dt, 0, 0, 0, std::nan(""));
+    }
+    CHECK(air.cases[0].y < -1.5 && air.cases[0].bounces == 0 && !air.cases[0].live());
+    CHECK(std::fabs(air.cases[0].y - noFloor.cases[0].y) < 1e-9 && std::fabs(air.cases[0].vy - noFloor.cases[0].vy) < 1e-9);
 }
 
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
@@ -1900,6 +1964,38 @@ TEST(a_shot_gets_the_environment_tail_of_the_space_round_you) {
     // A 2000 x 1600 hall.
     shoot({{1000, 1200, 2000, 10}, {1000, 2800, 2000, 10}, {1000, 1200, 10, 1600}, {3000, 1200, 10, 1600}}, ZoneType::Warehouse, q, d, sp);
     CHECK(sp == Space::Hall && q == 1 && std::fabs(d - tail(Space::Hall).delay) < 1e-9);
+}
+
+// Distant fire is heard late and loses its highs (#02): 343 m/s at 43 world units per metre.
+TEST(distant_sound_arrives_late_and_loses_its_highs) {
+    using namespace soundtravel;
+    CHECK(delaySeconds(0) == 0);
+    CHECK(delaySeconds(20 * kUnitsPerMetre) == 0);                    // close fire is never late
+    CHECK(std::fabs(delaySeconds(300 * kUnitsPerMetre) - 0.875) < 0.01);   // ~0.87 s from 300 m
+    CHECK(delaySeconds(100 * kUnitsPerMetre) < delaySeconds(200 * kUnitsPerMetre));
+    CHECK(delaySeconds(200 * kUnitsPerMetre) < delaySeconds(400 * kUnitsPerMetre));
+    CHECK(!airMuffled(50 * kUnitsPerMetre));
+    CHECK(airMuffled(200 * kUnitsPerMetre));
+}
+
+// Player footsteps get a faint early reflection from Hall, Canyon and hard open ground (#10), never from soft floors.
+TEST(footsteps_echo_only_in_resonant_spaces) {
+    using namespace shotspace;
+    CHECK(stepEcho(Space::Tight, Surface::Concrete).level == 0);
+    CHECK(stepEcho(Space::Room, Surface::Concrete).level == 0);
+    CHECK(stepEcho(Space::Hall, Surface::Concrete).level > 0);
+    CHECK(stepEcho(Space::Hall, Surface::Concrete).delay > 0);
+    CHECK(stepEcho(Space::Canyon, Surface::Concrete).delay > stepEcho(Space::Hall, Surface::Concrete).delay);
+    for (Space s : {Space::Tight, Space::Room, Space::Hall, Space::Open, Space::Canyon}) {
+        CHECK(stepEcho(s, Surface::Carpet).level == 0);   // carpet always swallows the reflection
+        CHECK(stepEcho(s, Surface::Grass).level == 0);
+    }
+    // Open ground only answers off hard flooring: concrete, tile and metal, not gravel or wood.
+    CHECK(stepEcho(Space::Open, Surface::Concrete).level > 0);
+    CHECK(stepEcho(Space::Open, Surface::Tile).level > 0);
+    CHECK(stepEcho(Space::Open, Surface::Metal).level > 0);
+    CHECK(stepEcho(Space::Open, Surface::Gravel).level == 0);
+    CHECK(stepEcho(Space::Open, Surface::Wood).level == 0);
 }
 
 TEST(no_shooting_through_walls) {
@@ -3908,6 +4004,7 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     bool dust = false, backward = true;
     for (const Particle& p : t.particles()) {
         dust = dust || p.dust;
+        CHECK(p.dust || (p.fragment == Fragment::Stone && p.gravity > 0));
         backward = backward && p.vx <= 1e-9;
     }
     CHECK(dust && backward);
@@ -3917,9 +4014,26 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     dust = false;
     for (const Particle& p : t.particles()) {
         dust = dust || p.dust;
+        CHECK(p.fragment == Fragment::Spark && p.gravity > 0);
         sparks = sparks || (p.color.r > 240 && p.color.g > 210);
     }
     CHECK(sparks && !dust);
+}
+
+// A blast throws clods of the floor itself that arc down, and indoors it shakes plaster dust off the ceiling.
+TEST(a_blast_throws_floor_debris_and_indoors_ceiling_dust) {
+    GameTest t(0, 1);
+    const Vec2 p = t.playerSpot();
+    const bool inside = !outdoor(t.zoneAt(p.x, p.y));
+    t.particles().clear();
+    t.explodeAt(p.x, p.y);
+    int clods = 0, dust = 0;
+    for (const Particle& q : t.particles()) {
+        clods += q.fragment != Fragment::None && q.gravity > 0 && !q.blood;
+        dust += q.dust ? 1 : 0;
+    }
+    CHECK_MSG(clods >= 12, "%d clods thrown", clods);
+    CHECK_MSG(inside ? dust >= 10 : dust == 0, "%d dust puffs (indoors %d)", dust, int(inside));
 }
 
 TEST(enemy_rounds_that_stop_in_a_wall_leave_a_hole_and_chips) {
@@ -4001,6 +4115,40 @@ TEST(a_downward_round_stops_at_the_floor_and_leaves_a_divot) {
         CHECK(h.wall == -1 && h.z > 0 && h.z < 1);
         CHECK(h.x > 1000 && h.x <= 1000 + b.speed * 0.051);
     }
+}
+
+TEST(a_downward_round_throws_a_spray_from_the_ground) {
+    GameTest t;
+    t.setMap({});
+    t.setWet(false);
+    t.placePlayer(1000, 900, 0);
+    t.particles().clear();
+    Bullet b(1000, 1000, 0);
+    b.height01 = 0.1;
+    b.vVel = -2;
+    t.bullets().push_back(b);
+    t.run(0.1);
+    CHECK(t.bullets().empty());
+    CHECK(t.holes().size() == 1);
+    CHECK(!t.particles().empty());
+    bool chips = false, dust = false;
+    for (const Particle& p : t.particles()) {
+        dust = dust || p.dust;
+        chips = chips || (p.fragment == Fragment::Stone && p.gravity > 0 && p.height01 < 0.5);
+    }
+    CHECK(chips && dust);   // grey chips and a small pale puff from the street
+    // Over the particle cap the spray is skipped, while the divot still goes down.
+    t.particles().clear();
+    for (int i = 0; i < 601; i++) {
+        t.particles().emplace_back(100, 100, 0, 0, 5.0, RGBA(1, 2, 3), 1);
+    }
+    Bullet c(1000, 1000, 0);
+    c.height01 = 0.1;
+    c.vVel = -2;
+    t.bullets().push_back(c);
+    t.run(0.1);
+    CHECK(t.bullets().empty());
+    CHECK(t.particles().size() == 601);
 }
 
 TEST(bullet_holes_take_the_look_of_what_they_are_in) {
@@ -4395,6 +4543,11 @@ TEST(ogre_effects_beyond_glass_are_flagged_to_draw_before_the_panes) {
     w3d::MeshData one;
     worldeffects::Draw fx(one, w3d::View{});
     fx.setBehindGlass(true);
+    fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 0.5, 1, w3d::kParticle);
+    CHECK(worldgroups::gpuVert(one.v.front()).mat == w3d::kParticle);
+    CHECK(worldgroups::gpuVert(one.v.front()).a == 127);
+    CHECK(worldgroups::key(one.v.front()) == "world/effects-behind-glass");
+    one.clear();
     fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
     fx.setBehindGlass(false);
     fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
@@ -4912,7 +5065,7 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(veteran.load(path) && veteran.hintsSeen == hints::allBits());
     std::remove(path.c_str());
 
-    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is marked seen.
+    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is seen after a moment.
     GameTest off(0, 1, false);
     off.run(bal::HINT_FIRST_AT + 0.5);
     CHECK(off.hintNow() < 0 && off.hintsSeen() == 0);
@@ -4921,9 +5074,14 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     t.run(bal::HINT_FIRST_AT - 1.0);
     CHECK(t.hintNow() < 0);
     t.run(1.5);
-    CHECK(t.hintNow() == hints::START && (t.hintsSeen() & hints::bit(hints::START)));
+    CHECK(t.hintNow() == hints::START && !(t.hintsSeen() & hints::bit(hints::START)));
+    // Shown but not yet seen: quitting now would bring it back (#876).
+    t.run(bal::HINT_SEEN_AFTER - 0.6);
+    CHECK(t.hintNow() == hints::START && !(t.hintsSeen() & hints::bit(hints::START)));
+    t.run(0.5);
+    CHECK(t.hintsSeen() & hints::bit(hints::START));
     CHECK(t.hintsQueued() >= 1);   // the GPS tip waits its turn
-    t.run(bal::HINT_TIME + 0.2);
+    t.run(bal::HINT_TIME - bal::HINT_SEEN_AFTER + 0.2);
     CHECK(t.hintNow() == hints::GPS);
     // A profile that has seen them all shows none.
     GameTest seen(0, 1, false);
@@ -9834,6 +9992,15 @@ TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     std::remove(path.c_str());
 }
 
+// The Map tab's difficulty row explains the chosen level beside its pills (#1150): read from the real scales.
+TEST(difficulty_summary_reads_the_scales) {
+    CHECK(difficulty::summary(difficulty::REGULAR) == "ENEMY DAMAGE x1   REACTION x1   PAY x1   CHECKPOINTS");
+    CHECK(difficulty::summary(difficulty::VETERAN) == "ENEMY DAMAGE x1.3   REACTION x0.8   PAY x1.5   CHECKPOINTS");
+    CHECK(difficulty::summary(difficulty::RECRUIT).find("PAY x0.75") != std::string::npos);
+    CHECK(difficulty::summary(difficulty::REALISM).find("NO CHECKPOINTS") != std::string::npos);
+    CHECK(difficulty::summary(99) == difficulty::summary(difficulty::REGULAR));
+}
+
 TEST(a_won_map_keeps_its_best_grade_time_and_targets_per_difficulty) {
     Profile p;
     MapResult r = p.recordWin("DEPOT", difficulty::REGULAR, 600, prog::GRADE_B, false, true, false);
@@ -10134,6 +10301,25 @@ TEST(a_body_on_another_floor_stays_out_of_that_floors_walls) {
     for (int i = 0; i < rag::POINT_COUNT; i++) {
         CHECK_MSG(body.rag.p[i].x <= 1030, "point %d at %.1f %.1f %.1f", i, body.rag.p[i].x, body.rag.p[i].y, body.rag.p[i].z);
     }
+}
+
+TEST(other_floor_wall_hits_come_from_the_floors_wall_grid) {
+    GameTest t;
+    t.setMap({});
+    const auto open = t.mapCopy();                               // the floor being played: only its border
+    t.setMap({{1030, 900, 200, 200}, {1150, 900, 200, 200}});    // floor 1: two walls, the first at x 1030
+    const auto walled = t.mapCopy();
+    t.setLevelData(0, open);
+    t.setLevelData(1, walled);
+    t.playMap(open);
+    const double nearHit = t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 0.5);
+    CHECK_MSG(std::fabs(nearHit - 30) < 0.01, "near %.2f", nearHit);   // the first wall, not the one behind it
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1020, 1000, 0.5) < 0);    // stops short of it
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 1.0) < 0);    // over both (a storey tall)
+    auto stepped = walled;
+    stepped.wallTint[4] = kTintStep;   // a stair tread: never stops a round
+    t.setLevelData(1, stepped);
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 0.5) > 0);    // ...but the wall behind it does
 }
 
 TEST(destroying_the_cover_under_a_body_wakes_it) {
@@ -12164,6 +12350,62 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     CHECK(!s.save("build/no_such_directory/settings.txt"));         // an unwritable place fails cleanly
 }
 
+TEST(metal_dark_edge_contrast_and_paired_contact_rejection) {
+    const float hi = lensref::edgeLuma(.009f, .009f, .009f);
+    const float lo = lensref::edgeLuma(.001f, .001f, .001f);
+    CHECK(hi - lo > std::max(.012f, hi * .125f));
+    CHECK(lensref::contactPair(4, -4, 3) == 0);
+    CHECK(lensref::contactPair(4, -24, 3) == 0);
+    CHECK(lensref::contactPair(-24, 4, 3) == 0);
+    CHECK(lensref::contactPair(4, 0, 3) > .6f);
+}
+
+TEST(metal_smoothing_recovers_at_vsync_and_backs_off_after_failed_retry) {
+    SmoothGovernor g;
+    auto run = [&](int hz, int seconds) {
+        for (int i = 0; i < hz * seconds; ++i) g.step(1.0 / hz, settings::SMOOTH_AUTO, 1.0 / 57);
+        return g.scale;
+    };
+    CHECK(run(30, 2) == 1);
+    CHECK(run(60, 10) == 1);
+    CHECK(run(60, 12) == 2);
+    CHECK(run(30, 2) == 1);
+    CHECK(run(60, 30) == 1);
+}
+
+TEST(lens_identity_requires_every_visible_modifier_to_be_neutral) {
+    lens::Params p;
+    CHECK(!p.identity());
+    p.vigMax = 0;
+    CHECK(p.identity());
+    for (float* effect : {&p.distortion, &p.aberration, &p.glare, &p.dirt, &p.grain, &p.desat, &p.blur,
+                          &p.tunnel, &p.dim, &p.flash, &p.flashOver}) {
+        *effect = .001f;
+        CHECK(!p.identity());
+        *effect = 0;
+    }
+    p.drops = 1;
+    CHECK(!p.identity());
+    p.drops = 0;
+    p.nvg = true;
+    CHECK(!p.identity());
+}
+
+TEST(retina_bright_extraction_preserves_patch_energy_at_every_phase) {
+    for (int width : {32, 29})
+        for (int y = 4; y < 8; ++y)
+            for (int x = 4; x < 8; ++x) {
+                platform::Image image{width, 32, std::vector<uint8_t>(width * 32 * 4)};
+                for (int j = y; j < y+2; ++j)
+                    for (int i = x; i < x+2; ++i)
+                        for (int c = 0; c < 3; ++c) image.pixels[(j*width+i)*4+c] = 255;
+                auto chain = lensref::brightChain(image, 16, 16);
+                float energy = 0;
+                for (size_t i = 0; i < chain.front().rgb.size(); i += 3) energy += chain.front().rgb[i];
+                CHECK(std::abs(energy * (width / 8.f) * 4 - 4) < .0001f);
+            }
+}
+
 TEST(edge_smoothing_auto_drops_on_long_frames_and_comes_back_when_there_is_room) {
     SmoothGovernor g;
     CHECK(g.step(1.0 / 60, settings::SMOOTH_AUTO) == 2);
@@ -12858,7 +13100,9 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
     SoldierPose pose;
     pose.crouch = 1;
     const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
-    const double reference[] = {0.20253228, 0.14034160, 0.38096784};
+    // Double-precision law of cosines with the ankle planted and hip lowered 10 cm:
+    // knee (.19172949, .19824011, .39713293), then axis-angle skinning of vertex 4976.
+    const double reference[] = {0.23588969, 0.19676312, 0.40659060};
     for (int row = 0; row < 3; ++row) {
         double result = 0;
         for (int k = 0; k < 4; ++k) {
@@ -12871,7 +13115,106 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
     }
 }
 
+// #1156: the export left fingertips and face partly on the root bone, so they trailed behind as spikes.
+TEST(soldier_hands_and_face_follow_their_own_bones) {
+    const auto body = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    CHECK(!body.empty() && body.size() % 3 == 0);
+    int fingers = 0, skin = 0, eyes = 0, painted = 0, unnormal = 0, unweighted = 0, rooted = 0;
+    for (const auto& v : body) {
+        float sum = 0, root = 0;
+        for (int k = 0; k < 4; ++k) {
+            CHECK(v.bone[k] < w3d::kSoldierBones);
+            sum += v.weight[k];
+            if (v.bone[k] == 0) root += v.weight[k];
+            fingers += v.bone[k] >= w3d::kBindBones && v.weight[k] > 0;
+        }
+        unweighted += std::fabs(sum - 1) > .005f;
+        unnormal += std::fabs(std::sqrt(v.nx*v.nx + v.ny*v.ny + v.nz*v.nz) - 1) > .01f;
+        const int region = int(v.mat) / 128;
+        const bool hand = region == 4 && std::fabs(v.x) > .35f;
+        if (hand || region >= 5) rooted += root > 0;
+        skin += region == 5;
+        eyes += region == 6;
+        painted += region == 5 && v.g < 200;
+    }
+    CHECK(fingers > 0 && skin > 0 && eyes > 0 && painted > 0);
+    CHECK_MSG(rooted == 0, "%d hand or face vertices still pulled by the root", rooted);
+    CHECK_MSG(unweighted == 0 && unnormal == 0, "%d bad weights, %d bad normals", unweighted, unnormal);
+
+    // With the hands up, no glove edge is stretched past its bind length.
+    SoldierPose pose;
+    pose.handsUp = true;
+    const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
+    auto posed = [&](const w3d::SkinVert& v) {
+        m3::V3 p{0, 0, 0};
+        for (int k = 0; k < 4; ++k) {
+            const float* m = actor.bones.data() + 16 * v.bone[k];
+            p = p + m3::V3{m[0]*v.x + m[4]*v.y + m[8]*v.z + m[12], m[1]*v.x + m[5]*v.y + m[9]*v.z + m[13],
+                           m[2]*v.x + m[6]*v.y + m[10]*v.z + m[14]} * double(v.weight[k]);
+        }
+        return p;
+    };
+    double worst = 0;
+    for (size_t i = 0; i < body.size(); ++i) {
+        const auto& a = body[i];
+        const auto& b = body[i - i % 3 + (i + 1) % 3];
+        if (int(a.mat) != 4*128 || std::fabs(a.x) < .44f || std::fabs(b.x) < .44f) continue;
+        const double bind = m3::length(m3::V3{a.x - b.x, a.y - b.y, a.z - b.z});
+        worst = std::max(worst, m3::length(posed(a) - posed(b)) - bind);
+    }
+    CHECK_MSG(worst < .005, "a glove edge stretches by %.4f m", worst);
+}
+
+TEST(soldier_surfaces_separate_cloth_webbing_shell_and_skin) {
+    using S = w3d::SoldierSurface;
+    const auto base = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    w3d::SkinStyle style;
+    std::array<int, size_t(S::Count)> count{};
+    for (const auto& v : w3d::dressSoldier(base, style)) ++count[size_t(w3d::soldierSurface(v, style))];
+    for (int n : count) CHECK(n > 0);
+    w3d::SkinVert shell{};
+    shell.mat = 3*128;
+    shell.bone[0] = 2;
+    CHECK(w3d::soldierSurface(shell, style) == S::Hard);
+    style.helmet = int(cosmetics::HelmetStyle::Boonie);
+    CHECK(w3d::soldierSurface(shell, style) == S::Cloth);
+    CHECK(w3d::kSoldierRoughness[int(S::Cloth)] > w3d::kSoldierRoughness[int(S::Webbing)]);
+    CHECK(w3d::kSoldierRoughness[int(S::Webbing)] > w3d::kSoldierRoughness[int(S::Skin)]);
+}
+
 // C06: the held gun's GPU mesh and its OGRE node land exactly where the legacy viewmodel draws it, hip and aimed.
+TEST(viewmodel_gloves_and_sleeves_keep_smooth_materials_through_pose_changes) {
+    auto checkArm = [](const m3::Model& model, int layer) {
+        bool cloth = false, leather = false, rubber = false;
+        for (const auto& face : model.polys) {
+            if (face.layer != layer || !face.smooth) continue;
+            cloth |= face.gloss == .035f;
+            leather |= face.gloss == .21f;
+            rubber |= face.gloss == .14f;
+            for (int i = 0; i < face.n; ++i) {
+                CHECK(std::isfinite(m3::length(face.p[i])));
+                CHECK(std::abs(m3::length(face.vn[i]) - 1) < 1e-5);
+            }
+        }
+        CHECK(cloth && leather && rubber);
+    };
+    gunmodel::Params p;
+    p.supportBehind = true;
+    for (int weapon : {loadout::M4, loadout::M9, loadout::SHOTGUN}) {
+        p.weapon = weapon;
+        for (double t : {-1., .3, .6, .92}) {
+            p.reload = t;
+            p.firingHand = t >= 0;
+            const auto gun = gunmodel::build(p);
+            checkArm(gun.model, -1);
+            if (p.firingHand) checkArm(gun.model, 1);
+            else for (const auto& face : gun.model.polys) CHECK(face.layer != 1);
+        }
+    }
+    checkArm(gunmodel::buildMelee(loadout::KNIFE, p.glove, p.sleeve), 1);
+    checkArm(gunmodel::buildThrowHand(p.glove, p.sleeve), 1);
+}
+
 TEST(ogre_held_gun_node_matches_the_viewmodel_projection) {
     m3::Camera cam;
     cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
@@ -13610,6 +13953,40 @@ TEST(blood_droplets_arc_down_and_stain_the_floor_where_they_land_and_gore_off_sh
     CHECK(off.bloodDroplets() == 0 && off.bloodCells() == 0);   // the setting really turns it off
 }
 
+TEST(bleed_interval_is_none_when_healthy_and_shorter_the_worse_the_wound) {
+    CHECK(!std::isfinite(bal::bleedInterval(1.0)));
+    CHECK(!std::isfinite(bal::bleedInterval(0.7)));
+    CHECK(bal::bleedInterval(0.5) < bal::bleedInterval(0.65));
+    CHECK(bal::bleedInterval(0.2) < bal::bleedInterval(0.5));
+    CHECK(bal::bleedInterval(0.1) == 35);
+    CHECK(bal::bleedInterval(0.0) == 35);
+}
+
+TEST(wounded_soldier_drips_blood_while_walking_only_with_gore_on) {
+    auto trail = [](bool gore, double health) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(3800, 3200, 0);
+        t.setGrace(0);
+        t.setGore(gore);
+        Enemy& e = t.addEnemy(1800, 1800, 0, bal::Personality::Cautious, false);
+        e.health = health;
+        const Vec2 goal{2300, 1800};
+        t.run(8.0, {}, [&]() {
+            Enemy& s = t.enemy(0);
+            if (s.x < 2250) {
+                s.aw.state = AwareState::Unaware;
+                t.goTo(s, goal, 3);
+            }
+        });
+        CHECK_MSG(t.enemy(0).x > 2000, "soldier did not walk (at %.0f,%.0f)", t.enemy(0).x, t.enemy(0).y);
+        return t.bloodCells();
+    };
+    CHECK(trail(true, 12) > 0);
+    CHECK(trail(false, 12) == 0);
+    CHECK(trail(true, 60) == 0);
+}
+
 TEST(appearance_options_are_saved_clamped_and_change_the_soldier_and_gloves) {
     Profile p;
     CHECK(p.skin == 0 && p.face == 0 && p.vestStyle == 0 && p.gloves == 0 && p.pack == 0);
@@ -13920,6 +14297,15 @@ TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
     std::remove(path.c_str());
     t.game.setSettings(a);
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
+}
+
+TEST(shutdown_cancels_pending_music_synthesis) {
+    // #886: synthesis jobs run on worker threads; quitting must cancel and drop them rather than wait them out.
+    Audio audio;
+    audio.startMusicJobsForTest();
+    CHECK(audio.pendingMusicJobs() == music::LAYER_COUNT + music::STING_COUNT);
+    audio.shutdown();
+    CHECK(audio.pendingMusicJobs() == 0);
 }
 
 TEST(display_settings_clamp_and_roundtrip) {
@@ -15357,6 +15743,37 @@ TEST(a_multi_kill_writes_the_profile_once_next_frame) {
     CHECK(!t.game.profileDirty());  // one write at the start of the next frame
 }
 
+TEST(profile_save_failure_keeps_dirty_and_retries) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "fpsgame_profile_retry_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "profile.txt").string();
+    Audio audio;
+    GameOptions opts;
+    opts.profilePath = path;
+    opts.layout = 0;
+    opts.seed = 1;
+    Game game(audio, "assets", opts);
+    game.profile().xp = 42;
+    CHECK(!game.saveProfile());        // the folder is not there: the write fails
+    CHECK(game.profileDirty());        // and the progress is still owed
+    CHECK(game.profileSaveFailed());   // so the HUD can say PROGRESS NOT SAVED
+    CHECK(!fs::exists(path));
+    game.flushProfile();               // still failing: the flag stays up for the next try
+    CHECK(game.profileDirty() && game.profileSaveFailed());
+    fs::create_directories(dir, ec);   // the disk problem is put right
+    game.flushProfile();               // too soon after the failure: it waits instead of writing every frame
+    CHECK(game.profileDirty());
+    game.requestProfileSave();         // a new change does not wait
+    game.flushProfile();
+    CHECK(!game.profileDirty());
+    CHECK(!game.profileSaveFailed());
+    Profile disk;
+    CHECK(disk.load(path) && disk.xp == 42);
+    fs::remove_all(dir, ec);
+}
+
 TEST(fps_models_dir_is_honoured_for_melee_grenades_and_attachments) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "fps_models_test";
@@ -16270,19 +16687,23 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
     const Example examples[] = {
         {WallMat::Concrete, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kConcrete)},
         {WallMat::Brick, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kBrick) | bit(kConcrete)},
-        {WallMat::Plaster, 200, {2000, 2160, 1998, 2062, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
+        {WallMat::Plaster, 222, {2000, 2160, 1997.2f, 2062.8f, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
-        {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
+        // #1136 mesh manifest: wall 4 is the plastic variant. Body and two rim boxes replace
+        // the 92-triangle plank frame and its raised cap. The rims end flush at z=170.
+        {WallMat::Crate, 32, {1999, 2161, 1999, 2061, 0, 170}, bit(kPlastic)},
         {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
-        {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
+        // Lane props: an even planter holds a ribbed columnar cactus (kPlastic vertex colour) instead of leaf balls.
+        {WallMat::Planter, 818, {1999, 2161, 1999, 2061, 0, 322.15f}, bit(kPlastic) | bit(kConcrete) | bit(kGravel)},
         {WallMat::Barrier, 46, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kConcrete)},
         {WallMat::Lamp, 54, {2070, 2090, 2020, 2040, 0, 174}, bit(kPlastic)},
         {WallMat::Barrel, 488, {2050.3f, 2109.7f, 2000.3f, 2059.7f, 0, 171.6f}, bit(kPlastic)},
         {WallMat::Dumpster, 232, {1998, 2162, 1998, 2062, 0.16f, 170}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated) | bit(kRubber)},
-        {WallMat::Hedge, 774, {1993.01f, 2166.99f, 1986.8f, 2073.2f, 0, 177.04f}, bit(kLeaves) | bit(kFoliage)},
+        // Lane props: stems and crossed leaf cards rooted in the ground (lowest cards dip under it) replace ellipsoids.
+        {WallMat::Hedge, 294, {1991.31f, 2168.69f, 1986.8f, 2073.2f, -17, 156.4f}, bit(kLeaves) | bit(kFoliage)},
         {WallMat::Cardboard, 34, {1999.7f, 2160.3f, 1999.7f, 2060.3f, 0, 170.4f}, bit(kPlastic)},
         {WallMat::Cooler, 240, {2000, 2160, 1999.5f, 2060, 0, 163.2f}, bit(kPlastic) | bit(kGlass)},
         {WallMat::Water, 10, {2000, 2160, 2000, 2060, 0, 170}, bit(kWater)},
@@ -16341,7 +16762,7 @@ TEST(world_mesh_material_helpers_use_scanned_models_up_close) {
         {WallMat::Rack, wide, 1, 0, 4348, {2000, 2160, 2000, 2060, 0, 170}, false},
         {WallMat::Crate, wide, 1, 0, 2872, {2000, 2160, 2000, 2060, 0, 170}, false},
         {WallMat::Desk, wide, 1, 0, 952, {2000, 2160, 2000, 2060, 0, 170}, false},
-        {WallMat::Planter, wide, 1, 0, 3234, {1993.74f, 2160, 2000, 2060, 0, 204}, false},
+        {WallMat::Planter, wide, 1, 0, 5306, {2000, 2160, 2000, 2060, 0, 326.4f}, false},   // scanned cactus_01 in the box
         {WallMat::Lamp, wide, 1, 0, 2244, {2000, 2160, 2000, 2060, 0, 170}, true},
         {WallMat::Barrel, wide, 1, 0, 2682, {2000, 2160, 2000, 2060, 0, 170}, false},
         {WallMat::Cardboard, wide, 1, 0, 1424, {2000, 2160, 2000, 2060, 0, 170}, false},
@@ -16431,9 +16852,9 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
     t.setMap({}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
     t.archList().clear();
     const auto frame = t.openingMesh();
-    CHECK(frame.idx.size() == 36 * 2 + 30 * 3);   // the wall over the door and the head; jambs and threshold
+    CHECK(frame.idx.size() == 36 * 3 + 30 * 7);   // wall and two heads, four jamb strips, two stops and threshold
     CHECK(std::all_of(frame.v.begin(), frame.v.end(), [](const w3d::Vert& v) {
-        return v.x >= 797 && v.x <= 903 && v.y >= 899 && v.y <= 921 && v.z >= 0 && v.z <= cfg::WALL_WORLD_HEIGHT;
+        return v.x >= 796 && v.x <= 904 && v.y >= 898 && v.y <= 922 && v.z >= 0 && v.z <= cfg::WALL_WORLD_HEIGHT;
     }));
     const auto panel = t.ceilingLightFixture({});
     CHECK(panel.v.size() == 4 && panel.idx.size() == 6);
@@ -16444,7 +16865,7 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
 }
 
 // A facade along x at y 900-920, street on the low side: a doorway (800-900) and a doorless arch (1100-1200)
-// between three walls. One storey: the wall over the door, its casing (two jambs, a head), threshold and street
+// between three walls. One storey: the wall over the door, its layered casing and stops, threshold and street
 // lintel, the wall over the arch from 0.78 storey to the roof, and a gutter (two bars) carried across each gap on
 // the street face, under the coping. Two storeys: the neighbouring wall's storey is carried over the doorway, the
 // arch wall and both gutters go up to the second roof.
@@ -16460,13 +16881,13 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
         for (size_t w = 4; w < 7; ++w) t.setTint(w, storey ? kTintStorey : 0);
         const auto mesh = t.openingMesh();
         const float top = storey ? 2 * H : H;
-        // over the door, head, lintel, storey over the door, arch wall, gutters; then the jambs and threshold, which
+        // over the door, two heads, lintel, storey over the door, arch wall, gutters; jambs, stops and threshold
         // stand on the floor (no bottom face)
-        const size_t boxes = 1 + 1 + 1 + (storey ? 1 : 0) + 1 + 2 * 2, floorBoxes = 3;
+        const size_t boxes = 1 + 2 + 1 + (storey ? 1 : 0) + 1 + 2 * 2, floorBoxes = 7;
         CHECK_MSG(mesh.idx.size() == 36 * boxes + 30 * floorBoxes, "storey %d indices %zu", storey, mesh.idx.size());
         CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
         const MeshBox b = meshBounds(mesh);
-        CHECK_MSG(sameBounds(b, {792, 1200, 894, 921, 0, top}),
+        CHECK_MSG(sameBounds(b, {792, 1200, 894, 922, 0, top}),
                   "storey %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", storey, b.x0, b.x1, b.y0, b.y1, b.z0, b.z1);
         size_t gutterDoor = 0, gutterArch = 0, overDoor = 0, archWall = 0;
         for (const Vert& v : mesh.v) {
@@ -16485,7 +16906,7 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
     t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
              ZoneType::Interior);
     t.archList() = {{1100, 900, 100, 20}};
-    CHECK(t.openingMesh().idx.size() == 36 * 3 + 30 * 3);   // (no lintel either)
+    CHECK(t.openingMesh().idx.size() == 36 * 4 + 30 * 7);   // (no lintel either)
 }
 
 // ---- #185: a doorway's wall over it matches the wall it is in; a casing frames it on both faces; the leaf has
@@ -16528,9 +16949,15 @@ TEST(doorways_are_framed_in_their_own_wall) {
     worldsprites::doors(leaf, {Door(800, 900, 100, 20, 100, 0)}, 0);
     size_t panels = 0, lever = 0;
     for (const Vert& v : leaf.v) {
-        panels += v.mat == kPlanks && (v.y < 900.75f - 0.5f || v.y > 919.25f + 0.5f) && v.z > 5;
+        panels += v.mat == kPlanks && (v.y < 903 - 0.5f || v.y > 917 + 0.5f) && v.z > 5;
         lever += v.mat == kPlastic && (v.y <= 897.76f || v.y >= 922.24f);
     }
+    CHECK(std::any_of(leaf.v.begin(), leaf.v.end(), [](const Vert& v) {
+        return v.x < 805 && v.mat == kPlastic && v.y < 902;
+    }));
+    CHECK(std::all_of(leaf.v.begin(), leaf.v.end(), [](const Vert& v) {
+        return v.mat != kPlanks || (v.y > 902 && v.y < 918);
+    }));
     CHECK_MSG(panels >= 16 && lever >= 8, "leaf panels %zu, lever %zu", panels, lever);
 }
 
@@ -16582,6 +17009,60 @@ TEST(scanned_world_models_load_with_uvs_and_lod) {
     bool trunkSolid = !trunk.v.empty();
     for (const auto& v : trunk.v) trunkSolid &= v.modelTex >= 0;
     CHECK(trunkSolid);
+}
+
+TEST(a_missing_lod_model_falls_back_to_the_full_model) {
+    const auto writeModel = [](const std::string& p, bool trailingByte) {
+        std::ofstream f(p, std::ios::binary);
+        auto put = [&](const void* data, std::size_t n) {
+            f.write(static_cast<const char*>(data), static_cast<std::streamsize>(n));
+        };
+        const char magic[4] = {'F', 'P', 'S', 'M'};
+        const uint32_t version = 1, count = 1, nv = 3, ni = 3;
+        const float size[3] = {10, 10, 10};
+        const uint8_t flags[4] = {0, 0, 0, 0};
+        const float verts[3][8] = {
+            {0, 0, 0, 0, 0, 1, 0, 0},
+            {10, 0, 0, 0, 0, 1, 1, 0},
+            {0, 10, 0, 0, 0, 1, 0, 1},
+        };
+        const uint32_t idx[3] = {0, 1, 2};
+        put(magic, 4);
+        put(&version, 4);
+        put(&count, 4);
+        put(size, 12);
+        put(flags, 4);
+        put(&nv, 4);
+        put(&ni, 4);
+        put(verts, sizeof verts);
+        put(idx, sizeof idx);
+        if (trailingByte) {
+            const char extra = 0;
+            put(&extra, 1);
+        }
+    };
+    const std::string path = "build/test_model_no_lod.mdl";
+    const std::string trailing = "build/test_model_trailing.mdl";
+    std::remove("build/test_model_no_lod_lod.mdl");
+    writeModel(path, false);
+    writeModel(trailing, true);
+    w3d::MeshData full, far;
+    float got[3] = {};
+    CHECK(worldmodel::modelSize(path, got));
+    CHECK(got[0] == 10 && got[1] == 10 && got[2] == 10);
+    CHECK(worldmodel::append(full, path, 0, 0, 0, 10, 10, 10));
+    // No _lod.mdl beside it: a far placement keeps the full model instead of vanishing.
+    CHECK(worldmodel::append(far, path, 0, 0, 0, 10, 10, 10, true));
+    CHECK(!full.idx.empty() && far.idx.size() == full.idx.size());
+    // A file that cannot be read is refused each time.
+    CHECK(!worldmodel::append(far, "build/test_model_missing.mdl", 0, 0, 0, 1, 1, 1));
+    CHECK(!worldmodel::append(far, "build/test_model_missing.mdl", 0, 0, 0, 1, 1, 1));
+    // A trailing byte is a bad file, not a good model.
+    w3d::MeshData bad;
+    CHECK(!worldmodel::append(bad, trailing, 0, 0, 0, 10, 10, 10));
+    CHECK(bad.v.empty());
+    std::remove(path.c_str());
+    std::remove(trailing.c_str());
 }
 
 TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
@@ -16747,11 +17228,52 @@ double lowestPoint(const m3::Model& m) {
 }
 } // namespace
 
+TEST(viewmodel_spring_is_stable_across_frame_rates_and_recovers) {
+    motion::Spring one, many;
+    one.follow(1, 19, .1);
+    for (int i = 0; i < 12; ++i) many.follow(1, 19, 1./120);
+    CHECK(std::abs(one.x - many.x) < 1e-10);
+    CHECK(std::abs(one.v - many.v) < 1e-10);
+    CHECK(one.x > 0 && one.x < 1);
+    one.follow(0, 19, 1);
+    CHECK(std::abs(one.x) < 1e-5 && std::abs(one.v) < 1e-5);
+}
+
+TEST(planted_boot_cancels_root_motion_and_stays_connected_to_shin) {
+    for (double speed : {38., 82., 130., 178.}) {
+        SoldierPose p;
+        p.speed01 = motion::weight(speed);
+        p.run = runBlend(speed);
+        const double rate = gaitRate(speed, p.run);
+        for (double angle : {0., cfg::kPi/2, cfg::kPi}) {
+            p.strideDirection(speed*std::cos(angle), speed*std::sin(angle), 0);
+            const double sign = angle == cfg::kPi ? -1 : 1;
+            for (int i = -8; i <= 8; ++i) {
+                const double dt = i * cfg::kPi / (16 * rate);
+                p.walk = sign * rate * dt;
+                const auto a = soldiergpu::actor(p, {}, 0, 0, 0, 0, .52f * cfg::WALL_WORLD_HEIGHT);
+                const float* foot = a.bones.data() + 16*11;
+                const float* shin = a.bones.data() + 16*10;
+                CHECK(std::abs(foot[12]*a.height + dt*speed*std::sin(angle)) < .0001);
+                CHECK(std::abs(foot[13]*a.height + dt*speed*std::cos(angle)) < .0001);
+                CHECK(std::abs(foot[14]) < .0001);
+                for (int axis = 0; axis < 3; ++axis) {
+                    const auto ankle = [axis](const float* m) {
+                        return .220*m[axis] - .001*m[4+axis] + .073*m[8+axis] + m[12+axis];
+                    };
+                    CHECK(std::abs(ankle(foot) - ankle(shin)) < .0001);
+                }
+            }
+        }
+    }
+}
+
 TEST(soldiers_run_with_longer_quicker_strides_than_they_walk) {
     CHECK(runBlend(bal::SPEED_PATROL) == 0.0);
     CHECK(runBlend(bal::SPEED_RUN) == 1.0);
     const double walkRate = gaitRate(bal::SPEED_PATROL, 0), runRate = gaitRate(bal::SPEED_RUN, 1);
     CHECK(gaitRate(0, 0) == 0.0);   // standing still, the legs do not tread air
+    for (double residual : {1.9e-322, 1e-200, 1e-6}) CHECK(gaitRate(residual, 0) == 0.0);   // eased velocity never reaches 0
     CHECK(runRate > walkRate * 1.2);   // quicker steps
     // Ground covered per cycle (two steps) is longer running than walking.
     CHECK(bal::SPEED_RUN / runRate > bal::SPEED_PATROL / walkRate * 1.3);
@@ -17031,6 +17553,122 @@ TEST(the_model_revolver_cocks_its_hammer_back_and_swings_its_cylinder_left) {
     p.reload = 0.5;
     box(gunmodel::build(p), z1, x1);
     CHECK_MSG(x1 < x0 - 0.03, "cylinder out left: %.4f -> %.4f", x0, x1);
+}
+
+TEST(scopes_have_smooth_eyepiece_rims_and_no_blue_inner_rim_glass) {
+    if (std::getenv("FPS_MODELS") != nullptr) {
+        return;
+    }
+    for (int id : {attach::SCOPE4, attach::SCOPE6, attach::SCOPE8, attach::LPVO, attach::PRISM_2X}) {
+        const attachmodel::Part* part = attachmodel::get(id);
+        CHECK_MSG(part != nullptr && part->model.polys.size() <= 3000, "%s budget: %zu",
+                  attach::def(id).name, part ? part->model.polys.size() : 0);
+        std::vector<gltf::Tri> tris;
+        const std::string path = std::string("assets/models/attachments/") + attachmodel::folder(id) + "/"
+                                 + attachmodel::folder(id) + ".glb";
+        CHECK_MSG(gltf::load(path, tris), "load %s", path.c_str());
+        // The open flip-up cap's hinge is the rearmost point, 4 mm behind the rim: the rim is the ring round the sight
+        // axis (12 to 24 mm out) within 6 mm of it.
+        double cy = 0.0, zMin = 1e9;
+        {
+            std::ifstream align(std::string("assets/models/attachments/") + attachmodel::folder(id) + "/align.txt");
+            std::string key;
+            double value = 0;
+            while (align >> key >> value) {
+                if (key == "sight_y") cy = value;
+            }
+        }
+        CHECK_MSG(cy > 0.0, "%s has no sight_y", attach::def(id).name);
+        for (const gltf::Tri& t : tris) {
+            for (const m3::V3& p : t.p) {
+                zMin = std::min(zMin, p.z);
+            }
+        }
+        std::vector<int> bins(72, 0);
+        for (const gltf::Tri& t : tris) {
+            bool rear = false;
+            for (const m3::V3& p : t.p) {
+                const double r = std::hypot(p.x, p.y - cy);
+                rear = rear || (p.z < zMin + 0.006 && r > 0.012 && r < 0.024);
+            }
+            if (rear) {
+                CHECK_MSG(!(t.color.b > t.color.r + 40 && t.color.b > 110),
+                          "%s has blue eyepiece rim glass (%d,%d,%d)", attach::def(id).name,
+                          t.color.r, t.color.g, t.color.b);
+            }
+        }
+        for (const gltf::Tri& t : tris) {
+            for (const m3::V3& p : t.p) {
+                const double r = std::hypot(p.x, p.y - cy);
+                if (p.z < zMin + 0.006 && r > 0.012 && r < 0.024) {
+                    const double ang = std::atan2(p.y - cy, p.x);
+                    const int b = std::clamp(static_cast<int>((ang + 3.14159265358979) / (6.28318530717958 / 72.0)), 0, 71);
+                    bins[static_cast<size_t>(b)] = 1;
+                }
+            }
+        }
+        int covered = 0;
+        for (int b : bins) covered += b;
+        CHECK_MSG(covered >= 54, "%s eyepiece rim covers only %d/72 angular bins", attach::def(id).name, covered);
+    }
+}
+
+TEST(front_sight_dots_and_surface_shade_stay_clean) {
+    using namespace loadout;
+    // Surface shade stays subtle and smooth without harsh horizontal step jumps.
+    for (int s = 1; s <= 4; s++) {
+        for (int k = 0; k < 200; k++) {
+            const double v = m3::surfaceShade(s, {k * 0.0013, k * 0.0007, k * 0.0021});
+            CHECK_MSG(v >= 0.88 && v <= 1.08, "surface %d out of range: %.3f", s, v);
+        }
+    }
+    double maxStep = 0.0;
+    for (int k = 0; k < 200; k++) {
+        const double z0 = k * 0.0005, z1 = z0 + 0.0005;
+        maxStep = std::max(maxStep, std::fabs(m3::surfaceShade(1, {0.011, 0.023, z1}) - m3::surfaceShade(1, {0.011, 0.023, z0})));
+    }
+    CHECK_MSG(maxStep < 0.015, "brushed metal jump %.4f", maxStep);
+    if (std::getenv("FPS_MODELS") != nullptr) {
+        return;
+    }
+    // M4A1 iron sights: sight height matches front post and no stray green/white dot floats above muzzle.
+    gunmodel::Params gp;
+    gp.weapon = M4;
+    gp.fit[attach::OPTIC] = attach::IRON_SIGHTS;
+    const gunmodel::Result m4 = gunmodel::build(gp);
+    // The sight line, measured from the bore, passes the top of the front post: the highest point on the centre line in
+    // the front third of the gun, the dot itself aside.
+    double front = -1e9, postTop = -1e9;
+    for (const m3::Poly3& q : m4.model.polys) {
+        if (q.layer != 0) continue;
+        for (int i = 0; i < q.n; i++) front = std::max(front, q.p[i].z);
+    }
+    for (const m3::Poly3& q : m4.model.polys) {
+        if (q.layer != 0 || (q.color.r == 200 && q.color.g == 255 && q.color.b == 200)) continue;
+        for (int i = 0; i < q.n; i++) {
+            if (std::fabs(q.p[i].x) < 0.003 && q.p[i].z > front * 0.6) postTop = std::max(postTop, q.p[i].y);
+        }
+    }
+    CHECK_MSG(std::fabs(postTop - m4.sightHeight) < 0.003, "M4 iron sights: line %.4f, front post top %.4f",
+              m4.sightHeight, postTop);
+    for (const m3::Poly3& q : m4.model.polys) {
+        if (q.layer != 0) continue;
+        if (q.color.g > 220 && q.color.r > 180 && q.color.b > 180) {
+            for (int i = 0; i < q.n; i++) {
+                CHECK_MSG(q.p[i].z < 0.40, "M4 stray dot floating at z=%.3f", q.p[i].z);
+            }
+        }
+    }
+    // Updated guns carry painted wear/AO vertex colors and stay within polygon budget.
+    for (int w : {DEAGLE, MACHINE_PISTOL, SMG, AK, AKM, SNIPER, REVOLVER, SHOTGUN}) {
+        const std::string base = std::string("assets/models/guns/") + traits(w).folder + "/";
+        const std::string file = std::filesystem::exists(base + "body.glb") ? base + "body.glb" : base + "frame.glb";
+        std::vector<gltf::Tri> tris;
+        CHECK_MSG(gltf::load(file, tris), "load %s", file.c_str());
+        int painted = 0;
+        for (const gltf::Tri& t : tris) painted += t.painted;
+        CHECK_MSG(painted > 500, "%s painted=%d", def(w).name, painted);
+    }
 }
 
 TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_part) {
@@ -18449,6 +19087,32 @@ TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
     std::remove(path.c_str());
 }
 
+// A settings file from a newer build is read (its known settings work) but never written back over: that would
+// drop the keys this build does not know (#812).
+TEST(a_newer_builds_settings_file_is_read_but_never_written_over) {
+    const std::string path = "build/test_settings_newer.txt";
+    {
+        std::ofstream out(path);
+        out << "settings_version " << (settings::kSettingsVersion + 1) << "\n"
+            << "mouse_sens 1.3\n"
+            << "future_setting 7\n";
+    }
+    settings::Settings st;
+    CHECK(st.load(path));
+    CHECK(st.fromNewerBuild() && st.fileVersion == settings::kSettingsVersion + 1);
+    CHECK(st.mouseSens == 1.3);                 // its known settings are still read
+    CHECK(!st.save(path));                      // the newer build's file is left alone
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text == "settings_version " + std::to_string(settings::kSettingsVersion + 1) +
+                 "\nmouse_sens 1.3\nfuture_setting 7\n");
+    std::remove(path.c_str());
+    // A current file is not read-only.
+    settings::Settings now;
+    CHECK(now.save(path) && now.load(path) && !now.fromNewerBuild() && now.save(path));
+    std::remove(path.c_str());
+}
+
 TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {
     // Standing on a crate puts the eye inside the crate's footprint: the crate itself must not count as cover
     // between the player and every soldier (the heli's men vanished until the player stepped down).
@@ -18998,6 +19662,34 @@ TEST(ogre_axis_fixture_checker_accepts_the_legacy_picture_and_rejects_a_mirror) 
     CHECK(!axisfixture::check(paint(true), report));
 }
 
+TEST(ground_cover_is_seeded_outdoor_only_and_wind_moves_only_plants) {
+    std::vector<cover::Placement> a, b;
+    auto terrain = [](float x, float) { return x < 750 ? w3d::kTiles : x < 1050 ? w3d::kGrass : w3d::kGravel; };
+    auto wall = [](float x, float) { return x > 950 && x < 1010; };
+    cover::scatter(a, 1000, 1000, 0, 2000, 2000, 35, terrain, wall);
+    cover::scatter(b, 1000, 1000, 1, 2000, 2000, 35, terrain, wall);
+    CHECK(!a.empty() && a.size() == b.size());
+    int moving = 0, inert = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const auto& p = a[i];
+        CHECK(p.x >= 750 && !wall(p.x, p.y));
+        CHECK(std::hypot(p.x - 1000, p.y - 1000) < 640 && p.size > 0);
+        CHECK(p.x == b[i].x && p.y == b[i].y && p.kind == b[i].kind && p.size == b[i].size && p.yaw == b[i].yaw);
+        if (p.kind == cover::Grass || p.kind == cover::Weed) moving += p.lean != b[i].lean;
+        else {
+            CHECK(p.lean == 0 && b[i].lean == 0);
+            ++inert;
+        }
+    }
+    CHECK(moving > 0 && inert > 0);
+    CHECK(cover::fade(420) == 1 && cover::fade(530) == .5f && cover::fade(640) == 0);
+    for (int k = 0; k < cover::Count; ++k) {
+        worldgroups::Stats stats;
+        const auto groups = worldgroups::split(cover::mesh(static_cast<cover::Kind>(k)), stats);
+        CHECK(groups.size() == 1 && !groups.begin()->second.idx.empty());
+    }
+}
+
 // ---- W02: the static world split into per-datablock groups (platform/ogre/WorldGroups.h)
 TEST(ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level) {
     for (int layout : {0, 5}) {
@@ -19176,6 +19868,59 @@ TEST(ogre_world_dynamic_mesh_follows_a_door_as_it_opens) {
     CHECK_MSG(moved > 1, "door leaf positions changed by %g", moved);
 }
 
+TEST(ogre_scanned_surface_channels_and_bare_plate) {
+    std::vector<uint8_t> xy{128,127,32,255, 64,200,224,255}, rough;
+    matimages::unpackSurface(xy, rough);
+    CHECK(xy[0] == 128 && xy[1] == 128 && xy[4] == 64 && xy[5] == 55);
+    CHECK(rough.size() == 8 && rough[0] == 32 && rough[4] == 224);
+    CHECK(w3d::metalness(w3d::kDiamond) > 0.8f);
+    CHECK(w3d::metalness(w3d::kCorrugated) == 0 && w3d::metalness(w3d::kPlastic) == 0);
+}
+
+TEST(ogre_scan_mirrors_split_shared_corners_and_collapsed_uvs_stay_finite) {
+    w3d::MeshData mesh;
+    mesh.v.resize(5);
+    for (auto& v : mesh.v) v.nz = 1, v.modelTex = 0;
+    mesh.v[1].x = 4, mesh.v[1].v = 1;
+    mesh.v[2].y = 2, mesh.v[2].u = 1;
+    mesh.v[3].y = -2, mesh.v[3].u = 1;
+    mesh.v[4].y = 3;
+    mesh.idx = {0,1,2, 0,3,1, 0,1,4};
+    worldgroups::Stats stats;
+    const auto groups = worldgroups::split(mesh, stats);
+    const auto& g = groups.begin()->second;
+    CHECK(g.idx.size() == 9);
+    for (size_t i = 0; i < g.idx.size(); ++i) {
+        const auto& v = g.verts[g.idx[i]];
+        CHECK(std::abs(v.ty) < 1e-5 && std::abs(v.tx*v.tx + v.tz*v.tz - 1) < 1e-5);
+        if (i < 6) CHECK(v.tz == (i < 3 ? 1 : -1) && v.tw == v.tz);
+    }
+}
+
+TEST(ogre_curved_face_projection_is_translation_invariant) {
+    w3d::MeshData mesh;
+    mesh.v.resize(4);
+    mesh.v[0].x = mesh.v[2].x = 8, mesh.v[0].y = mesh.v[2].y = 6;
+    mesh.v[1].x = 3, mesh.v[1].y = 9.5f;
+    mesh.v[2].z = 5, mesh.v[3].x = 10;
+    for (auto& v : mesh.v) v.mat = w3d::kDiamond, v.nx = v.x/10, v.ny = v.y/10;
+    mesh.idx = {0,1,2, 0,2,3};
+    worldgroups::Stats stats;
+    const auto nearGroups = worldgroups::split(mesh, stats);
+    for (auto& v : mesh.v) v.x += 1024, v.y += 128;
+    const auto farGroups = worldgroups::split(mesh, stats);
+    const auto& a = nearGroups.begin()->second;
+    const auto& b = farGroups.begin()->second;
+    CHECK(a.verts.size() == 6 && b.verts.size() == 6);
+    for (size_t i = 0; i < 6; ++i) {
+        const auto& v = b.verts[b.idx[i]];
+        CHECK(std::abs(v.tx*v.nx + v.ty*v.ny + v.tz*v.nz) < 1e-5);
+        const size_t j = i / 3 * 3;
+        CHECK(std::abs((v.u - b.verts[b.idx[j]].u) -
+                       (a.verts[a.idx[i]].u - a.verts[a.idx[j]].u)) < 1e-5);
+    }
+}
+
 // ---- W04: material UVs, tangents and colours as the OGRE world uploads them (platform/ogre/WorldGroups.h)
 TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     // The legacy fragment shader's T and B for a normal (World3D.cpp main program).
@@ -19288,7 +20033,8 @@ TEST(procedural_world_materials_preserve_legacy_albedo_relief_gloss_and_coverage
         }
         CHECK_MSG(hi > lo && relief, "%s has colour and normal detail", w3d::kMatName[mat]);
         CHECK(minAlpha == (mat == w3d::kFoliage ? 0 : 255) && maxAlpha == 255);
-        const int gloss = mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kWater ? 255 : 63;
+        const int gloss = mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kWater ? 255
+                        : mat == w3d::kLeaves ? 25 : 35;   // leaves and leaf cards are matte (0.10, 0.14)
         CHECK(normal[3] == gloss);
     }
 }
@@ -19518,6 +20264,17 @@ TEST(floor_contact_fades_away_from_a_wall_and_moves_with_it) {
     CHECK((moved.zones.at(i + 5) >> 24) < 255);
 }
 
+TEST(exterior_contact_and_paving_edges_follow_the_floor_grid) {
+    GameTest t;
+    t.setMap({{640, 640, 64, 64}}, {}, ZoneType::Field, {0.4f});
+    t.setWallMat(4, WallMat::Rock);
+    t.addZone({1280, 640, 256, 256}, ZoneType::Street);
+    const auto g = t.syncFloorGridsInto();
+    CHECK((g.zones.at(10 * g.zoneW + 10) >> 24) < 255);
+    auto edges = [&](int x) { return 255 - ((g.zones.at(12 * g.zoneW + x) >> 16) & 255); };
+    CHECK(edges(19) == 2 && edges(20) == 1 && edges(21) == 0);
+}
+
 TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
     GameTest t(0, 1);
     const GameTest::Grids g = t.syncFloorGridsInto();
@@ -19650,6 +20407,63 @@ TEST(world_exposure_follows_the_time_of_day) {
     CHECK(exposure[2] > exposure[0]);   // night is lifted a little so it does not crush to black
 }
 
+TEST(ogre_scene_ramp_matches_the_exponential_shoulder_before_srgb_storage) {
+    const float knee = float(bal::TONE_KNEE);
+    for (int time : {0, 1, 2}) {
+        const float exposure = tonemap::exposureFor(time);
+        int previous = -1;
+        for (float radiance : colourramp::kRadiance) {
+            const float x = radiance * exposure;
+            const float excess = std::max(0.f, x - knee);
+            const float mapped = std::min(x, knee) + (1 - knee) * (1 - std::exp(-excess / (1 - knee)));
+            const int code = int(std::lround(255 * worldfog::encode(mapped)));
+            CHECK(std::abs(code - colourramp::sceneCode(radiance, exposure)) <= 1);
+            CHECK(code > previous);
+            previous = code;
+        }
+    }
+}
+
+TEST(ogre_preserves_linear_view_light_and_single_light_diffuse) {
+    GameTest t(0);
+    auto& look = t.envLook();
+    look.ambient = look.sunStrength = 1;
+    for (float source : {0.f, 0.18f, 0.5f, 1.f, 1.25f}) {
+        look.tintR = source / (0.95f * 1.05f);
+        look.tintG = source / 0.5f;
+        const auto v = t.worldView();
+        const auto light = worldlighting::fromView(v);
+        const float expected = worldfog::decode(source);
+        CHECK(std::abs(light.sun[0] - expected) < 1e-6f);
+        CHECK(std::abs(light.upper[1] - expected) < 1e-6f);
+        if (source == 0.5f) CHECK(std::abs(light.sun[0] - 0.21404114f) < 1e-6f);
+        // PBS divides diffuse by pi, the directional light has power pi.
+        const double diffuse = (0.6 / cfg::kPi) * (light.sun[0] * cfg::kPi) * 0.8;
+        CHECK(std::abs(diffuse - 0.6 * expected * 0.8) < 1e-6);
+        CHECK(worldsky::fromView(v).top[0] == worldfog::decode(look.skyTop.r / 255.f));
+        CHECK(worldfog::fromView(v).fog[1] == worldfog::decode(look.fog.g / 255.f));
+    }
+}
+
+TEST(ogre_cluster_room_codes_keep_the_slab_base_with_each_light) {
+    constexpr float height = 170.5f;
+    for (int floor : {-2, -1, 0, 1, 2}) {
+        const float base = floor * height;
+        for (float z : {68.f, 156.f}) {
+            w3d::PointLight p{30, 50, base + z, -537.5f, 1, 0.7f, 0.4f, base};
+            const float code = worldlighting::lamp(p).roomCode();
+            CHECK(code > 0.5f && std::abs(code - 1) < 0.01f);
+            const float decoded = (code - 1) * 65536.f;
+            CHECK(decoded == base);
+            auto lit = [&](float gameZ) { return gameZ - decoded >= -0.1f && gameZ - decoded < height; };
+            CHECK(lit(base) && lit(base - 0.05f) && lit(base + 170));
+            CHECK(!lit(base - 0.5f) && !lit(base + height));
+            p.radius *= -1;
+            CHECK(worldlighting::lamp(p).roomCode() == 0);
+        }
+    }
+}
+
 TEST(ogre_world_light_follows_the_games_time_of_day) {
     for (int time : {0, 1, 2}) {
         GameOptions o = GameTest::options(0, 1, false);
@@ -19667,9 +20481,9 @@ TEST(ogre_world_light_follows_the_games_time_of_day) {
         CHECK(std::abs(l.direction.x + sun.x) < 1e-6 && std::abs(l.direction.y + sun.y) < 1e-6 &&
               std::abs(l.direction.z + sun.z) < 1e-6);
         for (int c = 0; c < 3; ++c) {
-            CHECK(std::abs(l.sun[c] - std::pow(v.sunCol[c], 2.2f)) < 1e-5);
-            CHECK(std::abs(l.upper[c] - std::pow(v.ambOut[c], 2.2f)) < 1e-5);
-            CHECK(l.lower[c] <= l.upper[c]);
+            CHECK(l.sun[c] == v.sunCol[c]);
+            CHECK(l.upper[c] == v.ambOut[c]);
+            CHECK(l.lower[c] == 0.24f * v.ambOut[c]);
         }
         std::printf("    time %d: sun towards (%.2f %.2f %.2f) colour %.3f %.3f %.3f, sky %.3f %.3f %.3f\n", time,
                     v.sunDir[0], v.sunDir[1], v.sunDir[2], l.sun[0], l.sun[1], l.sun[2], l.upper[0], l.upper[1],
@@ -19737,12 +20551,16 @@ TEST(ogre_height_fog_matches_the_legacy_formula_and_the_game_fog) {
             CHECK(std::abs(worldfog::amount(p, float(dist), float(rise)) - legacy) < 1e-4);
         }
     }
-    // The display-space mix: no fog leaves the colour; full fog gives the fog colour; sRGB round trips.
+    // Linear fog preserves the input at zero distance and interpolates radiance at half cover.
     for (float x : {0.0f, 0.002f, 0.2f, 0.5f, 1.0f}) CHECK(std::abs(worldfog::decode(worldfog::encode(x)) - x) < 1e-5);
     const float in[3] = {0.05f, 0.3f, 0.8f};
     float out[3];
     worldfog::apply(p, {0, 0, -1}, 0, in, out);
     for (int k = 0; k < 3; ++k) CHECK(std::abs(out[k] - in[k]) < 1e-5);
+    auto halfFog = p;
+    halfFog.perUnit = 0.001f;
+    worldfog::apply(halfFog, {0, 0, -1}, 500, in, out);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(out[k] - (in[k] + p.fog[k]) * 0.5f) < 1e-5);
     // The pass buffer's 12 floats: fog colour and density, sun and eye height, sun colour and the on switch.
     float buf[worldfog::kFloats + 1];
     buf[worldfog::kFloats] = -7;
@@ -19779,6 +20597,12 @@ TEST(ogre_sky_matches_the_legacy_sky_formula) {
     worldsky::colour(p, p.sun, sun);
     worldsky::colour(plain, p.sun, off);
     for (int k = 0; k < 3; ++k) CHECK(std::abs(sun[k] - off[k] - 3.43f * v.sunCol[k]) < 1e-4);
+    // Half a degree from the centre only the broad scattering halo remains.
+    const double angle = cfg::kPi / 360;
+    const ogrespace::V3 rim{std::sin(angle), p.sun.y * std::cos(angle), p.sun.z * std::cos(angle)};
+    worldsky::colour(p, rim, sun);
+    worldsky::colour(plain, rim, off);
+    CHECK(sun[0] - off[0] < 0.45f * v.sunCol[0]);
     // Stars only with stars on, and only above the horizon.
     worldsky::Params night = plain;
     night.stars = 1;
@@ -19944,6 +20768,15 @@ TEST(ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground)
         dry += p == 0;
     }
     CHECK(wet > 100 && dry > 1000);
+}
+
+// ---- #1141: exterior rain sheets stay visible from shelter on the ground floor (the shader drops indoor segments)
+TEST(rain_sheets_keep_falling_outside_when_the_camera_is_sheltered) {
+    CHECK(worldwet::rainSheet(0.8f, 0, 0.0) == 0.8f);
+    CHECK(worldwet::rainSheet(0.8f, 0, 1.0) == 0.8f);    // ground floor indoors: exterior rain through the window
+    CHECK(worldwet::rainSheet(0.0f, 0, 0.0) == 0.0f);    // clear weather keeps the bypass
+    CHECK(worldwet::rainSheet(0.8f, 1, 1.0) == 0.0f);    // upper floor: the zone test does not cover it, old fade
+    CHECK(worldwet::rainSheet(0.8f, -1, 0.25) == 0.4f);  // basement
 }
 
 // ---- F02f: mist banks and lamp dust reach the OGRE dynamic mesh as veils (Game::syncDynamicMesh)
@@ -20188,20 +21021,100 @@ TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(9).splits == 4);
 }
 
+TEST(material_cache_rejects_changed_inputs_revisions_and_corrupt_outputs) {
+    const std::string path = "build/material-test-" + std::to_string(::getpid());
+    std::ofstream(path) << "encoded";
+    const auto digest = materialcache::fingerprint(path);
+    CHECK(!digest.empty());
+    materialcache::publish(path, "v1-source", digest);
+    CHECK(materialcache::hit(path, "v1-source"));
+    CHECK(!materialcache::hit(path, "v2-source"));
+    CHECK(!materialcache::hit(path, "v1-changed"));
+    std::ofstream(path) << "damaged";
+    CHECK(!materialcache::hit(path, "v1-source"));
+    std::filesystem::remove(path);
+    CHECK(!materialcache::hit(path, "v1-source"));
+    std::filesystem::remove(path + ".stamp");
+}
+
+TEST(prop_detail_is_stable_through_jitter_and_cell_crossings) {
+    using modeldetail::band;
+    CHECK(band(490*490, -1) == 1 && band(110*110, 1) == 0);
+    CHECK(band(355*355, 0) == 0 && band(345*345, 1) == 1);
+    CHECK(band(380*380, 0) == 1 && band(320*320, 1) == 0);
+    CHECK(band(1010*1010, 1) == 1 && band(990*990, 2) == 2);
+    CHECK(band(1060*1060, 0) == 2 && band(940*940, 2) == 1);
+    GameTest t(0, 1);
+    t.setMap({{470, 170, 60, 60}}, {}, ZoneType::Yard);
+    t.setWallMat(4, WallMat::Crate);
+    t.placePlayer(10, 200, 0);
+    w3d::MeshData shell;
+    std::vector<w3d::ModelPlacement> models;
+    CHECK(t.syncInstancedInto(shell, models));
+    CHECK(!models.empty());
+    for (int x : {390, 401, 399, 1600, 10}) {
+        t.player().x = x;
+        CHECK(!t.syncInstancedInto(shell, models));
+    }
+}
+
+TEST(distant_plastic_crate_keeps_its_material_and_reduces_geometry) {
+    w3d::MeshData mesh;
+    CHECK(worldmodel::append(mesh, "assets/models/world/plastic_crate_01.mdl", 0, 0, 0, 60, 60, 60));
+    worldgroups::Stats stats;
+    size_t triangles = 0;
+    for (auto& [name, g] : worldgroups::split(mesh, stats)) {
+        CHECK(name.find("plastic_crate_01") != std::string::npos);
+        modeldetail::weld(g);
+        CHECK(modeldetail::optimize(g, 0));
+        auto far = g;
+        if (modeldetail::optimize(far, 2)) triangles += far.idx.size() / 3;
+        else triangles += g.idx.size() / 3;
+    }
+    CHECK(triangles > 0 && triangles < stats.triangles);
+}
+
+TEST(model_detail_simplifies_a_grid_with_valid_indices) {
+    worldgroups::Group g;
+    for (unsigned y = 0; y < 16; ++y) for (unsigned x = 0; x < 16; ++x) {
+        worldgroups::GpuVert v{};
+        v.px = x;
+        v.py = y;
+        g.verts.push_back(v);
+        unsigned n = y * 16 + x;
+        if (x && y) g.idx.insert(g.idx.end(), {n-17, n-16, n, n-17, n, n-1});
+    }
+    modeldetail::weld(g);
+    CHECK(modeldetail::optimize(g, 0));
+    CHECK(g.idx.size() == 15 * 15 * 6);
+    CHECK(modeldetail::optimize(g, 2));
+    CHECK(!g.idx.empty() && g.idx.size() < 15 * 15 * 6 && g.idx.size() % 3 == 0);
+    for (auto i : g.idx) CHECK(i < g.verts.size());
+}
+
 // ---- W10: scanned models as instances (worldmodel::Recorder, WorldMeshSink::setModels)
 TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
     for (int layout : {0, 5}) {
-        GameTest baked(layout, 1), instanced(layout, 1);
-        w3d::MeshData full, rest;
+        worldgroups::Reference a;
+        size_t fullIndices = 0;
+        {
+            GameTest baked(layout, 1);
+            w3d::MeshData full;
+            worldmodel::Recorder reference(nullptr); // Same source detail before GPU simplification.
+            CHECK(baked.syncStaticMeshInto(full));
+            fullIndices = full.idx.size();
+            a = worldgroups::reference(full);
+        }
+        GameTest instanced(layout, 1);
+        w3d::MeshData rest;
         std::vector<w3d::ModelPlacement> models;
-        CHECK(baked.syncStaticMeshInto(full));
         CHECK(instanced.syncInstancedInto(rest, models));
-        CHECK(!models.empty() && rest.idx.size() < full.idx.size());
+        CHECK(!models.empty() && rest.idx.size() < fullIndices);
         const size_t staticTriangles = rest.idx.size() / 3;
         // Bake the placements back in: the same triangles, per material key, as the baked level.
         for (const w3d::ModelPlacement& p : models)
             CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly, p.turns));
-        const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
+        const worldgroups::Reference b = worldgroups::reference(rest);
         CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
         for (const auto& [key, c] : a.keys) {
             const auto it = b.keys.find(key);
@@ -20218,8 +21131,8 @@ TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
         std::set<std::string> files;
         for (const auto& p : models) files.insert(p.file);
         std::printf("    layout %d: %zu placements of %zu model files (%zu file/size shapes); %zu of %zu triangles "
-                    "instanced\n", layout, models.size(), files.size(), shapes.size(), full.idx.size() / 3 - staticTriangles,
-                    full.idx.size() / 3);
+                    "instanced\n", layout, models.size(), files.size(), shapes.size(), fullIndices / 3 - staticTriangles,
+                    fullIndices / 3);
     }
 }
 
@@ -20280,6 +21193,83 @@ TEST(enemy_tracers_are_every_few_rounds_from_machine_gunners_only) {
     const auto nearL = GameTest::tracerLook(150), farL = GameTest::tracerLook(2600);
     CHECK(nearL.core <= 2.0 && nearL.glow < 6);
     CHECK(farL.core < nearL.core && farL.coreAlpha < nearL.coreAlpha);
+}
+
+// Task 03: a soldier's shot leaves a grey muzzle puff drifting from his gun and a small brass case thrown out to his
+// right that falls to the floor, drawn with fxRand so the simulation's own rand stream is untouched.
+TEST(enemy_gunfire_leaves_a_muzzle_puff_and_ejected_brass) {
+    // The same seed, two soldiers: one close enough to see, one beyond the 2500-unit range. The near shot leaves the
+    // puff and the case; the far one leaves none. Both shots draw the same damage from rand.
+    GameTest nearby(0, 4242), distant(0, 4242);
+    for (GameTest* t : {&nearby, &distant}) {
+        t->setMap({});
+        t->placePlayer(1000, 1800, 0);
+        t->particles().clear();
+    }
+    nearby.addEnemy(1600, 1800, cfg::kPi, bal::Personality::Cautious);   // 600 away, firing west at the player
+    distant.addEnemy(3600, 1800, cfg::kPi, bal::Personality::Cautious);  // 2600 away
+    nearby.fireAt(0, 1000, 1800, 0.0);
+    distant.fireAt(0, 1000, 1800, 0.0);
+    CHECK(nearby.enemyRounds().size() == 1 && distant.enemyRounds().size() == 1);
+    CHECK(nearby.enemyRounds()[0].angle == distant.enemyRounds()[0].angle);
+    CHECK(nearby.enemyRounds()[0].damage == distant.enemyRounds()[0].damage);   // rand saw the same draws on both paths
+    CHECK(distant.particles().empty());
+    CHECK(nearby.particles().size() == 2);
+    const Particle* puff = nullptr;
+    const Particle* casing = nullptr;
+    for (const Particle& p : nearby.particles()) {
+        if (p.dust) {
+            puff = &p;
+        } else {
+            casing = &p;
+        }
+    }
+    CHECK(puff != nullptr && casing != nullptr);
+    if (puff == nullptr || casing == nullptr) {
+        return;
+    }
+    // The puff: at the muzzle (25 units along the shot from where he peeks), grey and translucent, swelling as dust
+    // does, drifting slowly, rising a little.
+    CHECK(std::fabs(puff->x - 1575) < 1e-6 && std::fabs(puff->y - 1800) < 1e-6);
+    CHECK(puff->color.r == 150 && puff->color.g == 150 && puff->color.b == 155 && puff->color.a == 60);
+    CHECK(puff->size >= 5 && puff->size <= 7);
+    CHECK(puff->life >= 0.8 - 1e-9 && puff->life <= 1.2 + 1e-9);
+    const double puffSpeed = std::hypot(puff->vx, puff->vy);
+    CHECK(puffSpeed >= 6 - 1e-9 && puffSpeed <= 14 + 1e-9);
+    CHECK(puff->vz >= 0.05 - 1e-9 && puff->vz <= 0.15 + 1e-9);
+    CHECK(std::fabs(puff->height01 - nearby.enemyRounds()[0].height01) < 1e-9);
+    // The case: brass, thrown to his right (north when he fires west), under gravity, living until it lands.
+    CHECK(!casing->dust && !casing->blood);
+    CHECK(casing->color.r == 196 && casing->color.g == 148 && casing->color.b == 58);
+    CHECK(casing->size >= 1 && casing->size <= 2);
+    CHECK(std::fabs(casing->gravity - 3.0) < 1e-9);
+    const double caseSpeed = std::hypot(casing->vx, casing->vy);
+    CHECK(caseSpeed >= 60 - 1e-9 && caseSpeed <= 110 + 1e-9);
+    CHECK(casing->vy < -50 && std::fabs(casing->vx) < std::fabs(casing->vy));
+    CHECK(casing->vz >= 0.6 - 1e-9 && casing->vz <= 0.9 + 1e-9);
+    CHECK(casing->life > 0.5 && casing->life < 1.0);
+    CHECK(std::fabs(casing->height01 + casing->vz * casing->life - 0.5 * casing->gravity * casing->life * casing->life) < 1e-9);
+    // Stepped as the game steps particles: the last frame it is seen it is at floor level, and a second on it is gone.
+    bool hadCasing = false;
+    double prevH = 0, landH = -1;
+    for (int i = 0; i < 240; ++i) {
+        nearby.stepEffects(1.0 / 240);
+        bool alive = false;
+        double nowH = 0;
+        for (const Particle& p : nearby.particles()) {
+            if (!p.dust) {
+                alive = true;
+                nowH = p.height01;
+            }
+        }
+        if (hadCasing && !alive) {
+            landH = prevH;
+        }
+        hadCasing = alive;
+        prevH = nowH;
+    }
+    CHECK(!hadCasing);
+    CHECK(landH > -0.01 && landH < 0.03);
 }
 
 // #143: a blast is many soft puffs that spread out and roll upward (not concentric discs on one point), a dust ring
@@ -20356,7 +21346,7 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
         t.syncDynamicMeshInto(mesh, sprites);
         std::vector<w3d::Vert> vertices;
         for (const auto& v : mesh.v)
-            if (v.mat == w3d::kEffect) vertices.push_back(v);
+            if (v.mat == w3d::kEffect || v.mat == w3d::kParticle) vertices.push_back(v);
         return vertices;
     };
     t.particles().emplace_back(250, 40, 10, 20, 0.5, RGBA(250, 80, 10), 6);
@@ -20367,6 +21357,9 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     CHECK(!start.empty() && moved.size() == start.size());
     CHECK(moved.front().x == start.front().x + 2.5 && moved.front().y == start.front().y + 5);
     CHECK(moved.front().a > 0 && moved.front().a < start.front().a);
+    t.particles().front().dust = true;
+    for (const auto& v : effects()) CHECK(v.mat == w3d::kParticle);
+    t.particles().front().dust = false;
     t.particles().front().blood = true;
     CHECK(effects().size() == 4); // velocity-aligned droplet
     t.stepEffects(0.3);
@@ -20377,12 +21370,16 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     auto impact = effects(); // blast has zero radius at birth
     t.stepEffects(0.1);
     CHECK(!impact.empty() && effects().size() > impact.size());
+    const auto blast = effects();
+    CHECK(std::any_of(blast.begin(), blast.end(), [](const auto& v) { return v.mat == w3d::kParticle; }));
+    CHECK(std::any_of(blast.begin(), blast.end(), [](const auto& v) { return v.mat == w3d::kEffect; }));
     t.stepEffects(0.2);
     CHECK(t.impacts().empty() && !effects().empty());
     t.stepEffects(1.4);
     CHECK(effects().empty());
     t.smokes().push_back({250, 40, 1, 0, 7});
     CHECK(!effects().empty());
+    for (const auto& v : effects()) CHECK(v.mat == w3d::kParticle);
     t.smokes().front().level = 1;
     CHECK(effects().empty());
     t.smokes().clear();
@@ -20480,6 +21477,17 @@ TEST(ogre_ground_marks_follow_hills_and_keep_visible_floors_separate) {
             return v.nz > 0.5f && v.paintSurface == w3d::PaintSurface::Floor;
         });
         CHECK(receives == tread);
+        if (tread) {
+            const float top = t.wallH(i) * cfg::WALL_WORLD_HEIGHT;
+            for (float z : {top, top - float(cfg::WALL_WORLD_HEIGHT / 16)}) {
+                CHECK(std::any_of(step.v.begin(), step.v.end(), [&](const auto& v) {
+                    return v.nz > 0.9f && v.mat == w3d::kRubber && std::fabs(v.z - z) < 0.01f;
+                }));
+            }
+            CHECK(std::any_of(step.v.begin(), step.v.end(), [&](const auto& v) {
+                return v.z > top + 50 && v.paintSurface == w3d::PaintSurface::None;
+            }));
+        }
         foundTread |= tread;
     }
     CHECK(foundTread);
@@ -21691,6 +22699,38 @@ TEST(the_called_extraction_lz_is_open_ground_outdoors_on_every_staged_layout) {
     CHECK(staged > 0);
 }
 
+TEST(extraction_and_lz_are_reachable_on_the_main_walkable_area_across_seeds) {
+    struct Operation {
+        Operation() {
+            GameTest::freeRoamDefault = false;
+            GameTest::calledDefault = true;
+        }
+        ~Operation() {
+            GameTest::freeRoamDefault = true;
+            GameTest::calledDefault = false;
+        }
+    } operation;
+    int checked = 0;
+    for (const bool called : {false, true}) {
+        GameTest::calledDefault = called;
+        for (int layout = 0; layout < 9; layout++) {
+            for (uint64_t seed = 1; seed <= 4; seed++) {
+                GameTest t(layout, seed, false);
+                const Vec2 ex = t.extraction();
+                CHECK_MSG(t.onMainFloorArea(ex.x, ex.y),
+                          "layout %d seed %d called %d: extraction %.0f,%.0f is off the main walkable area",
+                          layout, static_cast<int>(seed), called ? 1 : 0, ex.x, ex.y);
+                if (called) {
+                    CHECK_MSG(t.lzOutdoor(), "layout %d seed %d: the LZ is indoors or cramped %s", layout,
+                              static_cast<int>(seed), t.lzDebug().c_str());
+                }
+                checked++;
+            }
+        }
+    }
+    CHECK(checked > 0);
+}
+
 // ---- morale, falling back, surrender and arrest (GameMorale.cpp, core/Morale.h) ----
 
 TEST(morale_drops_by_personality_recovers_slowly_and_clamps) {
@@ -22440,6 +23480,143 @@ TEST(camera_shake_and_bob_comfort_settings_scale_only_the_picture) {
     settings::Settings b;
     CHECK(b.load(path) && b.cameraShake == 0.35 && b.viewBob == 0.2);
     std::remove(path.c_str());
+}
+
+TEST(camera_feel_springs_direction_damage_dirs_and_head_bob_are_frame_rate_independent_and_presentational) {
+    // 1. Directional blast & near-miss signs are self-consistent (threat on right -> head tilts/turns left, scene shifts right).
+    camfeel::State bl, br;
+    bl.blast(-cfg::kPi / 2.0, 1.0);
+    br.blast(cfg::kPi / 2.0, 1.0);
+    CHECK(br.roll.x > 0 && bl.roll.x < 0);
+    CHECK(br.shiftX.x > 0 && bl.shiftX.x < 0);
+
+    camfeel::State nml, nmr;
+    nmr.nearMiss(0.9, cfg::kPi / 2.0, false);
+    nml.nearMiss(0.9, -cfg::kPi / 2.0, false);
+    CHECK(nmr.roll.x > 0 && nml.roll.x < 0);
+    CHECK(nmr.yaw.x < 0 && nml.yaw.x > 0);
+    CHECK(nmr.shiftX.x > 0 && nml.shiftX.x < 0);
+    CHECK(nmr.nearMissFlash > 0 && nmr.nearMissSide > 0);
+    CHECK(camfeel::State::nearMissTrauma(0.8, true) > camfeel::State::nearMissTrauma(0.8, false));
+
+    // 2. Analytic spring step matches across different frame rates.
+    camfeel::State s60, s10;
+    s60.land(2.5);
+    s10.land(2.5);
+    for (int i = 0; i < 6; ++i) s60.step(1.0 / 60.0, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    s10.step(0.1, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    CHECK(std::fabs(s60.pitch.x - s10.pitch.x) < 1e-12);
+    CHECK(std::fabs(s60.landDip.x - s10.landDip.x) < 1e-12);
+    // Settling cleanly returns every spring to exact zero.
+    for (int i = 0; i < 120; ++i) s60.step(1.0 / 60.0, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    CHECK(s60.pitch.x == 0.0 && s60.roll.x == 0.0 && s60.landDip.x == 0.0);
+
+    // 3. Landing trauma is silent below threshold and scales up with impact speed.
+    CHECK(camfeel::landingTrauma(0.2) == 0.0);
+    CHECK(camfeel::landingTrauma(2.5) > camfeel::landingTrauma(1.2));
+    CHECK(camfeel::landingTrauma(50.0) == camfeel::tune::kLandTraumaMax);
+
+    // 4. Damage direction pool merges nearby hits, caps at kMaxDamageDirs, and fades out.
+    camfeel::State dm;
+    dm.recordDamage(0.5, 20.0);
+    dm.recordDamage(0.55, 30.0);
+    CHECK(dm.activeDamageCount() == 1);
+    for (int i = 0; i < 10; ++i) dm.recordDamage(i * 0.9, 18.0);
+    CHECK(dm.activeDamageCount() == camfeel::tune::kMaxDamageDirs);
+    for (int i = 0; i < 120; ++i) dm.step(1.0 / 60.0, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    CHECK(dm.activeDamageCount() == 0);
+
+    // 5. Motion-sensitivity sliders (cameraShake / viewBob) independently scale and zero out all offsets.
+    camfeel::State m;
+    m.blast(cfg::kPi / 3.0, 1.0);
+    m.onFootstep(false, true, false);
+    m.step(0.05, 0.3, 1.0, false, true, true, false, 0.0, 0.8);
+    const camfeel::CameraOffset full = m.sample(1.0, 1.0, 0.8, 0.0);
+    const camfeel::CameraOffset noShake = m.sample(0.0, 1.0, 0.8, 0.0);
+    const camfeel::CameraOffset noBob = m.sample(1.0, 0.0, 0.8, 0.0);
+    const camfeel::CameraOffset off = m.sample(0.0, 0.0, 0.8, 0.0);
+    CHECK(full.shiftMag() > 0 && full.up != 0.0 && full.right != 0.0 && full.pitch != 0.0);
+    CHECK(noShake.shiftMag() == 0.0 && noShake.pitch == 0.0 && noShake.yaw == 0.0);
+    CHECK(noShake.right != 0.0 && noShake.up != 0.0);
+    CHECK(noBob.right == 0.0 && noBob.shiftMag() > 0.0);
+    CHECK(off.right == 0.0 && off.up == 0.0 && off.pitch == 0.0 && off.yaw == 0.0 && off.roll == 0.0 && off.shiftMag() == 0.0);
+}
+
+TEST(camera_feel_integration_leaves_aim_spread_and_eye_frac_untouched) {
+    // Near miss adds camera shake/jolt/flash without moving player aim or changing spread rules.
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0.0);
+    t.player().health = 100;
+    const double yaw0 = t.player().angle;
+    const double pitch0 = t.player().pitch;
+    const double eye0 = t.eyeFrac();
+    t.enemyBullets().push_back(Bullet(800, 1825, 0.0));
+    double peakShake = 0.0, peakFlash = 0.0;
+    t.run(0.2, {}, [&] {
+        peakShake = std::max(peakShake, t.shakeNow());
+        peakFlash = std::max(peakFlash, t.camFeelState().nearMissFlash);
+    });
+    CHECK(peakShake > 0.0);
+    CHECK(peakFlash > 0.0);
+    CHECK(t.suppressionLevel() > 0.0);
+    CHECK(t.player().angle == yaw0 && t.player().pitch == pitch0);
+    CHECK(t.eyeFrac() == eye0);
+
+    // Turning off cameraShake zeros the displayed shake & feel offsets while keeping raw state intact.
+    t.setComfortMotion(0.0, 1.0);
+    const camfeel::CameraOffset zeroed = t.cameraFeelNow();
+    CHECK(zeroed.shiftMag() == 0.0 && zeroed.pitch == 0.0 && zeroed.yaw == 0.0);
+
+    // Hit confirmation animates hitPulse cleanly (kill punchier than body).
+    t.setComfortMotion(1.0, 1.0);
+    t.confirmHitFeel(false, false);
+    const double bodyPitch = t.camFeelState().pitch.x;
+    t.confirmHitFeel(true, true);
+    CHECK(t.camFeelState().hitPulse.kill && t.camFeelState().hitPulse.head);
+    CHECK(t.camFeelState().pitch.x > bodyPitch);
+
+    // Incoming directional damage records world bearing without altering player aim when hitFlinch = 0.
+    GameTest d;
+    d.setMap({});
+    d.placePlayer(1000, 1800, 0.2);
+    d.setHitFlinch(0.0);
+    d.hurt(25.0, 1.4, true);
+    CHECK(d.camFeelState().activeDamageCount() == 1);
+    CHECK(std::fabs(d.camFeelState().damageDirs[0].worldBearing - 1.4) < 1e-12);
+    CHECK(d.player().angle == 0.2);
+
+    // Walking triggers footstep-synced head bob strictly on view camera, NOT eyeFrac().
+    GameTest w;
+    w.setMap({});
+    w.placePlayer(1000, 1800, 0.0);
+    w.setComfortMotion(1.0, 1.0);
+    InputState fwd;
+    fwd.forward = true;
+    double maxLat = 0.0, maxUp = 0.0;
+    const double standEye = w.eyeFrac();
+    w.run(0.7, fwd, [&] {
+        const camfeel::CameraOffset o = w.cameraFeelNow();
+        maxLat = std::max(maxLat, std::fabs(o.roll));
+        // Only roll and screen shift are shown (shared by both backends and every overlay): the eye never moves.
+        maxUp = std::max({maxUp, std::fabs(o.right), std::fabs(o.up), std::fabs(o.pitch), std::fabs(o.yaw)});
+    });
+    CHECK(maxLat > 1e-4 && maxUp == 0.0);
+    CHECK(std::fabs(w.eyeFrac() - standEye) < 1e-9);
+    w.setComfortMotion(1.0, 0.0);
+    const camfeel::CameraOffset bobOff = w.cameraFeelNow();
+    CHECK(std::fabs(bobOff.roll) < 1e-12);
+
+    // Non-damaging drop landing adds subtle camera shake without altering aim.
+    GameTest l;
+    l.setMap({});
+    l.placePlayer(1000, 1800, 0.0);
+    l.setHitFlinch(0.0);
+    l.dropFrom(0.9);
+    double peakLandTrauma = 0.0;
+    l.run(1.0, {}, [&] { peakLandTrauma = std::max(peakLandTrauma, l.shakeNow()); });
+    CHECK(peakLandTrauma > 0.0);
+    CHECK(l.player().angle == 0.0 && l.player().pitch == 0.0);
 }
 
 // The gun has weight (#164): it drifts a little at rest, trails a sharp turn and springs back, and tilts with a

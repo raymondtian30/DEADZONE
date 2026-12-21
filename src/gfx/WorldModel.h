@@ -14,12 +14,13 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
 
 // The stable texture-layer registry shared by level meshes, including cached upper floors.
 const std::vector<std::string>& texturePaths();
+bool hasPackedSurface(size_t layer);
 
 // W10: a model's own size (x, y, z, in its file's units), loading it if needed. False if it cannot be read.
 bool modelSize(const std::string& file, float out[3]);
 
 // W10: while a Recorder lives (on this thread), append() records each placement it would bake (when the model
-// loads) into `out` and adds no triangles. Recorders do not nest.
+// loads) into `out` and adds no triangles. Passing nullptr bakes the same full-detail sources for comparison. Recorders do not nest.
 class Recorder {
 public:
     explicit Recorder(std::vector<w3d::ModelPlacement>* out);
@@ -27,7 +28,7 @@ public:
     Recorder(const Recorder&) = delete;
     Recorder& operator=(const Recorder&) = delete;
 };
-// A Recorder is live on this thread (append() records placements instead of adding triangles).
+// Select stable source assets while a Recorder is live, including the baked reference mode.
 bool recordingPlacements();
 
 } // namespace worldmodel

@@ -3,11 +3,7 @@
 // glowing vertex adds albedo * glow * 1.7 (w3d::Renderer's main program).
 @piece( custom_ps_functions )
 @property( !hlms_shadowcaster )
-    // Exact sRGB, both ways (F01/F04): legacy mixes display values; the target is sRGB.
-    float3 dzToDisplay(float3 lin) {
-        lin = max(lin, float3(0.0));
-        return mix(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, step(lin, float3(0.0031308)));
-    }
+    // Display-authored effects and veils enter the linear scene here.
     float3 dzToLinear(float3 c) {
         return mix(pow(max((c + 0.055) / 1.055, float3(0.0)), float3(2.4)), c / 12.92, step(c, float3(0.04045)));
     }
@@ -39,7 +35,7 @@
     @property( dz_grids )
     // F02c: legacy's falling rain (World3D.cpp rainSheets): four sheets of streaks at 90, 180, 360 and 720 units, fixed
     // in the world, none below the ground or inside a building (the zone grid's indoor flag, this floor, under 175).
-    // `eye` and `dir` are game space; `zones` false for the sky (legacy's sky has no zones).
+    // `eye` and `dir` are game space. The sky passes `zones` too (#1141): seen from a room, its near sheets are indoors.
     float dzRainSheets(float3 eye, float3 dir, float dist, float t, bool zones) {
         float acc = 0.0;
         float2 side = length(dir.xy) > 0.001 ? normalize(float2(-dir.y, dir.x)) : float2(1.0, 0.0);
@@ -72,7 +68,7 @@
         }
         return acc;
     }
-    // F02d: legacy's wet ground (World3D.cpp kMainFs). In and out in display space, game axes. Raindrops landing on
+    // F02d: legacy's wet ground (World3D.cpp kMainFs). In and out in linear light, game axes. Raindrops landing on
     // standing water ring it: the tilt they give the surface.
     float2 dzRipples(float2 p, float t) {
         float2 acc = float2(0.0);
@@ -128,13 +124,32 @@
         refl += passBuf.dzSunCol.rgb * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0 * passBuf.dzGrid1.z;   // no glint off a hidden sun
         return col + refl * fres * wetK * 1.5;
     }
+    // Game axes. The sky has no occluder, while a surface terminates the ray at its depth.
+    float3 dzLampHaze(float3 dirV, float dist) {
+        float3 dzEye = float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w);
+        float3 glow = float3(0.0);
+        int lamps = int(passBuf.dzWet.z);
+        for (int i = 0; i < lamps; i++) {
+            float4 lamp = passBuf.dzLampPos[i];
+            if (lamp.w <= 0.0) continue;
+            float3 lp = lamp.xyz - dzEye;
+            float t = dot(lp, dirV);
+            float reach = lamp.w;
+            if (t < 0.0 || t > dist) continue;
+            float d = length(lp - dirV * t);
+            if (d > reach * 0.9) continue;
+            glow += passBuf.dzLampCol[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) *
+                    smoothstep(0.0, reach * 0.2, dist - t);
+        }
+        return glow * passBuf.dzWet.w * 0.35;
+    }
     float3 dzSky(float3 ray) {
         float3 d = float3(ray.x, ray.z, ray.y);   // game axes
         float3 col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzSkyTop.rgb, sqrt(clamp(d.z, 0.0, 1.0)));
         if (d.z < 0.0) col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzFog.rgb, clamp(-d.z * 6.0, 0.0, 1.0));
         float s = max(dot(ray, passBuf.dzSun.xyz), 0.0);
         col += passBuf.dzSunCol.rgb * passBuf.dzSkyHorizon.w *
-               (smoothstep(0.9993, 0.9997, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
+               (smoothstep(0.999978, 0.999995, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
         if (passBuf.dzSkyTop.w > 0.0 && d.z > 0.0) {
             float h = dzSkyHash(floor(float2(atan(d.y, d.x) * 380.0, d.z * 380.0)));
             if (h > 0.9965) col += float3(0.75 + 0.25 * fract(h * 91.0)) * passBuf.dzSkyTop.w * smoothstep(0.0, 0.08, d.z);
@@ -237,6 +252,26 @@
             @end
             dzTexR *= dzVariation;
             float3 alb = float3(pixelData.diffuse.xyz);
+            // Use the same soil colour across both sides of a paving edge. Paint remains on top.
+            if (receiver == 1u && abs(P.z - round(P.z / 170.5) * 170.5) < 1.0) {
+                int2 zs = int2(textureSize(dzZones, 0).x, textureSize(dzZones, 0).y / 2);
+                float2 g = P.xy / passBuf.dzGrid0.zw * float2(zs);
+                int2 at = clamp(int2(g), int2(0), zs - 1) + int2(0, layer * zs.y);
+                float4 zone = dzTexel(dzZones, at);
+                uint edges = 255u - uint(zone.b * 255.0 + 0.5);
+                if (zone.r < 0.5 && edges != 0u) {
+                    float2 f = fract(g);
+                    float d = 1.0;
+                    if ((edges & 1u) != 0u) d = min(d, f.x);
+                    if ((edges & 2u) != 0u) d = min(d, 1.0 - f.x);
+                    if ((edges & 4u) != 0u) d = min(d, f.y);
+                    if ((edges & 8u) != 0u) d = min(d, 1.0 - f.y);
+                    float grit = dzNoise(P.xy * 0.34);
+                    float width = 0.06 + 0.17 * dzNoise(P.xy * 0.057) + 0.05 * grit;
+                    alb = mix(alb, material.kD.xyz * float3(0.19, 0.15, 0.105) * (0.6 + 0.8 * grit),
+                              0.9 * (1.0 - smoothstep(0.0, width, d)));
+                }
+            }
             int2 tsz = textureSize(dzPaint, 0);
             int planeH = tsz.y / layers;
             int y0 = layer * planeH, y1 = y0 + planeH - 1;
@@ -363,21 +398,27 @@
         float3 delta = readOnlyFetch(f3dLightList, int(idx)).xyz - inPs.pos;
         float dist = length(delta);
         float4 attenuation = readOnlyFetch(f3dLightList, int(idx + 3u));
+        // WorldLighting.h: the room code travels with the light, even after cluster sorting.
+        // Synthetic single-floor views may have no storey height.
+        if (attenuation.y > 0.5 && passBuf.dzGrid1.x > 0.0) {
+            float localZ = inPs.dzPositionDetile.z - (attenuation.y - 1.0) * 65536.0;
+            if (localZ < -0.1 || localZ >= passBuf.dzGrid1.x) continue;
+        }
         float side = attenuation.y > 0.5 ? dzZone.r : 1.0 - dzZone.r;
         float falloff = saturate(1.0 - dist * attenuation.w) * side;
         float ndl = saturate(dot(float3(pixelData.normal), delta / max(dist, 0.001)));
         dzLocal += readOnlyFetch(f3dLightList, int(idx + 1u)).rgb * (falloff * falloff * (0.35 + 0.65 * ndl));
     }
-    finalColour += pixelData.diffuse.xyz * midf3_c(3.14159 * dzLinear(dzLocal));
+    finalColour += pixelData.diffuse.xyz * midf3_c(3.14159 * dzLocal);
 @end
 @end
 
 @property( dz_grids && hlms_colour && hlms_uv_count1 && ambient_hemisphere && !hlms_shadowcaster )
 @undefpiece( DoAmbientLighting )
 @piece( DoAmbientLighting )
-    float3 dzUpper = mix(passBuf.ambientUpperHemi.xyz, dzLinear(passBuf.dzRoomTorch.rgb * dzZone.b), dzZone.r);
-    float3 dzLower = mix(passBuf.ambientLowerHemi.xyz, dzLinear(0.24 * passBuf.dzRoomTorch.rgb * dzZone.b), dzZone.r);
-    float scale = pow(dzZone.g * dzAO, 2.2);
+    float3 dzUpper = mix(passBuf.ambientUpperHemi.xyz, passBuf.dzRoomTorch.rgb * dzZone.b, dzZone.r);
+    float3 dzLower = mix(passBuf.ambientLowerHemi.xyz, 0.24 * passBuf.dzRoomTorch.rgb * dzZone.b, dzZone.r);
+    float scale = dzZone.g * dzAO;
     pixelData.envColourD += midf3_c(mix(dzLower, dzUpper, float(ambientWD)) * scale);
     // W13c: no ambient specular. Legacy's ambient is diffuse only (its specular is the sun's). PBS weights a
     // specular ambient by Fresnel, which nears 1 at grazing angles: across a large ceiling seen edge-on, the
@@ -388,7 +429,7 @@
 @property( !hlms_shadowcaster )
 @piece( custom_ps_posExecution )
     @property( hlms_colour && hlms_uv_count1 && hlms_alphablend )
-    if (inPs.dzMat == 63.0) {
+    if (inPs.dzMat == 63.0 || inPs.dzMat == 60.0) {
         // F04: an effect's colour is a display value written as it is: exact sRGB to linear, so the target's encode
         // gives it back (pow 2.2 was up to 9 levels dark in the shadows; docs/ogre/F04-colour.md).
         float3 c = clamp(float3(inPs.dzColour.xyz), 0.0, 1.0);
@@ -398,10 +439,9 @@
     if (inPs.dzMat == 61.0) {
         // F02f: a veil (mist, dust in a lamp's light), as legacy's veil pass: the colour comes lit from the game, the
         // vertex alpha is its cover, plain distance fog (no height term).
-        float3 c = float3(inPs.dzColour.xyz) * (1.0 + float(inPs.dzGlow));
+        float3 c = dzToLinear(float3(inPs.dzColour.xyz)) * (1.0 + float(inPs.dzGlow));
         if (passBuf.dzSunCol.w > 0.5) c = mix(c, passBuf.dzFog.rgb, min(passBuf.dzGrid1.y, length(inPs.pos) * passBuf.dzFog.w));
-        c = clamp(c, 0.0, 1.0);
-        outPs_colour0.xyz = midf3_c(dzToLinear(c));
+        outPs_colour0.xyz = midf3_c(c);
         outPs_colour0.w = inPs.dzColour.w;
     }
     @end
@@ -409,53 +449,30 @@
     bool dzSkyPixel = false;
     @property( hlms_colour && hlms_uv_count1 )
     if ((uint(inPs.dzMat) & 63u) == 62u) {
-        // F02a: the sky box round the eye (WorldSky.h). Legacy's sky is a display colour, unfogged.
+        // F02a: the sky box round the eye (WorldSky.h). Linear sky radiance, unfogged.
         float3 skyRay = normalize(passBuf.dzViewX.xyz * inPs.pos.x + passBuf.dzViewY.xyz * inPs.pos.y +
                                         passBuf.dzViewZ.xyz * inPs.pos.z);
         float3 sky = dzSky(skyRay);
         if (passBuf.dzSkyMisc.w > 0.0) {
             // F02c: against the sky the streaks show grey, a shade darker or lighter than what is behind them.
             float rs = dzRainSheets(float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w),
-                                          float3(skyRay.x, skyRay.z, skyRay.y), 1e5, passBuf.dzSkyMisc.y, false) * passBuf.dzSkyMisc.w;
+                                          float3(skyRay.x, skyRay.z, skyRay.y), 1e5, passBuf.dzSkyMisc.y, true,
+                                          dzZones) * passBuf.dzSkyMisc.w;
             sky = mix(sky, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
+        if (passBuf.dzSunCol.w > 0.5 && passBuf.dzWet.w > 0.0)
+            sky += dzLampHaze(skyRay.xzy, 1e5);
         sky = max(sky, 0.0);
-        outPs_colour0.xyz = midf3_c(dzToLinear(sky));
+        outPs_colour0.xyz = midf3_c(sky);
         outPs_colour0.w = 1.0;
         dzSkyPixel = true;
-    }
-    @end
-    @property( dz_grids && hlms_colour && hlms_uv_count1 && !hlms_alphablend && !alpha_test_shadow_caster_only )
-    if (!dzSkyPixel && passBuf.dzLook.x > 0.5) {
-        // F04a: legacy sums its light terms in display values and then multiplies the albedo; W07 linearised each
-        // term on its own and PBS adds them, which is far darker wherever two overlap (sun and sky by day, a lamp
-        // and the sky by night: 0.3 + 0.5 is 0.61 linear, not 0.07 + 0.22). Add back the difference on the albedo:
-        // legacy's sum, linearised, less the terms PBS added. PBS's highlights stay as they are.
-        float3 n = normalize(float3(pixelData.normal));
-        float3 nw = passBuf.dzViewX.xyz * n.x + passBuf.dzViewY.xyz * n.y + passBuf.dzViewZ.xyz * n.z;
-        float ndl = max(dot(nw, passBuf.dzSun.xyz), 0.0);
-        float sh = 1.0;
-        @property( hlms_lights_directional && hlms_num_shadow_map_lights )
-        sh = float(fShadow);
-        @end
-        float3 ambOut = pow(max(passBuf.ambientUpperHemi.xyz, 0.0), float3(1.0 / 2.2));
-        float3 amb = mix(ambOut, passBuf.dzRoomTorch.rgb * dzZone.b, dzZone.r) * (0.62 + 0.38 * nw.y) * dzZone.g * dzAO;
-        float3 sun = passBuf.dzSunCol.rgb * ndl * sh;
-        float3 pbsSum = float3(pixelData.envColourD) + dzLinear(passBuf.dzSunCol.rgb) * ndl * sh + dzLinear(dzLocal);
-        float3 albLin = float3(pixelData.diffuse.xyz) / max(float3(material.kD.xyz), float3(1e-4));
-        // V03j: legacy's colour is albedo x light in display values. Linearising the light with x^2.2 and letting the
-        // target encode exact sRGB is darker near black (display 0.1 comes back as 0.073), which took a quarter off
-        // walls lit only by the night sky (harbor night-storm luma 0.76). Form legacy's product in display values and
-        // decode it exactly instead.
-        float3 legacyLin = dzToLinear(dzToDisplay(albLin) * max(amb + sun + dzLocal, 0.0));
-        outPs_colour0.xyz = midf3_c(max(float3(outPs_colour0.xyz) + legacyLin - albLin * pbsSum, 0.0));
     }
     @end
     @property( hlms_colour && hlms_uv_count1 )
     if (!dzSkyPixel && ((uint(inPs.dzMat) & 63u) == 15u || (uint(inPs.dzMat) & 63u) == 17u)) {
         // F03: glass (15) and water (17) mirror the sky, as legacy's kMainFs: half the lit colour, mixed toward the sky
         // gradient along the reflected ray (dimmer indoors) by a Fresnel term. A pane's cover rises from 0.22 head on
-        // toward a mirror at a glancing angle, and a lit window (glow) is nearly opaque. In display space, before the
+        // toward a mirror at a glancing angle, and a lit window (glow) is nearly opaque. In linear light, before the
         // fog. (PBS's own highlight stays in the lit colour; legacy adds 2 x its sun highlight.)
         float3 n = normalize(float3(pixelData.normal));
         float3 v = normalize(-inPs.pos);
@@ -468,21 +485,29 @@
         // out first.
         float3 glowLin = float3(pixelData.diffuse.xyz) * float(inPs.dzGlow) * 1.7;
         float3 lin = max(float3(outPs_colour0.xyz) - glowLin, 0.0);
-        float3 enc = dzToDisplay(lin);
-        // Legacy: col += alb * glow * 1.7 in display values (alb: the albedo, here PBS's diffuse over kD).
         float3 albLin = max(float3(pixelData.diffuse.xyz) / max(float3(material.kD.xyz), float3(1e-4)), 0.0);
-        float3 alb = dzToDisplay(albLin);
-        float3 res = max(mix(enc * 0.5, sky, fres) + alb * float(inPs.dzGlow) * 1.7, 0.0);
-        outPs_colour0.xyz = midf3_c(dzToLinear(res));
+        outPs_colour0.xyz = midf3_c(mix(lin * 0.5, sky, fres) + albLin * float(inPs.dzGlow) * 1.7);
         if ((uint(inPs.dzMat) & 63u) == 15u)
             outPs_colour0.w = midf_c(clamp(0.22 + 0.6 * pow(1.0 - ndv, 3.0) + float(inPs.dzGlow) * 0.5, 0.0, 0.92));
     }
     @end
     // F01: legacy's height fog (World3D.cpp kMainFs; platform/ogre/WorldFog.h is the same in C++). Thicker near the
-    // ground, brighter toward the sun, mixed in display space as legacy mixes. Effects stay unfogged, as legacy's.
-    bool dzFogged = passBuf.dzSunCol.w > 0.5 && !dzSkyPixel;
+    // ground, brighter toward the sun, mixed in linear light. Effects stay unfogged; physical puffs receive fog.
+    bool dzScene = true;
+    bool dzParticle = false;
     @property( hlms_colour && hlms_uv_count1 )
-    dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 63u && (uint(inPs.dzMat) & 63u) != 61u;   // effects, veils
+    dzScene = (uint(inPs.dzMat) & 63u) != 63u;   // effects
+    dzParticle = inPs.dzMat == 60.0;
+    @end
+    // Fade uses straight alpha. For premultiplied materials, unassociate before fog and tone mapping.
+    float dzCover = 1.0;
+    @property( transparent_mode )
+    dzCover = max(float(outPs_colour0.w), 0.001);
+    @end
+    float3 dzRadiance = max(float3(outPs_colour0.xyz) / dzCover, float3(0.0));
+    bool dzFogged = dzScene && !dzSkyPixel && passBuf.dzSunCol.w > 0.5;
+    @property( hlms_colour && hlms_uv_count1 )
+    dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 61u; // veils already have distance fog
     @end
     if (dzFogged) {
         float3 ray = passBuf.dzViewX.xyz * inPs.pos.x + passBuf.dzViewY.xyz * inPs.pos.y +
@@ -495,16 +520,8 @@
         float fogA = min(passBuf.dzGrid1.y, dist * passBuf.dzFog.w * heightK / eyeDensity);
         float toward = max(dot(ray / max(dist, 0.001), passBuf.dzSun.xyz), 0.0);
         float3 fogC = passBuf.dzFog.rgb + passBuf.dzSunCol.rgb * (0.45 * pow(toward, 6.0));
-        // A Transparent-mode datablock would be premultiplied: fog the colour behind the alpha, then multiply again.
-        // (Glass is Fade since F03, straight alpha: dzCover stays 1 for it.)
-        float dzCover = 1.0;
-        @property( transparent_mode )
-        dzCover = max(float(outPs_colour0.w), 0.001);
-        @end
-        float3 lin = max(float3(outPs_colour0.xyz) / dzCover, 0.0);
-        float3 enc = dzToDisplay(lin);
         @property( hlms_colour && hlms_uv_count1 && !alpha_test_shadow_caster_only )
-        if (passBuf.dzWet.x > 0.5) {
+        if (!dzParticle && passBuf.dzWet.x > 0.5) {
             // F02d: wet ground out of doors, before the fog (legacy's order). Leaf cards stay dry.
             float3 dzN = normalize(inPs.dzNormal);
             if (dzN.z > 0.7 && dzZone.r < 0.5) {
@@ -514,14 +531,14 @@
                 @property( hlms_lights_directional && hlms_num_shadow_map_lights )
                 dzSh = float(fShadow);
                 @end
-                enc = dzWetGround(enc, inPs.dzPositionDetile.xyz, dzN, normalize(nw.xzy),
+                dzRadiance = dzWetGround(dzRadiance, inPs.dzPositionDetile.xyz, dzN, normalize(nw.xzy),
                                   float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w), dzSh);
             }
         }
         @end
-        float3 res = mix(enc, fogC, fogA);
+        float3 res = mix(dzRadiance, fogC, fogA);
         @property( hlms_colour && hlms_uv_count1 )
-        if (passBuf.dzSkyMisc.w > 0.0) {
+        if (!dzParticle && passBuf.dzSkyMisc.w > 0.0) {
             // F02c: rain falling between the eye and this surface, as against the sky (the level, not the soldiers:
             // legacy drew them over its world frame).
             float rs = dzRainSheets(float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w),
@@ -529,29 +546,20 @@
                                           true) * passBuf.dzSkyMisc.w;
             res = mix(res, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
-        if (passBuf.dzWet.w > 0.0) {
-            // F02e: every street lamp wrapped in its own glow in the haze (rain, storm, fog), only where the lamp is in
-            // front of what this pixel shows: a wall in front of a lamp hides its glow. Room lights stay in their rooms.
-            float3 dzEye = float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w);
-            float3 dirV = float3(ray.x, ray.z, ray.y) / max(dist, 0.001);
-            float3 glow = float3(0.0);
-            int lamps = int(passBuf.dzWet.z);
-            for (int i = 0; i < lamps; i++) {
-                float4 lamp = passBuf.dzLampPos[i];
-                if (lamp.w < 0.0) continue;
-                float3 lp = lamp.xyz - dzEye;
-                float t = dot(lp, dirV);
-                float reach = lamp.w;
-                if (t < 0.0 || t > dist) continue;
-                float d = length(lp - dirV * t);
-                if (d > reach * 0.9) continue;
-                glow += passBuf.dzLampCol[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) *
-                        smoothstep(0.0, reach * 0.2, dist - t);
-            }
-            res += glow * passBuf.dzWet.w * 0.35;
-        }
+        if (!dzParticle && passBuf.dzWet.w > 0.0)
+            res += dzLampHaze(ray.xzy / max(dist, 0.001), dist);
         @end
-        outPs_colour0.xyz = midf3_c(dzCover * dzToLinear(res));
+        dzRadiance = res;
+    }
+    // core/ToneMap.h, once before the sRGB target clamps. Includes sky and first-person PBS.
+    // Transparent fragments are mapped before blending. Display-authored effects and HUD bypass it.
+    if (dzScene) {
+        float3 x = dzRadiance * passBuf.dzLook.x;
+        float knee = passBuf.dzLook.y;
+        float width = 1.0 - knee;
+        float3 excess = max(x - knee, float3(0.0));
+        float3 mapped = min(x, float3(knee)) + width * (1.0 - exp(-excess / width));
+        outPs_colour0.xyz = midf3_c(dzCover * mapped);
     }
     @end
 @end

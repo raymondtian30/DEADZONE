@@ -18,6 +18,8 @@
 #include "gfx/SoldierGpu.h"
 #include "gfx/WorldProjection.h"
 #include "gfx/WorldModel.h"
+#include "gfx/GroundCover.h"
+#include "platform/ogre/WorldWet.h"
 #include "world/Materials.h"
 
 using namespace cfg;
@@ -107,6 +109,104 @@ void hexa(w3d::MeshData& m, const float c[8][3], uint32_t rgb, w3d::Mat mat, flo
 uint32_t shade32(uint32_t c, float k) {
     auto ch = [&](int sh) { return std::min(255u, static_cast<uint32_t>(std::max(0.0f, static_cast<float>((c >> sh) & 255) * k))); };
     return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+// A compact pleated/ribbed columnar cactus with two curved arms (for planters and office pots).
+void ribbedCactus(w3d::MeshData& m, float cx, float cy, float z0, float radius, float height, uint32_t seed) {
+    using namespace w3d;
+    auto flutedTube = [&](const std::vector<std::array<float, 3>>& pts, const std::vector<float>& rads,
+                          int ribs, uint32_t ridgeRgb, uint32_t troughRgb) {
+        const int nSeg = ribs * 2;
+        const size_t nR = pts.size();
+        if (nR < 2) return;
+        std::vector<std::array<float, 3>> e1(nR), e2(nR), tang(nR);
+        for (size_t i = 0; i < nR; ++i) {
+            const auto& a = pts[i > 0 ? i - 1 : 0];
+            const auto& b = pts[i + 1 < nR ? i + 1 : nR - 1];
+            float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+            const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (l > 1e-6f) { dx /= l; dy /= l; dz /= l; } else { dx = 0; dy = 0; dz = 1; }
+            tang[i] = {dx, dy, dz};
+            const float rx = std::fabs(dx) < 0.85f ? 1.0f : 0.0f, ry = std::fabs(dx) < 0.85f ? 0.0f : 1.0f;
+            float u1 = dy * 0 - dz * ry, u2 = dz * rx - dx * 0, u3 = dx * ry - dy * rx;
+            const float ul = std::sqrt(u1 * u1 + u2 * u2 + u3 * u3);
+            u1 /= ul; u2 /= ul; u3 /= ul;
+            e1[i] = {u1, u2, u3};
+            e2[i] = {dy * u3 - dz * u2, dz * u1 - dx * u3, dx * u2 - dy * u1};
+        }
+        auto emitTri = [&](const float* p0, const float* p1, const float* p2, uint32_t col) {
+            const float ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+            const float vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+            float n[3] = {uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx};
+            const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl < 1e-6f) return;
+            for (float& c : n) c /= nl;
+            m.quad(p0, p1, p2, p2, n, col, kPlastic);
+        };
+        std::vector<std::vector<std::array<float, 3>>> ring(nR, std::vector<std::array<float, 3>>(static_cast<size_t>(nSeg)));
+        for (size_t i = 0; i < nR; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(nR - 1);
+            const float fade = t < 0.85f ? 1.0f : std::max(0.15f, (1.0f - t) / 0.15f);
+            for (int s = 0; s < nSeg; ++s) {
+                const float th = 6.2831853f * s / nSeg;
+                const float flute = 1.0f + fade * ((s & 1) ? -0.17f : 0.17f);
+                const float r = std::max(0.1f, rads[i] * flute);
+                const float c = std::cos(th), sn = std::sin(th);
+                ring[i][static_cast<size_t>(s)] = {
+                    pts[i][0] + (e1[i][0] * c + e2[i][0] * sn) * r,
+                    pts[i][1] + (e1[i][1] * c + e2[i][1] * sn) * r,
+                    pts[i][2] + (e1[i][2] * c + e2[i][2] * sn) * r,
+                };
+            }
+        }
+        for (size_t i = 0; i + 1 < nR; ++i) {
+            for (int s = 0; s < nSeg; ++s) {
+                const int s2 = (s + 1) % nSeg;
+                const uint32_t col = (s & 1) ? troughRgb : ridgeRgb;
+                emitTri(ring[i][static_cast<size_t>(s)].data(), ring[i][static_cast<size_t>(s2)].data(),
+                        ring[i + 1][static_cast<size_t>(s2)].data(), col);
+                emitTri(ring[i][static_cast<size_t>(s)].data(), ring[i + 1][static_cast<size_t>(s2)].data(),
+                        ring[i + 1][static_cast<size_t>(s)].data(), col);
+            }
+        }
+        const float tip[3] = {pts.back()[0] + tang.back()[0] * rads.back() * 0.4f,
+                              pts.back()[1] + tang.back()[1] * rads.back() * 0.4f,
+                              pts.back()[2] + tang.back()[2] * rads.back() * 0.4f};
+        for (int s = 0; s < nSeg; ++s) {
+            emitTri(ring.back()[static_cast<size_t>(s)].data(),
+                    ring.back()[static_cast<size_t>((s + 1) % nSeg)].data(), tip, ridgeRgb);
+        }
+    };
+    const uint32_t ridge = 0x4c7442, trough = 0x2f4c2a;
+    // Main column
+    std::vector<std::array<float, 3>> stem;
+    std::vector<float> stemR;
+    for (int i = 0; i < 6; ++i) {
+        const float t = i / 5.0f;
+        const float r = t < 0.8f ? radius * (0.86f + 0.16f * std::sin(t * 2.5f)) : radius * 0.55f;
+        stem.push_back({cx, cy, z0 + t * height});
+        stemR.push_back(r);
+    }
+    flutedTube(stem, stemR, 8, ridge, trough);
+    // Two asymmetric curved ribbed arms
+    const float baseAz = ((seed & 255) / 255.0f) * 6.2831853f;
+    for (int a = 0; a < 2; ++a) {
+        const float az = baseAz + (a == 0 ? 0.0f : 3.05f);
+        const float ax = std::cos(az), ay = std::sin(az);
+        const float az0 = z0 + height * (a == 0 ? 0.34f : 0.46f);
+        const float outL = radius * (a == 0 ? 2.1f : 1.85f);
+        const float rise = height * (a == 0 ? 0.38f : 0.28f);
+        const float ar = radius * 0.68f;
+        std::vector<std::array<float, 3>> arm = {
+            {cx, cy, az0},
+            {cx + ax * outL * 0.65f, cy + ay * outL * 0.65f, az0 + outL * 0.12f},
+            {cx + ax * outL, cy + ay * outL, az0 + outL * 0.68f},
+            {cx + ax * outL, cy + ay * outL, az0 + outL * 0.68f + rise * 0.72f},
+            {cx + ax * outL, cy + ay * outL, az0 + outL * 0.68f + rise},
+        };
+        std::vector<float> armR = {ar * 0.65f, ar, ar * 0.98f, ar * 0.92f, ar * 0.42f};
+        flutedTube(arm, armR, 6, ridge, trough);
+    }
 }
 
 // A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
@@ -364,7 +464,7 @@ void placeMesh(w3d::MeshData& m, const w3d::MeshData& src, float x, float y, flo
 
 using namespace worldmesh;
 
-uint64_t Game::worldSignature() const {
+uint64_t Game::worldSignature(bool instanced) const {
     uint64_t h = 1469598103934665603ull;
     auto add = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
     add(static_cast<uint64_t>(mapW) << 20 | static_cast<uint64_t>(mapH));
@@ -395,7 +495,8 @@ uint64_t Game::worldSignature() const {
     }
     add(zones.size());
     add(static_cast<uint64_t>(levelKind) + 7);
-    add(static_cast<uint64_t>(static_cast<int>(player.x / 400.0)) << 32 |
+    if (instanced) add(UINT64_MAX); // Camera distance selects model detail independently of the shell.
+    else add(static_cast<uint64_t>(static_cast<int>(player.x / 400.0)) << 32 |
         static_cast<uint32_t>(static_cast<int>(player.y / 400.0)));
     return h;
 }
@@ -540,7 +641,10 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
                 out(a - 12, a + 1, z + 3 + k * 3.6f, z + 4.4f + k * 3.6f, 13, 13.7f, 0x3a3c40, kPlastic);
             }
             out(a + 3, a + 12, z + 4, z + 15, 13, 13.4f, 0x2a2c2e, kPlastic);       // the fan behind its guard
-            out(a + 6.5f, a + 8.5f, z + 4, z + 15, 13.4f, 13.9f, 0x8a8c90, kPlastic);
+            for (int j = 0; j < 4; ++j)
+                out(a + 3, a + 12, z + 4.5f + j * 3, z + 5.2f + j * 3, 13.4f, 14.2f, 0x929696, kPlastic);
+            out(a + 6.5f, a + 8.5f, z + 4, z + 15, 14.2f, 14.7f, 0x8a8c90, kPlastic);
+            out(a - 16, a + 16, z + 19, z + 20, 0, 14.8f, 0xb8b8b2, kCorrugated);
             out(a - 14, a - 12, z - 7, z, 0, 12, 0x34363a, kPlastic);               // brackets
             out(a + 12, a + 14, z - 7, z, 0, 12, 0x34363a, kPlastic);
             out(a + 9, a + 10.2f, 2, z, 1, 2.2f, 0x6a6c70, kPlastic);               // drip pipe
@@ -663,6 +767,15 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
             }
             gx = end;
         }
+    }
+    // The ceiling faces down. Cap the highest storey with a weathered concrete deck
+    // and raised perimeter flashing. Lower ceilings must stay clear of the floor above.
+    if (levelKind == 1 && levelFootprint.width > 16 && levelFootprint.height > 16) {
+        const float x = levelFootprint.x, y = levelFootprint.y;
+        const float X = x + levelFootprint.width, Y = y + levelFootprint.height;
+        floorQuad(m, x, y, X, Y, kH + 0.3f, true, 0xa39e93, kConcrete);
+        for (float a : {x, X - 6}) m.box(a, y, kH, a + 6, Y, kH + 2, 0x696967, kCorrugated);
+        for (float b : {y, Y - 6}) m.box(x + 6, b, kH, X - 6, b + 6, kH + 2, 0x696967, kCorrugated);
     }
     // Carpets and rugs: their own floor of the carpet material (fibre, relief, rough) just over the floor, in the
     // paint grid's colour, with a darker bound edge where the rug ends. Low enough (under a unit) that blood and
@@ -796,12 +909,35 @@ void Game::appendDecor(w3d::MeshData& m) const {
                 m.cylinder(cx, cy, 0, 20, half * 0.8f, 10, (hb & 8) ? 0x6c7074 : 0x2e3034, kPlastic);
                 m.cylinder(cx, cy, 20, 22, half * 0.88f, 10, 0x4a4c50, kPlastic);
                 break;
-            case DecorKind::Plant:
-                m.cylinder(cx, cy, 0, 16, half * 0.8f, 10, (hb & 2) ? 0xb06a44 : 0xd8d4cc, kPlastic);
-                m.cylinder(cx, cy, 15, 16.5f, half * 0.72f, 10, 0x4a3a2a, kGravel);
-                m.ellipsoid(cx, cy, 34, half * 1.1f, half * 1.1f, 20, 8, 5, (hb & 4) ? 0x4f8f3a : 0x3f7a34, kLeaves);
-                m.ellipsoid(cx + half * 0.3f, cy - half * 0.2f, 50, half * 0.7f, half * 0.7f, 10, 8, 5, 0x5f9f44, kLeaves);
+            case DecorKind::Plant: {
+                // Tapered pot with rim and soil; alternating ribbed potted cactus and crossed-card leafy plant.
+                const uint32_t pot = (hb & 2) ? 0xb06a44 : 0xd8d4cc;
+                m.frustum(cx, cy, 0, 14.5f, half * 0.64f, half * 0.80f, 12, pot, kPlastic);
+                m.frustum(cx, cy, 14.0f, 16.5f, half * 0.83f, half * 0.84f, 12, pot, kPlastic);
+                m.cylinder(cx, cy, 14.5f, 15.8f, half * 0.74f, 12, 0x4a3a2a, kGravel);
+                if (hb & 1) {
+                    ribbedCactus(m, cx, cy, 15.5f, std::max(2.6f, half * 0.28f), 34.0f, hb);
+                } else {
+                    const float p0[3] = {cx, cy, 15.0f};
+                    for (int s = 0; s < 3; ++s) {
+                        const float ang = s * 2.0944f + (hb & 7) * 0.2f;
+                        const float px = cx + std::cos(ang) * half * 0.28f;
+                        const float py = cy + std::sin(ang) * half * 0.28f;
+                        const float pz = 28.0f + (s & 1) * 9.0f;
+                        const float p1[3] = {px, py, pz};
+                        m.limb(p0, p1, 1.0f, 0.55f, 4, 0x625344, kBark);
+                        const float sz = std::max(7.0f, half * 0.75f);
+                        for (int c = 0; c < 2; ++c) {
+                            const float ya = ang + c * 1.5708f;
+                            const float cc[3] = {px, py, pz + sz * 0.35f};
+                            const float u[3] = {std::cos(ya) * sz, std::sin(ya) * sz, 0};
+                            const float v[3] = {-std::sin(ya) * 0.3f * sz, std::cos(ya) * 0.3f * sz, sz * 0.92f};
+                            m.card(cc, u, v, (c & 1) ? 0x4b7438 : 0x3b632f);
+                        }
+                    }
+                }
                 break;
+            }
             case DecorKind::Printer:
                 // A copier on its cabinet: a box, the paper tray at the front and a dark lid.
                 local(-half + 2, -half + 2, 0, half - 2, half - 2, 30, 0x9a9c98, kPlastic);
@@ -904,8 +1040,9 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
         const IRect r = d.rect();
         // Inset across the thickness: an open leaf slides into the wall and must not share its faces.
         const bool thinX = r.width < r.height;
-        const float x0 = static_cast<float>(r.x) + (thinX ? 0.75f : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : 0.75f);
-        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? 0.75f : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : 0.75f);
+        const float inset = d.sealed ? 0.75f : std::min(3.0f, 0.25f * std::min(r.width, r.height));
+        const float x0 = static_cast<float>(r.x) + (thinX ? inset : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : inset);
+        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? inset : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : inset);
         if (d.sealed) {
             m.box(x0, y0, dz, x1, y1, dz + kDoorH, 0xa02a22, w3d::kDiamond);
         } else {
@@ -935,14 +1072,26 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
                     }
                 }
             }
-            // A lever handle on both faces: a round rose on the stile and a lever reaching back toward the middle.
-            const float hz = dz + kDoorH * 0.5f;
-            if (alongX) {
-                m.box(x1 - 9, y0 - 1.2f, hz - 2.5f, x1 - 5, y1 + 1.2f, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
-                m.box(x1 - 17, y0 - 3, hz - 0.8f, x1 - 6, y1 + 3, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
-            } else {
-                m.box(x0 - 1.2f, y1 - 9, hz - 2.5f, x1 + 1.2f, y1 - 5, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
-                m.box(x0 - 3, y1 - 17, hz - 0.8f, x1 + 3, y1 - 6, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
+            // Mount hardware on each face independently so there is daylight behind the lever.
+            const float start = alongX ? x0 : y0, end = alongX ? x1 : y1;
+            for (float side : {-1.0f, 1.0f}) {
+                const float face = alongX ? (side < 0 ? y0 : y1) : (side < 0 ? x0 : x1);
+                auto fitting = [&](float a, float b, float depth, float proud, float z, float h, uint32_t rgb) {
+                    const float lo = face + side * (side < 0 ? proud : depth);
+                    const float hi = face + side * (side < 0 ? depth : proud);
+                    if (alongX) m.box(a, lo, z, b, hi, z + h, rgb, w3d::kPlastic, 0, false);
+                    else m.box(lo, a, z, hi, b, z + h, rgb, w3d::kPlastic, 0, false);
+                };
+                for (float f : {0.14f, 0.5f, 0.86f}) {
+                    const float z = dz + kDoorH * f;
+                    fitting(start + 1.5f, start + 5, 0, 0.5f, z - 3, 6, 0x797975);
+                    fitting(start + 1.5f, start + 2.7f, 0.5f, 1.7f, z - 3.5f, 7, 0xbab9ae);
+                }
+                if (d.barricaded) continue;
+                const float hz = dz + kDoorH * 0.5f;
+                fitting(end - 9, end - 5, 0, 0.9f, hz - 5, 8, 0x696b69);
+                fitting(end - 8, end - 6, 0.9f, 4.5f, hz - 1, 2, 0xaaa9a2);
+                fitting(end - 17, end - 6, 4.5f, 5.8f, hz - 0.8f, 1.6f, 0xd0d0c8);
             }
         }
     }
@@ -1365,8 +1514,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
                 break;
         }
     }
-    // Bullet holes: a dark pit in a ring of chipped surface, coloured by what was struck (#126), each square turned
-    // by its own angle and doubled at 45 degrees so the ring reads as round, not as a square sticker.
+    // Bullet holes: a dark pit in a ring of chipped surface, coloured by what was struck (#126), with a stable per-hit rotation.
     for (const BulletHole& h : bulletHoles) {
         if (h.wall < 0) {
             const float n[3] = {0, 0, 1};
@@ -1378,7 +1526,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         }
         const float n[3] = {h.nx, h.ny, 0};
         const float tx = -h.ny, ty = h.nx;   // along the face
-        const uint32_t hs = hash2(static_cast<int>(h.x * 7), static_cast<int>(h.z * 13));
+        const uint32_t hs = hash2(static_cast<int>(h.x * 7 + h.y * 11), static_cast<int>(h.z * 13));
         const float turn = static_cast<float>((hs & 255) / 255.0 * kPi / 2);
         auto square = [&](float r, float off, uint32_t rgb, float ang, w3d::Mat mat) {
             const float cx = h.x + h.nx * off, cy = h.y + h.ny * off;
@@ -1443,8 +1591,23 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
             continue;
         }
         const HoleLook look = holeLook(h.mat);
-        ring(3.2f + (hs & 3) * 0.4f, 0.35f, look.rim, look.surface);
-        ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, look.pit, look.surface);
+        // Two irregular octagons. Thin bare-metal lips, elongated wood tears and broader masonry spall.
+        auto crater = [&](float r, float off, uint32_t rgb, float roughness) {
+            const float center[] = {h.x + h.nx * off, h.y + h.ny * off, h.z};
+            float edge[8][3];
+            for (int j = 0; j < 8; ++j) {
+                const float angle = turn + j * float(kPi / 4);
+                const float radius = r * (1 + roughness * (int((hs >> (j * 4)) & 15) - 7) / 8.0);
+                const float along = radius * std::cos(angle);
+                edge[j][0] = center[0] + tx * along;
+                edge[j][1] = center[1] + ty * along;
+                edge[j][2] = center[2] + radius * std::sin(angle) * (look.surface == w3d::kPlanks ? 1.45f : 1.f);
+            }
+            for (int j = 0; j < 8; j += 2)
+                m.quad(center, edge[j], edge[j+1], edge[(j+2)%8], n, rgb, look.surface);
+        };
+        crater(look.surface == w3d::kPlastic ? 2.4f : 3.6f, 0.35f, look.rim, 0.32f);
+        crater(1.65f, 0.6f, look.pit, 0.13f);
     }
     // Security cameras: a bracket on the wall, a body that pans, a dark lens and a red light that blinks (dead ones
     // droop, dark, with the lens toward the floor).
@@ -1491,7 +1654,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
 }
 
 bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
-    const uint64_t sig = worldSignature();
+    const uint64_t sig = worldSignature(sink.wantsModelInstances());
     bool baseStale = false;
     if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
         buildBelowMesh();
@@ -1612,7 +1775,7 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         cloud.forEachPuff([&](double x, double y, double h, double radius, double alpha, int shade) {
             const int grey = 150 + shade;
             mark(x, y, h * kH);
-            fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86);
+            fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86, w3d::kParticle);
         });
     }
     for (const auto& f : fireballs) {
@@ -1624,11 +1787,12 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         fx.particle(p);
     }
     for (const auto& hit : impacts) {
-        const double f = std::clamp(1 - hit.age / 0.25, 0.0, 1.0);
+        const double f = std::clamp(1 - hit.age / 0.065, 0.0, 1.0);
+        if (f <= 0) continue;
         const m3::V3 center{hit.x, hit.y, hit.height01 * kH};
         mark(center.x, center.y, center.z);
-        fx.puff(center, 2 + 8 * f, pal::TracerCore, f);
-        fx.ring(center, 10 + 10 * (1 - f), pal::TracerGlow, f, false);
+        fx.puff(center, 5 + 6 * f, pal::TracerGlow, 0.35 * f * f);
+        fx.puff(center, 1 + 3 * f, pal::TracerCore, f);
     }
     for (const Bullet& b : bullets) {
         bool fromGun = false;
@@ -1774,7 +1938,8 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         const double speed = std::hypot(enemy.vx, enemy.vy);
         SoldierPose pose;
         pose.walk = enemy.walk;
-        pose.speed01 = std::clamp(speed / 120.0, 0.0, 1.0);
+        pose.speed01 = motion::weight(speed);
+        pose.strideDirection(enemy.vx, enemy.vy, enemy.facing);
         pose.run = runBlend(speed);
         pose.idle = timeNow + enemy.id * 7.31;
         pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
@@ -1842,7 +2007,8 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         SoldierPose pose;
         pose.armed = !player.holstered;
         pose.walk = gait;
-        pose.speed01 = std::clamp(std::hypot(velX,velY)/bal::WALK_SPEED,0.0,1.0);
+        pose.speed01 = motion::weight(std::hypot(velX,velY));
+        pose.strideDirection(velX, velY, player.angle - orbitYaw);
         pose.run = player.sprinting ? std::clamp((std::hypot(velX,velY)/std::max(1.0,player.speed)-0.6)/0.5,0.0,1.0) : 0.0;
         pose.idle = timeNow;
         pose.raise = std::max(ads01,timeNow-firedT<0.6?1.0:0.35);
@@ -1944,6 +2110,22 @@ std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
 
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
+    if (sink.wantsGroundCover()) {
+        std::vector<cover::Placement> placements;
+        if (curLevel == 0 && !zoneGrid.empty()) {
+            placements.reserve(600);
+            const auto e = eye();
+            auto terrain = [&](float x, float y) {
+                for (const Stair& st : stairs)
+                    if (st.rect.contains(x, y)) return w3d::kTiles;  // no ground across a stair opening
+                const int gx = int(x) / GRID_CELL, gy = int(y) / GRID_CELL;
+                return floorMat(zoneAt(x, y), (hash2(gx / 2, gy / 2) & 7) == 0);
+            };
+            cover::scatter(placements, e.x, e.y, timeNow, mapW, mapH, uint32_t(options.seed ^ (options.seed >> 32)),
+                           terrain, [&](float x, float y) { return wallAt(x, y) >= 0; });
+        }
+        sink.setGroundCover(placements);
+    }
     if (sink.wantsWorldSprites()) {
         appendWorldEffects(gpuDynamic);
         // F02f: mist banks and lamp dust, which legacy draws in its own veil pass, marked for the world piece's veil
@@ -2073,10 +2255,12 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
             {gridW, gridH, envLook.lampsOn ? 1 : 0});
     // Room walls are static within a floor. Include the footprint in the key even if two rooms
     // have identical lighting grids (for example, when switching storeys).
-    auto masonry = [&](const auto& floor, auto visit) {
+    auto contactCasters = [&](const auto& floor, auto visit) {
         for (size_t i = 0; i < floor.walls.size(); ++i) {
             const auto mat = floor.wallMat[i];
-            if (floor.wallHeight[i] >= 0.99f && (mat == WallMat::Brick || mat == WallMat::Concrete || mat == WallMat::Plaster))
+            if (floor.wallHeight[i] <= 0 || (floor.wallTint[i] & kTintVoid)) continue;
+            if (mat == WallMat::Brick || mat == WallMat::Concrete || mat == WallMat::Plaster ||
+                mat == WallMat::Barrier || (mat == WallMat::Rock && !(floor.wallTint[i] & kTintSlope)))
                 visit(floor.walls[i]);
         }
     };
@@ -2084,9 +2268,9 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
         const auto* data = reinterpret_cast<const uint8_t*>(&wall);
         gpuKeyScratch.insert(gpuKeyScratch.end(), data, data + sizeof wall);
     };
-    masonry(*this, keyWall);
+    contactCasters(*this, keyWall);
     keyWall(IRect{});
-    if (othZones) masonry(*oth, keyWall);
+    if (othZones) contactCasters(*oth, keyWall);
     if (!gpuZoneKey.empty() && gpuKeyScratch == gpuZoneKey) {
         return;
     }
@@ -2101,7 +2285,22 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
             const bool open = outdoor(z);
             const int dark = dg.size() < cells ? 0 : dg[i];
             const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
-            const int dim = z == ZoneType::Basement ? 205 : 255;
+            // Blue dims indoor lighting. Outdoors it stores the four edges where loose
+            // ground meets paving. Both sides mark the same edge, including courtyard patches.
+            int dim = z == ZoneType::Basement ? 205 : 255;
+            if (open) {
+                const int x = int(i % gridW), y = int(i / gridW);
+                auto hard = [&](int a, int b) {
+                    const auto type = ZoneType(zg[size_t(b) * gridW + a]);
+                    return type == ZoneType::Street || (type == ZoneType::Courtyard && (hash2(a / 2, b / 2) & 7) != 0);
+                };
+                const bool paved = hard(x, y);
+                auto edge = [&](int a, int b) {
+                    return a >= 0 && b >= 0 && a < gridW && b < gridH &&
+                           outdoor(ZoneType(zg[size_t(b) * gridW + a])) && paved != hard(a, b);
+                };
+                dim -= edge(x-1, y) + 2 * edge(x+1, y) + 4 * edge(x, y-1) + 8 * edge(x, y+1);
+            }
             gpuZones[offset + i] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
                                  | (open ? 0u : 255u);
         }
@@ -2109,7 +2308,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     // Alpha stores ambient visibility at cell centres. Take the darkest contact at a corner,
     // so splitting a long wall into several spans cannot deepen its shadow.
     auto contact = [&](const auto& floor, size_t offset) {
-        masonry(floor, [&](const IRect& w) {
+        contactCasters(floor, [&](const IRect& w) {
             const int right = w.x + w.width, bottom = w.y + w.height;
             for (int y = std::max(0, w.y / GRID_CELL - 1); y <= std::min(gridH - 1, bottom / GRID_CELL + 1); ++y) {
                 for (int x = std::max(0, w.x / GRID_CELL - 1); x <= std::min(gridW - 1, right / GRID_CELL + 1); ++x) {
@@ -2199,7 +2398,7 @@ void Game::fillWorldView(w3d::View& v) const {
     v.sunDisc = !E.stars && E.sunStrength > 0.3 && !E.rain;
     v.wet = E.wet;
     v.rain = envLook.rain ? static_cast<float>(envLook.rainDensity) : 0.0f;
-    v.rainSheet = static_cast<float>(v.rain * std::max(0.0, 1.0 - 2.0 * rainIndoor));
+    v.rainSheet = worldwet::rainSheet(v.rain, levelKind, rainIndoor);   // #1141: segments indoors are skipped per pixel
     v.fogGlow = static_cast<float>(std::max(0.0, std::min(1.0, (0.95 - envLook.fogScale) / 0.6)));   // clear 1.0: none
     v.clouds = E.rain ? 0.95f : E.fogScale < 0.6 ? 0.75f : 0.35f;
     v.flashlight = flashlightOn() ? 1.0f : 0.0f;

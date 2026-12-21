@@ -5,6 +5,7 @@
 #include "StbImages.h"
 #include "WorldFog.h"
 #include "WorldSky.h"
+#include "core/ToneMap.h"
 
 #include "OgreRenderSystem.h"
 #include "OgreRoot.h"
@@ -106,7 +107,7 @@ void checkFog(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
             worldfog::apply(params, r, float(t), in, expect);
             double err = 0;
             for (int c = 0; c < 3; ++c)
-                err = std::max(err, std::abs(double(on.pixels[at + c]) - 255.0 * worldfog::encode(expect[c])));
+                err = std::max(err, std::abs(double(on.pixels[at + c]) - 255.0 * worldfog::encode(tonemap::apply(expect[c], view.exposure))));
             sum += err;
             if (err > 6) ++over;
             if (iy / 8 < errors.height && ix / 8 < errors.width) {
@@ -178,14 +179,14 @@ void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
                 if (ray.y > 0.01) {
                     for (int c = 0; c < 3; ++c) {
                         gpuSky[c] += image.pixels[at + c];
-                        cpuSky[c] += 255.0 * std::clamp(expect[c], 0.0f, 1.0f);
+                        cpuSky[c] += 255.0 * worldfog::encode(tonemap::apply(expect[c], view.exposure));
                     }
                     ++skyN;
                     continue;
                 }
                 double err = 0;
                 for (int c = 0; c < 3; ++c)
-                    err = std::max(err, std::abs(double(image.pixels[at + c]) - 255.0 * std::clamp(expect[c], 0.0f, 1.0f)));
+                    err = std::max(err, std::abs(double(image.pixels[at + c]) - 255.0 * worldfog::encode(tonemap::apply(expect[c], view.exposure))));
                 sum += err;
                 worst = std::max(worst, err);
                 over += err > 3;
@@ -353,7 +354,10 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     std::filesystem::create_directories(directory);
     w3d::MeshData mesh;
     mesh.box(0, 0, -8, 4000, 4000, 0, 0x707070, w3d::kConcrete, 0, false);
-    mesh.box(3000, 0, 0, 3040, 4000, 600, 0x707070, w3d::kConcrete, 0, false);   // a wall 1,000 units ahead
+    // The left roof bisects the front halo at z = 85 + (200 - 85) * 1000 / 600.
+    // The right wall remains tall enough to occlude the whole second lamp.
+    mesh.box(3000, 0, 0, 3040, 2000, 277, 0x707070, w3d::kConcrete, 0, false);
+    mesh.box(3000, 2000, 0, 3040, 4000, 600, 0x707070, w3d::kConcrete, 0, false);
     world.setStatic(mesh);
     world.setFog(true);
     world.setSky(true);
@@ -386,13 +390,14 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
         ++i;
     }
     const double scale = double(frames[0].width) / view.w;
-    auto gainAround = [&](const Image& a, const Image& base, const w3d::PointLight& l) {
+    auto gainAround = [&](const Image& a, const Image& base, const w3d::PointLight& l, int side = 0) {
         double px = 0, py = 0;
         ogrespace::ogrePixel(view, l.x, l.y, l.z, px, py);
         double sum = 0;
         size_t n = 0;
         for (int dy = -40; dy <= 40; dy += 2)
             for (int dx = -40; dx <= 40; dx += 2) {
+                if (side && dy * side < 5) continue;   // exclude the roof edge itself
                 const int x = int((px + dx) * scale), y = int((py + dy) * scale);
                 if (x < 0 || y < 0 || x >= a.width || y >= a.height) continue;
                 const size_t at = (size_t(y) * a.width + x) * 4;
@@ -402,6 +407,10 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
         return n ? sum / n : 0.0;
     };
     const double frontGlow = gainAround(frames[1], frames[0], front), hiddenGlow = gainAround(frames[1], frames[0], behind);
+    const double skyGlow = gainAround(frames[1], frames[0], front, -1);
+    const double wallGlow = gainAround(frames[1], frames[0], front, 1);
+    std::cout << "F02e skyline red gain above " << skyGlow << ", below " << wallGlow << '\n';
+    if (std::min(skyGlow, wallGlow) < 8) throw std::runtime_error("Lamp haze missing across skyline");
     const double roomGlow = gainAround(frames[2], frames[0], front);
     std::cout << "F02e glow check: red gain round the lamp " << frontGlow << " levels, round the lamp behind the wall "
               << hiddenGlow << ", round a room light " << roomGlow << '\n';
@@ -482,12 +491,8 @@ void checkGlass(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const 
                 float s[3], want[3];
                 skyAt(refl, s);
                 for (int c = 0; c < 3; ++c) want[c] = float(fres * s[c]);   // a black pane: legacy's mix(0, sky, fres)
-                if (fog) {
-                    float lin[3], out[3];
-                    for (int c = 0; c < 3; ++c) lin[c] = worldfog::decode(want[c]);
-                    worldfog::apply(fp, d, float(t), lin, out);
-                    for (int c = 0; c < 3; ++c) want[c] = worldfog::encode(out[c]);
-                }
+                if (fog) worldfog::apply(fp, d, float(t), want, want);
+                for (float& c : want) c = worldfog::encode(tonemap::apply(c, view.exposure));
                 const size_t at = (size_t(y) * bg[0].width + x) * 4;
                 double coverSum = 0, colErr = 0;
                 for (int c = 0; c < 3; ++c) {
@@ -545,12 +550,8 @@ void checkGlass(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const 
                 float s[3], want[3];
                 skyAt(refl, s);
                 for (int c = 0; c < 3; ++c) want[c] = float(fres * s[c]);
-                if (fog) {
-                    float lin[3], out[3];
-                    for (int c = 0; c < 3; ++c) lin[c] = worldfog::decode(want[c]);
-                    worldfog::apply(fp, d, float(t), lin, out);
-                    for (int c = 0; c < 3; ++c) want[c] = worldfog::encode(out[c]);
-                }
+                if (fog) worldfog::apply(fp, d, float(t), want, want);
+                for (float& c : want) c = worldfog::encode(tonemap::apply(c, view.exposure));
                 const size_t at = (size_t(y) * img.width + x) * 4;
                 const size_t b = size_t(std::min(bh - 1, y / kBlock)) * bw + std::min(bw - 1, x / kBlock);
                 for (int c = 0; c < 3; ++c) got[b * 3 + c] += img.pixels[at + c], exp[b * 3 + c] += 255.0 * want[c];

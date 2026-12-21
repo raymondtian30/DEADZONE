@@ -556,50 +556,120 @@ V3 addLaser(B& b, int laser, double x, double y, double z, int modelId = attach:
 
 // ---- hands ----
 
-// Gloved hand: palm block, four finger segments and a thumb. grip=true wraps
-// the fingers around something round at the origin of the call.
-void hand(B& b, V3 /*unused*/, double cx, double cy, double cz, double spread, double fingerLen, double fingerCurl,
-          bool leftSide, RGBA glove, int layer) {
-    // Continuous glove body and individual rounded knuckles.
-    b.oval(cx, cy, cz, 3.8, 1.8, 4.5, glove, layer);
-    const RGBA pad = B::tone(glove, 1.24);
-    b.oval(cx, cy + 1.53, cz - 0.5, 2.9, 0.34, 2.0, B::tone(glove, 1.09), layer);
-    for (int i = 0; i < 4; i++) {
-        const double fx = cx + (leftSide ? 1 : -1) * (-2.9 + i * spread);
-        b.oval(fx, cy + 1.56, cz + 3.15, 0.70, 0.34, 0.8, pad, layer);
-        b.oval(fx, cy + 0.44, cz + 4.23, 0.58, 0.24, 0.62, B::tone(glove, 1.17), layer);
-        const double midY = cy - 0.4 + std::sin(fingerCurl * kDeg) * fingerLen * 0.43;
-        const double midZ = cz + 4.4 + std::cos(fingerCurl * kDeg) * fingerLen * 0.55;
-        b.cyl(fx, cy - 0.4, cz + 3.7, fx, midY, midZ, 0.82, 0.73, 10, glove, layer);
-        b.oval(fx, midY, midZ, 0.75, 0.77, 0.76, glove, layer);
-        b.cyl(fx, midY, midZ, fx, midY - 1.0, midZ + 1.0, 0.73, 0.57, 10, B::tone(glove, 1.1), layer);
-        b.oval(fx, midY - 1.0, midZ + 1.0, 0.57, 0.6, 0.62, glove, layer);
+// Local centimetres: +Z runs from palm to fingertips, +Y faces out of the glove.
+// A grip frame keeps the same reinforcements on the hand as it follows the magazine.
+void gloveMesh(B& b, V3 centre, V3 across, V3 back, V3 reach, RGBA color, int layer, double curl = 1.0) {
+    const RGBA leather = B::tone(color, 0.78), rubber = B::tone(color, 0.55), thread = B::tone(color, 1.28);
+    auto point = [&](double x, double y, double z) {
+        return (centre + across * x + back * y + reach * z) * kCm;
+    };
+    // The grip frames permute the model axes. Keep the small pads cheaper than the palm.
+    auto pad = [&](V3 p, double x, double y, double z, RGBA c, float gloss, int n = 8) {
+        const V3 r = across * x + back * y + reach * z;
+        b.M.gloss = gloss;
+        b.M.ellipsoid(p, B::v(std::abs(r.x), std::abs(r.y), std::abs(r.z)), n, n / 2, c,
+                      -90 * kDeg, 90 * kDeg, layer);
+    };
+    auto link = [&](V3 a, V3 end, double ra, double rb, RGBA c, float gloss) {
+        b.M.gloss = gloss;
+        b.M.cylinder(a, end, ra * kCm, rb * kCm, 9, c, layer, false);
+    };
+    pad(point(0, 0, 0), 3.85, 1.83, 4.28, color, 0.07f, 16);
+    pad(point(0, -1.27, 0.15), 3.25, 0.77, 3.32, leather, 0.21f, 12);
+    pad(point(0, 1.26, 1.42), 3.4, 0.61, 1.42, rubber, 0.13f, 12);
+    // Two rows of raised stitching follow the crown of the back panel.
+    for (double side : {-1., 1.}) {
+        V3 prev{};
+        for (int j = 0; j <= 6; ++j) {
+            const double z = -2.8 + j * 0.64, x = side * (1.28 + j * 0.13);
+            const V3 p = point(x, 1.82 * std::sqrt(1 - x*x/14.82 - z*z/18.32), z);
+            if (j) link(prev, p, 0.058, 0.058, thread, 0.06f);
+            prev = p;
+        }
     }
-    const double side = leftSide ? -1.0 : 1.0;
-    const double tx = cx + side * 3.6;
-    b.cyl(cx + side * 2.8, cy + 0.1, cz + 0.2, tx + side * 0.6, cy + 0.1, cz + 2.6,
-          1.0, 0.72, 10, glove, layer);
-    b.oval(tx + side * 0.6, cy + 0.1, cz + 2.6, 0.72, 0.8, 0.7, glove, layer);
+    constexpr double lengths[] = {0.78, 0.95, 1.0, 0.93};
+    for (int i = 0; i < 4; ++i) {
+        const double x = (i - 1.5) * 1.79, len = lengths[i], r = 0.88 * len;
+        const V3 base = point(x, 0.12, 2.18);
+        const V3 joint = point(x, 0.08 - 0.45 * curl, 2.18 + 2.6 * len);
+        const V3 bend = point(x * 0.96, -2.2 * curl, 2.18 + (4.35 - 1.1 * curl) * len);
+        const V3 tip = point(x * 0.91, -3.46 * curl, 2.18 + (6.0 - 3.42 * curl) * len);
+        pad(base, r, 1.16, 1.25, color, 0.08f);
+        pad(point(x, 1.12, 2.08), r * 0.95, 0.58, 1.04, rubber, 0.14f);
+        link(base, joint, r, r * 0.89, color, 0.08f);
+        pad(joint, r * 0.92, r * 0.94, r * 0.94, leather, 0.21f);
+        link(joint, bend, r * 0.86, r * 0.78, leather, 0.21f);
+        pad(bend, r * 0.8, r * 0.8, r * 0.8, leather, 0.21f);
+        link(bend, tip, r * 0.78, r * 0.73, leather, 0.21f);
+        pad(tip, r * 0.75, r * 0.76, r * 0.76, leather, 0.21f);
+    }
+    const V3 thumb = point(3.82, -1.06, 0.66), end = point(3.52, -2.02, 2.98);
+    link(point(2.31, -0.43, -1.63), thumb, 1.34, 1.02, color, 0.08f);
+    pad(thumb, 1.05, 1.07, 1.08, color, 0.08f);
+    link(thumb, end, 1.02, 0.81, leather, 0.21f);
+    pad(end, 0.82, 0.84, 0.86, leather, 0.21f);
+    b.M.gloss = 0;
 }
 
-// Forearm from a wrist point back toward the shooter, with a glove cuff.
 void forearm(B& b, V3 /*unused*/, double wx, double wy, double wz, double ex, double ey, double ez, double r0, double r1,
              RGBA sleeve, RGBA glove, int layer) {
-    b.cyl(wx, wy, wz, ex, ey, ez, r0, r1, 8, sleeve, layer);
-    // Small irregular folds break up the straight cylinder without widening the whole sleeve.
-    for (double t : {0.19, 0.37, 0.67}) {
-        const double x = wx + (ex - wx) * t, y = wy + (ey - wy) * t, z = wz + (ez - wz) * t;
-        b.cyl(x, y, z, x + (ex - wx) * 0.045, y + (ey - wy) * 0.045, z + (ez - wz) * 0.045,
-              r0 + (r1 - r0) * t + 0.10, r0 + (r1 - r0) * t + 0.05, 12,
-              B::tone(sleeve, t == 0.37 ? 0.91 : 1.08), layer, false);
+    const V3 wrist = B::v(wx, wy, wz), arm = B::v(ex, ey, ez) - wrist;
+    const V3 axis = normalized(arm);
+    const V3 u = normalized(cross(axis, std::abs(axis.y) < .95 ? V3{0,1,0} : V3{1,0,0}));
+    const V3 v = cross(axis, u);
+    // Compressed cloth at the cuff opens into broader, oblique folds toward the elbow.
+    struct Station { double t, ease, bias; };
+    constexpr Station profile[] = {{.125, .13, 0}, {.16, .47, .004}, {.19, .10, .01}, {.22, .55, .017},
+        {.255, .29, .021}, {.287, .04, .024}, {.32, .42, .018}, {.39, .54, -.016}, {.425, .08, -.026},
+        {.47, .34, -.028}, {.56, .55, .012}, {.61, .16, .035}, {.66, .36, .032}, {.78, .41, -.025},
+        {.84, .08, -.04}, {.91, .29, -.024}, {1, .04, 0}, {1.9, .52, 0}};
+    constexpr int sides = 18, rows = sizeof profile / sizeof *profile;
+    V3 p[rows][sides], n[rows][sides];
+    for (int i = 0; i < sides; ++i) {
+        const double a = i * 360.0 / sides * kDeg;
+        for (int j = 0; j < rows; ++j) {
+            const auto s = profile[j];
+            const double t = s.t + s.bias * std::cos(a + s.t * 3);
+            const double r = r0 + (r1 - r0) * std::min(t, 1.) + s.ease * (.87 + .44 * std::sin(2*a + 12*t))
+                           + .09 * std::cos(3*a - 5*t);
+            p[j][i] = wrist + arm * t + (u * std::cos(a) + v * (.94 * std::sin(a))) * (kCm * r);
+            if (j == rows - 1) p[j][i].y -= .12;
+        }
     }
-    // The upper arm carries on past the elbow, so the sleeve never ends in a cut-off stump on screen.
-    b.cyl(ex, ey, ez, ex + (ex - wx) * 0.9, ey + (ey - wy) * 0.9 - 12.0, ez + (ez - wz) * 0.9, r1, r1 * 1.15, 8, sleeve, layer);
-    // Folded cuff and a shaded band of fabric.
-    b.cyl(wx, wy, wz, wx + (ex - wx) * 0.16, wy + (ey - wy) * 0.16, wz + (ez - wz) * 0.16, r0 + 0.35, r0 + 0.45, 8,
-          glove, layer);
-    b.cyl(wx + (ex - wx) * 0.5, wy + (ey - wy) * 0.5, wz + (ez - wz) * 0.5, wx + (ex - wx) * 0.56, wy + (ey - wy) * 0.56,
-          wz + (ez - wz) * 0.56, r0 + 0.5, r0 + 0.55, 8, B::tone(sleeve, 0.72), layer);
+    for (int j = 0; j < rows; ++j) {
+        for (int i = 0; i < sides; ++i) {
+            const V3 along = normalized(p[j][i] - p[std::max(0,j-1)][i]) +
+                             normalized(p[std::min(rows-1,j+1)][i] - p[j][i]);
+            n[j][i] = normalized(cross(p[j][(i+1)%sides] - p[j][(i+sides-1)%sides], along));
+        }
+    }
+    b.M.gloss = .035f;
+    for (int j = 1; j < rows; ++j) {
+        for (int i = 0; i < sides; ++i) {
+            const int k = (i + 1) % sides;
+            const V3 pos[] = {p[j-1][i], p[j-1][k], p[j][k], p[j][i]};
+            const V3 normals[] = {n[j-1][i], n[j-1][k], n[j][k], n[j][i]};
+            const RGBA cloth = B::tone(sleeve, .90 + .19 * (profile[j-1].ease + profile[j].ease));
+            // The bias twists each quad. Cull each triangle by its plane while retaining
+            // the shared smooth normals for shading on both sides of the diagonal.
+            for (int h = 1; h <= 2; ++h) {
+                const V3 tri[] = {pos[0], pos[h], pos[h+1]};
+                const V3 vn[] = {normals[0], normals[h], normals[h+1]};
+                b.M.face(3, tri, vn, cloth, layer);
+                b.M.polys.back().normal = normalized(cross(tri[1] - tri[0], tri[2] - tri[0]));
+            }
+        }
+    }
+    // The gauntlet extends into the palm. A rubber closure cinches it above the rolled hem.
+    auto band = [&](double a, double z, double ra, double rz, RGBA col, float gloss) {
+        b.M.gloss = gloss;
+        b.M.cylinder(wrist + arm*a, wrist + arm*z, (r0+ra)*kCm, (r0+rz)*kCm, sides, col, layer);
+    };
+    band(-.063, .151, -.42, .25, glove, .085f);
+    band(.028, .096, .16, .31, B::tone(glove, .53), .15f);
+    band(.083, .092, .32, .33, B::tone(glove, 1.18), .07f);
+    band(.113, .149, .38, .46, B::tone(sleeve, .76), .04f);
+    b.M.gloss = 0;
 }
 
 // ---- reload animation ----
@@ -1042,15 +1112,26 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     {
         double z0 = 1e18, z1 = -1e18;
         const double tol = 0.0015 * std::max(1.0, len / 0.8);   // (1.5 mm on a gun 80 cm long, in the file's units)
-        for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
-            for (const gltf::Tri& t : *part) {
-                for (const m3::V3& q : t.p) {
-                    if (q.z > zMax - 0.5 * len && std::fabs(q.x) < 0.006 * len && q.y >= sightY - tol) {
-                        z0 = std::min(z0, q.z);
-                        z1 = std::max(z1, q.z);
+        // The post alone first. The protective ears beside it (AK-74, AKM, SAIGA-12) reach nearly as high and stand
+        // further back: counted as the post, they put the dot in the gap between them. Wider only when nothing is there.
+        for (const double half : {0.003 * len, 0.006 * len}) {
+            auto onSightLine = [&](const m3::V3& q) { return std::fabs(q.x) < half && q.y >= sightY - tol; };
+            for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
+                for (const gltf::Tri& t : *part) {
+                    for (const m3::V3& q : t.p) {
+                        if (q.z > zMax - 0.5 * len && onSightLine(q)) z1 = std::max(z1, q.z);
                     }
                 }
             }
+            if (z1 <= -1e17) continue;
+            for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
+                for (const gltf::Tri& t : *part) {
+                    for (const m3::V3& q : t.p) {
+                        if (q.z >= z1 - 0.03 * len && onSightLine(q)) z0 = std::min(z0, q.z);
+                    }
+                }
+            }
+            break;
         }
         if (z1 >= z0) {
             frontRawZ = (z0 + z1) / 2;
@@ -2226,11 +2307,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     out.sightHeight = aimH * kCm;
 
     // ---- hands and arms (layer 1: always drawn over the gun) ----
-    const size_t handsBegin = b.M.polys.size();
     const RGBA gl = p.glove;
     const RGBA sl = p.sleeve;
     if (p.firingHand) {
-        hand(b, {}, 0.4, -9.6, -9.6, 1.9, 4.2, -52, false, gl, 1);
+        gloveMesh(b, {1.55, -9.4, -9.6}, {0,1,0}, {1,0,0}, {0,0,1}, gl, 1);
         forearm(b, {}, 1.4, -11.2, -13.4, 7.5, -22.0, -42.0, 2.6, 3.5, sl, gl, 1);
     }
     {
@@ -2289,29 +2369,13 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const double hx = -1.2 + hdx, hy = -4.4 + hdy;
         hz += hdz;
         // Support hand: palm under the handguard, fingers curling up the side.
-        b.oval(hx, hy, hz, 3.9, 1.9, 5.0, gl, sLayer);
-        b.oval(hx, hy + 1.55, hz, 2.9, 0.38, 3.6, B::tone(gl, 1.12), sLayer);
-        for (int i = 0; i < 4; i++) {
-            const double fz = hz - 3.0 + i * 2.0;
-            b.oval(hx - 3.45, hy + 2.5, fz, 0.35, 1.15, 0.65, B::tone(gl, 1.17), sLayer);
-            b.cyl(hx - 3.4, hy + 0.8, fz, hx - 3.15, hy + 5.5, fz,
-                  0.88, 0.72, 10, gl, sLayer);
-            b.oval(hx - 3.15, hy + 5.5, fz, 0.74, 0.78, 0.74, gl, sLayer);
-            b.cyl(hx - 3.15, hy + 5.5, fz, hx - 2.8, hy + 6.4, fz,
-                  0.72, 0.58, 10, B::tone(gl, 1.1), sLayer);
-            b.oval(hx - 2.8, hy + 6.4, fz, 0.6, 0.6, 0.64, gl, sLayer);
-        }
-        b.cyl(hx + 2.6, hy + 0.4, hz - 2.5, hx + 4.1, hy + 2.0, hz + 0.6,
-              1.0, 0.72, 10, gl, sLayer);
-        b.oval(hx + 4.1, hy + 2.0, hz + 0.6, 0.75, 0.8, 0.74, gl, sLayer);
+        b.oval(hx, hy, hz, 3.75, 1.85, 5.0, gl, sLayer);
+        gloveMesh(b, {hx - 2.55, hy + 1.05, hz}, {0,0,-1}, {-1,0,0}, {0,1,0}, gl, sLayer);
         // The elbow: under the handguard normally; with the hand off the gun the forearm hangs down and back from
         // the hand instead (the gun is turned during a reload, so a fixed elbow would point at the camera).
         const double ex = -14.0 + (hx - 8.0 + 14.0) * away, ey = -16.0 + (hy - 24.0 + 16.0) * away;
         const double ez = hz0 - 38.0 + (hz - 22.0 - (hz0 - 38.0)) * away;
         forearm(b, {}, hx - 1.0, hy - 1.2, hz - 5.4, ex, ey, ez, 2.5, 3.5, sl, gl, sLayer);
-    }
-    for (size_t i = handsBegin; i < b.M.polys.size(); ++i) {
-        b.M.polys[i].surface = 2; // fine fabric and glove grain under per-pixel lighting
     }
 }
 
@@ -2754,11 +2818,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const RGBA gl = p.glove;
     const RGBA sl = p.sleeve;
     if (p.firingHand) {
-        b.boxR(-0.2, -6.2, -4.4, 2.6, 4.2, 3.6, -14, 0, 0, gl, 1);
-        for (int i = 0; i < 3; i++) {
-            b.boxR(0.2, -5.0 - i * 1.9, 0.5, 1.4, 0.82, 1.6, -14, 0, 0, gl, 1);
-        }
-        b.boxR(1.9, -1.4, -2.2, 0.8, 0.85, 3.2, 0, -6, 0, gl, 1);     // thumb along the frame
+        gloveMesh(b, {0.55, -6.2, -4.4}, {0,1,0}, {1,0,0}, {0,0,1}, gl, 1);
         forearm(b, {}, -0.2, -9.0, -7.0, 4.4, -17.5, -30.0, 2.5, 3.4, sl, gl, 1);
     }
     const int sLayer = p.supportBehind ? -1 : 1;
@@ -2793,11 +2853,8 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             hdz = h * (tgt.second + 0.4);
         }
     }
-    b.boxR(-1.6 + hdx, -11.4 + hdy, -0.4 + hdz, 3.0, 1.4, 2.8, -14 * (1.0 - p.supportBlend), 0, 0, gl, sLayer);   // support hand underneath
-    for (int i = 0; i < 3; i++) {
-        b.boxR(-2.4 - i * 0.1 + hdx, -8.0 - i * 1.7 + hdy, 1.0 + hdz, 0.8, 0.9, 1.5, 0, 0, 30, B::tone(gl, 1.1), sLayer);
-    }
-    b.boxR(1.8 + hdx, -7.6 + hdy, -0.6 + hdz, 0.85, 0.9, 2.6, 0, 8, 0, gl, sLayer);
+    b.oval(-1.6 + hdx, -11.4 + hdy, -0.4 + hdz, 3.0, 1.5, 2.9, gl, sLayer);
+    gloveMesh(b, {-2.5 + hdx, -10.5 + hdy, 0.1 + hdz}, {0,0,-1}, {-1,0,0}, {0,1,0}, gl, sLayer);
     forearm(b, {}, -3.0 + hdx, -13.0 + hdy, -2.0 + hdz, -12.0, -22.0, -26.0, 2.5, 3.4, sl, gl, sLayer);
 }
 
@@ -2806,6 +2863,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
 // How shiny each part is: blued steel and polymer catch a highlight, wood a softer one, gloves and sleeves hardly any.
 void finish(m3::Model& m) {
     for (m3::Poly3& q : m.polys) {
+        if (q.layer != 0) q.surface = 2; // fine grain on fabric and leather
         if (q.gloss > 0 || q.emissive) {
             continue;
         }
@@ -3145,6 +3203,14 @@ bool rasterGrenade(int kind, double cx, double cy, double r, double roll, double
     return false;   // all of it behind scenery
 }
 
+m3::Model buildThrowHand(RGBA glove, RGBA sleeve) {
+    B b;
+    gloveMesh(b, {0,0,0}, {1,0,0}, {0,0,-1}, {0,1,0}, glove, 1, .58);
+    forearm(b, {}, 1.7, -3.1, 0, 18, -29, -12, 2.5, 3.5, sleeve, glove, 1);
+    finish(b.M);
+    return std::move(b.M);
+}
+
 m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
     B b;
     const RGBA steel(168, 174, 184), steelDark(104, 110, 120), grip(28, 29, 33);
@@ -3189,11 +3255,7 @@ m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
             break;
     }
     // The gloved hand round the grip and a sleeve running back toward the shoulder.
-    b.boxR(0, 0, -4.2, 2.9, 2.4, 3.8, 0, 0, 0, glove, 1);
-    for (int i = 0; i < 4; i++) {
-        b.boxR(-2.2 + i * 1.5, 1.6, -4.2, 0.7, 0.9, 3.2, 0, 0, 0, B::tone(glove, 1.15), 1);
-    }
-    b.boxR(2.6, -0.4, -2.2, 0.9, 1.0, 2.4, 0, 10, 0, glove, 1);
+    gloveMesh(b, {0, 0, -4.2}, {1,0,0}, {0,1,0}, {0,0,1}, glove, 1);
     forearm(b, {}, 0.2, -1.6, -8.5, 3.4, -11.0, -32.0, 2.5, 3.4, sleeve, glove, 1);
     m3::Model m = std::move(b.M);
     finish(m);

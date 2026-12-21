@@ -1,5 +1,6 @@
 #include "gfx/SoldierGpu.h"
 #include "game/SoldierTypes.h"
+#include "game/PoseMotion.h"
 #include "core/Ragdoll.h"
 
 #include <algorithm>
@@ -25,10 +26,8 @@ M4 pivot(const M4& r,float x,float y,float z) { return mul(mul(trans(x,y,z),r),t
 }
 
 namespace {
-M4 rootFrame(const SoldierPose& p) {
-    return mul(trans(0, 0, -.10f*float(p.crouch) + .004f*std::sin(float(p.idle)*2.4f)),
-               mul(rotX(-.08f*float(p.run)), rotY(.09f*float(p.lean))));
-}
+M4 rootFrame(const SoldierPose& p);
+void poseLegs(float* bones, const SoldierPose& p);
 M4 spineFrame(const SoldierPose& p, const M4& root) {
     return mul(root, pivot(rotZ(.025f*std::sin(float(p.walk)) + .018f*std::sin(float(p.idle))), 0,0,1.03f));
 }
@@ -41,20 +40,14 @@ w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, 
                      float floorZ, float facing, float height) {
     w3d::SkinActor a;
     a.x=x; a.y=y; a.z=floorZ; a.facing=facing; a.height=height/1.66f;
-    const float gait=static_cast<float>(pose.walk), run=static_cast<float>(pose.run);
-    const float crouch=static_cast<float>(pose.crouch);
-    const float stride=(0.35f+0.25f*run)*static_cast<float>(pose.speed01);
+    const float gait = float(pose.walk);
     M4 b[w3d::kSoldierBones];
     b[0] = rootFrame(pose);
     b[1] = spineFrame(pose, b[0]);
     b[2]=mul(b[1],pivot(rotZ(-0.03f*std::sin(gait)),0,0,1.52f));
     for (int side=0;side<2;side++) {
         const float sign=side==0?1.0f:-1.0f;
-        const int arm=side==0?3:6, leg=side==0?9:12;
-        const float legSwing=sign*std::sin(gait)*stride;
-        b[leg]=mul(b[0],pivot(rotX(legSwing+0.28f*crouch),sign*0.101f,0.005f,0.866f));
-        b[leg+1]=mul(b[leg],pivot(rotX(-std::max(0.0f,-legSwing)*0.65f-0.55f*crouch),sign*0.143f,0.037f,0.474f));
-        b[leg+2]=mul(b[leg+1],pivot(rotX(-legSwing*0.15f),sign*0.181f,0.022f,0.069f));
+        const int arm=side==0?3:6;
         // Carried poses are solved from the attachment after the torso is posed.
         const M4 shoulder = rotY(sign * (pose.handsUp ? -HU_S : 0.48f));
         b[arm]=mul(b[1],pivot(shoulder,sign*0.17f,0.019f,1.32f));
@@ -64,6 +57,7 @@ w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, 
     }
     for (int i=0;i<w3d::kSoldierBones;i++)
         std::copy(b[i].m,b[i].m+16,a.bones.begin()+i*16);
+    poseLegs(a.bones.data(), pose);
     if (pose.armed && !pose.handsUp) poseHands(a.bones.data(), pose);
     else openHands(a.bones.data());
     a.style = style(look);
@@ -178,6 +172,43 @@ void openHands(float* bones) {
 constexpr V wristOffset[] = {{.039f, .202f, -.111f}, {-.062f, .404f, -.086f}};
 V add(V a, V b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
 V mirror(V v, int side) { return {side ? -v.x : v.x, v.y, v.z}; }
+V ankleTarget(const SoldierPose& p, int side) {
+    const auto foot = motion::step(p.walk + (side ? 0 : cfg::kPi), p.speed01, p.run);
+    return add(mirror(kAnkle, side), {float(1.66 * foot.travel * p.stepRight),
+                                      float(1.66 * foot.travel * p.stepForward), float(1.66 * foot.lift)});
+}
+
+M4 rootFrame(const SoldierPose& p) {
+    const M4 tilt = pivot(mul(rotX(-.08f*float(p.run)), rotY(.09f*float(p.lean))), 0, 0, kHip.z);
+    float drop = -.10f*float(p.crouch) + .004f*std::sin(float(p.idle)*2.4f);
+    drop -= float(p.speed01 * (.018 + .024*p.run) * (1 - .5*std::cos(2*p.walk)));
+    const float reach = len(sub(kKnee,kHip)) + len(sub(kAnkle,kKnee)) - .001f;
+    for (int side = 0; side < 2; ++side) {
+        const V d = sub(ankleTarget(p,side), through(tilt.m,mirror(kHip,side)));
+        drop = std::min(drop, d.z + std::sqrt(std::max(0.f, reach*reach - d.x*d.x - d.y*d.y)));
+    }
+    return mul(trans(0,0,drop), tilt);
+}
+
+// Rigid two-link IK in bind metres. Keep each sole level through stance.
+void poseLegs(float* bones, const SoldierPose& p) {
+    for (int side = 0; side < 2; ++side) {
+        const int leg = side ? 12 : 9;
+        const V h = mirror(kHip,side), k = mirror(kKnee,side), a = mirror(kAnkle,side);
+        const V hip = through(bones,h), ankle = ankleTarget(p,side);
+        const V d = sub(ankle,hip), dir = unit(d);
+        const float thigh = len(sub(k,h)), shin = len(sub(a,k));
+        const float along = (thigh*thigh - shin*shin + dot(d,d)) / std::max(.0001f,2*len(d));
+        const V pole = mirror({.12f,1,0},side);
+        const V bend = unit(sub(pole,scale(dir,dot(dir,pole))));
+        const V knee = add(add(hip,scale(dir,along)),scale(bend,std::sqrt(std::max(0.f,thigh*thigh-along*along))));
+        bone(bones+16*leg,h,hip,between(unit(sub(k,h)),unit(sub(knee,hip))));
+        bone(bones+16*(leg+1),k,knee,between(unit(sub(a,k)),unit(sub(ankle,knee))));
+        const M4 foot = trans(ankle.x-a.x,ankle.y-a.y,ankle.z-a.z);
+        std::copy_n(foot.m,16,bones+16*(leg+2));
+    }
+}
+
 M4 carry(const SoldierPose& p) {
     const float raise = std::clamp(float(p.raise), 0.f, 1.f);
     const float sp = std::clamp(float(p.speed01), 0.f, 1.f);

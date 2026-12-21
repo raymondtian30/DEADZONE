@@ -279,6 +279,9 @@ struct GameTest {
     double shakeNow() const { return game.trauma; }
     void blastEffect(double x, double y, double size) { game.addBlastEffect(x, y, size); }
     double shownShake() const { return game.shownShake(); }
+    camfeel::CameraOffset cameraFeelNow() const { return game.cameraFeelOffset(); }
+    const camfeel::State& camFeelState() const { return game.camFeel_; }
+    void confirmHitFeel(bool head, bool kill) { game.camFeel_.confirmHit(head, kill); }
     double& suppressionLevel() { return game.suppressionLevel; }
     double suppressionSpread() const { return suppression::spreadScale(game.suppressionLevel); }
     lens::Params lensParams() const { return game.lensParams(); }
@@ -642,6 +645,9 @@ struct GameTest {
     std::vector<Car>& groundCars() { return game.levels[0].cars; }
     const Game::LevelData& groundLevel() const { return game.levels[0]; }
     double groundWallHit(double x0, double y0, double x1, double y1, double h) { return game.groundWallHit(x0, y0, x1, y1, h); }
+    double otherFloorWallHit(int level, double x0, double y0, double x1, double y1, double h) {
+        return game.otherFloorWallHit(level, x0, y0, x1, y1, h);
+    }
     void setPitch(double p) { game.player.pitch = p; }
     std::vector<Bullet>& playerBullets() { return game.bullets; }
     w3d::MeshData meshWithGroundBelow() {
@@ -1090,7 +1096,7 @@ struct GameTest {
     std::array<float, ambient::BED_COUNT> ambientBeds() const { return game.ambientBedLevels(); }
     void setEnvironment(int time, int weather) { game.envResolved = {time, weather}; game.envLook = env::look(game.envResolved); }
     void setIndoorMix(double v) { game.rainIndoor = v; }
-    const env::Look& envLook() { return game.envLook; }
+    env::Look& envLook() { return game.envLook; }
     void noise(double db) { game.playerNoise(db, sound::Category::Footstep, "TEST"); }
     void utilKey(int idx) { game.utilityKey(idx); }
     void release() { game.releaseTrigger(); }

@@ -46,4 +46,14 @@ inline float puddle(float x, float y, float z) {
     return smoothstep(0.52f, 0.68f, low);
 }
 
+// #1141: how strongly the far rain sheets draw. They no longer fade with the camera's shelter: the shader skips every
+// sheet segment that lies inside a building (the zone grid's indoor flag), so rain keeps falling outside a window or
+// doorway while the room itself stays dry. Shelter still drives the drops near the eye, the audio and the lens. An
+// upper floor or a basement keeps the old fade: the zone test there covers only the ground floor.
+inline float rainSheet(float rain, int levelKind, double indoor) {
+    if (!(rain > 0.0f)) return 0.0f;
+    if (levelKind != 0) return static_cast<float>(rain * std::max(0.0, 1.0 - 2.0 * indoor));
+    return rain;
+}
+
 } // namespace worldwet

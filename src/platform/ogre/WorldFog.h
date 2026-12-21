@@ -4,12 +4,11 @@
 // for the headless suite: `amount` and `colour` are the shader's formulas, kept here so a test can hold them to
 // legacy's (World3D.cpp kMainFs) and to env::Look::fogAmount.
 //
-// Legacy fogs in display space: col = mix(col, fogC, fogA), with
+// Fog mixes in linear light: col = mix(col, fogC, fogA), with
 //   fogA = min(fogMax, dist * fogPerUnit * heightK / exp(-max(eyeZ, -50) / 260))
 //   heightK = 260 * (exp(-zE / 260) - exp(-zP / 260)) / (zP - zE)   (exp(-zE / 260) when |zP - zE| <= 1)
 //   fogC = fog + sunCol * 0.45 * max(dot(ray, sun), 0)^6
-// where zE, zP are the eye's and the point's heights, floored at -50. PBS writes linear light to an sRGB target, so the
-// piece encodes its colour to display values (exact sRGB), mixes, and decodes again.
+// where zE, zP are the eye's and the point's heights, floored at -50. Tone mapping follows the mix.
 
 #include "OgreSpace.h"
 
@@ -23,12 +22,12 @@ constexpr float kFloor = -50.0f;         // heights below this count as -50
 
 // What the piece reads from the pass buffer, besides the view-space position.
 struct Params {
-    float fog[3];          // display colour
+    float fog[3];          // linear colour
     float perUnit;         // fraction per unit of distance at eye height
     float max;             // the cap
     float eyeZ;            // game z of the eye
     ogrespace::V3 sun;     // OGRE space, towards the sun, unit length
-    float sunCol[3];       // display colour
+    float sunCol[3];       // linear colour
 };
 
 inline Params fromView(const w3d::View& v) {
@@ -52,14 +51,14 @@ inline float amount(const Params& p, float dist, float rise) {
     return std::min(p.max, dist * p.perUnit * heightK / eyeDensity);
 }
 
-// The fog's display colour along a unit ray (OGRE space): brighter toward the sun.
+// The fog's linear colour along a unit ray (OGRE space): brighter toward the sun.
 inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
     const double toward = std::max(0.0, ray.x * p.sun.x + ray.y * p.sun.y + ray.z * p.sun.z);
     const float glow = float(0.45 * std::pow(toward, 6.0));
     for (int c = 0; c < 3; ++c) out[c] = p.fog[c] + p.sunCol[c] * glow;
 }
 
-// Exact sRGB, as the piece converts PBS's linear output for legacy's display-space mix.
+// Exact sRGB, for display-authored effects and readback checks.
 inline float encode(float linear) {
     linear = std::max(0.0f, linear);
     return linear <= 0.0031308f ? 12.92f * linear : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
@@ -73,7 +72,7 @@ inline void apply(const Params& p, const ogrespace::V3& ray, float dist, const f
     const float a = amount(p, dist, float(ray.y) * dist);   // OGRE y is game z
     float c[3];
     colour(p, ray, c);
-    for (int k = 0; k < 3; ++k) out[k] = decode(encode(in[k]) + (c[k] - encode(in[k])) * a);
+    for (int k = 0; k < 3; ++k) out[k] = in[k] + (c[k] - in[k]) * a;
 }
 
 // The pass-buffer block the piece reads (dzFog, dzSun, dzSunCol; see DeadzoneWorld_piece_all.metal), after the

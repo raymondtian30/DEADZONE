@@ -191,7 +191,11 @@ struct Audio::Impl {
     float musicWanted[music::LAYER_COUNT] = {};
     // A layer's buffer takes a moment to synthesise: every layer is made on worker threads as soon as music is first
     // asked for, so a fight's layer is ready before the fight (no hitch on the frame it starts).
+    // Set by shutdown: the loops check it so a future's destructor never waits out a synthesis on quit (#886).
+    // Declared before the jobs so it outlives them.
+    std::atomic<bool> cancelJobs{false};
     std::future<std::vector<int16_t>> musicJob[music::LAYER_COUNT];
+    bool musicFailed[music::LAYER_COUNT] = {};   // build failed: do not re-synthesise it on every setMusic call
     std::future<std::vector<int16_t>> stingJob[music::STING_COUNT];   // (the stingers too)
     std::vector<int16_t> stingData[music::STING_COUNT];
     int stingRequests[music::STING_COUNT] = {};
@@ -287,6 +291,21 @@ void Audio::init(const std::string& assetsDir) {
 }
 
 void Audio::shutdown() {
+    // Stop any music synthesis in flight and clear its futures: destroying a std::async future waits for its task,
+    // so quitting would otherwise hang until every layer had finished (#886).
+    impl_->cancelJobs.store(true, std::memory_order_relaxed);
+    for (auto& job : impl_->musicJob) {
+        if (job.valid()) {
+            job.wait();
+            job = {};
+        }
+    }
+    for (auto& job : impl_->stingJob) {
+        if (job.valid()) {
+            job.wait();
+            job = {};
+        }
+    }
     if (!impl_->ready) {
         return;
     }
@@ -381,6 +400,9 @@ void Audio::update() {
         std::future<std::vector<int16_t>>& job = impl_->musicJob[l];
         if (!b.built && job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             buildMusic(l, job.get());
+            if (!b.built) {
+                impl_->musicFailed[l] = true;
+            }
         }
         if (b.built) {
             b.target = impl_->musicWanted[l] * impl_->channelVol[audiomix::CH_MUSIC];
@@ -943,7 +965,7 @@ double drum(double u, double lo, double hi, double decay) {
 
 // One music layer as a mono loop: kMusicPeriod seconds of a pattern that repeats exactly, plus `overlap` more, the
 // ends faded so two plays overlapping by `overlap` join seamlessly. D minor throughout.
-std::vector<int16_t> synthMusic(int layer, double overlap) {
+std::vector<int16_t> synthMusic(int layer, double overlap, const std::atomic<bool>* cancel) {
     const int period = static_cast<int>(kMusicPeriod * kMusicRate);
     const int n = period + static_cast<int>(overlap * kMusicRate);
     // A period of noise, smoothed and high-passed in a ring (twice round, so the filters have settled where it wraps).
@@ -954,6 +976,7 @@ std::vector<int16_t> synthMusic(int layer, double overlap) {
         double lp = 0, lp2 = 0;
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < period; i++) {
+                if (cancel && (i & 1023) == 0 && cancel->load(std::memory_order_relaxed)) return {};
                 lp += (noise[static_cast<size_t>(i)] - lp) * 0.04;
                 lp2 += (noise[static_cast<size_t>(i)] - lp2) * 0.5;
                 if (pass == 1) hiss[static_cast<size_t>(i)] = noise[static_cast<size_t>(i)] - lp2;   // the top end
@@ -963,6 +986,7 @@ std::vector<int16_t> synthMusic(int layer, double overlap) {
     }
     std::vector<double> v(static_cast<size_t>(n), 0.0);
     for (int i = 0; i < n; i++) {
+        if (cancel && (i & 1023) == 0 && cancel->load(std::memory_order_relaxed)) return {};
         const double t = static_cast<double>(i) / kMusicRate;
         const double air = noise[static_cast<size_t>(i % period)], top = hiss[static_cast<size_t>(i % period)];
         double x = 0;
@@ -1055,13 +1079,14 @@ std::vector<int16_t> synthMusic(int layer, double overlap) {
 
 // A one-shot cue: SPOTTED a low hit and a clashing stab, CLEAR a D major chord that resolves, DEATH a minor chord
 // sinking away.
-std::vector<int16_t> synthStinger(int which) {
+std::vector<int16_t> synthStinger(int which, const std::atomic<bool>* cancel) {
     const double len = which == music::STING_SPOTTED ? 2.6 : which == music::STING_CLEAR ? 3.6 : 4.5;
     const int n = static_cast<int>(len * kMusicRate);
     std::vector<double> v(static_cast<size_t>(n), 0.0);
     Rng rng(7500 + static_cast<uint64_t>(which));
     double sink = 0;   // DEATH: the chord's phase, gliding two semitones down
     for (int i = 0; i < n; i++) {
+        if (cancel && (i & 1023) == 0 && cancel->load(std::memory_order_relaxed)) return {};
         const double t = static_cast<double>(i) / kMusicRate;
         double x = 0;
         if (which == music::STING_SPOTTED) {
@@ -1108,13 +1133,13 @@ void Audio::setMusic(int layer, float volume) {
         return;
     }
     for (int l = 0; l < music::LAYER_COUNT; l++) {   // the first call starts every layer (update() picks them up)
-        if (!impl_->music[l].built && !impl_->musicJob[l].valid()) {
-            impl_->musicJob[l] = std::async(std::launch::async, synthMusic, l, Impl::kMusicOverlap);
+        if (!impl_->music[l].built && !impl_->musicFailed[l] && !impl_->musicJob[l].valid()) {
+            impl_->musicJob[l] = std::async(std::launch::async, synthMusic, l, Impl::kMusicOverlap, &impl_->cancelJobs);
         }
     }
     for (int w = 0; w < music::STING_COUNT; w++) {
         if (impl_->stingData[w].empty() && !impl_->stingJob[w].valid()) {
-            impl_->stingJob[w] = std::async(std::launch::async, synthStinger, w);
+            impl_->stingJob[w] = std::async(std::launch::async, synthStinger, w, &impl_->cancelJobs);
         }
     }
 }
@@ -1155,7 +1180,7 @@ void Audio::playStinger(int which, float volume) {
     }
     std::vector<int16_t>& data = impl_->stingData[which];
     if (data.empty()) {
-        data = impl_->stingJob[which].valid() ? impl_->stingJob[which].get() : synthStinger(which);
+        data = impl_->stingJob[which].valid() ? impl_->stingJob[which].get() : synthStinger(which, nullptr);
     }
     Wave w{};
     w.frameCount = static_cast<unsigned int>(data.size());
@@ -1170,4 +1195,28 @@ void Audio::playStinger(int which, float volume) {
     SetSoundVolume(s, std::min(1.0f, volume));
     PlaySound(s);
     impl_->tones.push_back(s);
+}
+
+void Audio::startMusicJobsForTest() {
+    for (int l = 0; l < music::LAYER_COUNT; l++) {
+        if (!impl_->music[l].built && !impl_->musicJob[l].valid()) {
+            impl_->musicJob[l] = std::async(std::launch::async, synthMusic, l, Impl::kMusicOverlap, &impl_->cancelJobs);
+        }
+    }
+    for (int w = 0; w < music::STING_COUNT; w++) {
+        if (impl_->stingData[w].empty() && !impl_->stingJob[w].valid()) {
+            impl_->stingJob[w] = std::async(std::launch::async, synthStinger, w, &impl_->cancelJobs);
+        }
+    }
+}
+
+int Audio::pendingMusicJobs() const {
+    int n = 0;
+    for (const auto& job : impl_->musicJob) {
+        if (job.valid()) ++n;
+    }
+    for (const auto& job : impl_->stingJob) {
+        if (job.valid()) ++n;
+    }
+    return n;
 }

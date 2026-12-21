@@ -34,8 +34,6 @@ public:
     // F01: the game's height fog. Off unless set: fixtures that compare colours were recorded without it; the game
     // (main.mm) turns it on, and W08 times frames both ways.
     void setFog(bool enabled) { fogOn_ = enabled; }
-    // F04a: sum legacy's light terms before linearising them (docs/ogre/F04-colour.md). Off unless set, like the fog.
-    void setLegacyLightSum(bool enabled) { lightSum_ = enabled; }
     // F06: the macOS GL3Plus harness only (GLSL 3.30 there): strip `const` (dz_glsl_no_const).
     void setGlslNoConst(bool enabled) { glslNoConst_ = enabled; }
 
@@ -64,12 +62,12 @@ private:
     Ogre::Root& root_;
     Grid paint_, zones_;
     int paintLayers_ = 2;
-    float storey_ = 0, torch_ = 0, ambIn_[3]{}, sunShadow_ = 1;
+    float exposure_ = 1, storey_ = 0, torch_ = 0, ambIn_[3]{}, sunShadow_ = 1;
     worldfog::Params fog_{};
     worldsky::Params sky_{};
     float eye_[3]{};   // game space (F02c)
     float wet_[worldwet::kFloats]{};   // F02d/e
-    bool fogOn_ = false, lightSum_ = false, glslNoConst_ = false;
+    bool fogOn_ = false, glslNoConst_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
 };
 } // namespace platform

@@ -16,6 +16,13 @@ namespace platform {
 
 constexpr const char* kLensFrame = "dz_frame";
 
+constexpr const char* kLensDepth = "dz_world_depth";
+struct PostQuality {
+    bool enabled = false;
+    float nearZ = 0, farZ = 0, projectionY = 0;
+    bool reverse = false;
+};
+
 class MetalLens {
 public:
     MetalLens();
@@ -25,7 +32,8 @@ public:
     // Draws `frame` (an id<MTLTexture>, the offscreen world) into `window` (the drawable) on `commandBuffer`, through
     // the lens `p`. logicalW/H: the view's size in logical pixels (the blur and grain scale with it).
     void draw(void* device, void* commandBuffer, void* frame, void* window, const lens::Params& p, int logicalW,
-              int logicalH);
+              int logicalH, bool smooth);
+    void contacts(void* device, void* commandBuffer, void* frame, void* depth, PostQuality quality);
     // F05e: legacy's aim focus (Game::applyAimFocus) on the world frame before the held item is drawn over it: a
     // quarter-size copy (4 x 4 logical pixel averages, two 3-tap box passes each way) blended over the sharp picture
     // by distance from the middle, `strength` (ads x 0.6) at the edge. In display values, as legacy's worldRgba.

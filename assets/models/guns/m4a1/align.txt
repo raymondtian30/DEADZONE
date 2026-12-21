@@ -2,7 +2,7 @@ rotate_y 180
 scale_cm 100
 body_tris 12000
 rail_top 0.045
-sight_y 0.09
+sight_y 0.0828
 rail_z0 0.105
 rail_z1 0.272
 rail_side 0.031

@@ -146,7 +146,7 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
     aimBarrelAtCrosshair(hip, gun);
     const gunmodel::Pose ads = gunmodel::adsPose(player.slotWeapon[player.weapon], gun);
-    const double a = ads01;
+    const double a = motion::ease(ads01);
     V3 pos = hip.pos + (ads.pos - hip.pos) * a;
     double yaw = hip.yaw + (ads.yaw - hip.yaw) * a;
     double pitch = hip.pitch + (ads.pitch - hip.pitch) * a;
@@ -168,9 +168,11 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     }
 
     // Recoil: back along the bore and the muzzle climbs.
-    pos.z -= recoil * 0.0036;
-    pitch += recoil * 0.0048;   // +pitch lifts the muzzle (y' = y cos + z sin), so the front of the gun climbs, not the stock
-    pos.y += recoil * 0.0008;
+    // Keep immediate shot response, then let the stock settle into the shoulder.
+    const double kick = .65 * recoil + .35 * gunKick.x;
+    pos.z -= kick * 0.0036 + gunDrive.v * .0012 * (1 - a);
+    pitch += kick * 0.0048;   // +pitch lifts the muzzle (y' = y cos + z sin), so the front of the gun climbs, not the stock
+    pos.y += kick * 0.0008;
 
     // Equipping a utility: the gun drops away and tips. A reload brings it round toward the middle of the screen,
     // canted, so the magazine well or loading port faces you and the rounds can be seen going in.
@@ -195,7 +197,10 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
 
     // Sprinting: the gun is carried low and canted (#132).
     {
-        const double s = sprint01 * (1.0 - a);
+        const double s = motion::ease(sprint01) * (1.0 - a);
+        pitch -= .105 * s;
+        yaw += .08 * s;
+        roll += bobX * .003 * s * settings_.viewBob;
         pos.x -= 0.02 * s;
         pos.y -= 0.05 * s;
         roll += bal::SPRINT_GUN_ROLL * s;
@@ -441,14 +446,24 @@ muzzleflash::Shape Game::flashShape() const {
 // the sights; turned and sized as the shot picked; bigger for shotguns and big rifles.
 void Game::muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const {
     out.clear();
-    if (muzzle <= 0) {
+    if (muzzle <= 0 && sinceShot >= muzzleflash::smokeLife) {
         return;
     }
     const loadout::WeaponDef& wd = wdef();
     const double big = wd.style == loadout::GunStyle::Shotgun ? 1.5 : wd.style == loadout::GunStyle::Sniper ? 1.35 : 1.0;
     const m3::V3 fwd = m3::normalized(xf.r.mul({0, 0, 1}));
     const m3::V3 up = m3::normalized(xf.r.mul({0, 1, 0}));
-    muzzleflash::build(flashShape(), xf.apply(gun.muzzle), fwd, up, flashRot_, flashScale_, big, out);
+    muzzleflash::build(flashShape(), xf.apply(gun.muzzle), fwd, up, flashRot_, flashScale_, big, out, sinceShot, muzzle > 0);
+    // Both flash passes bypass shading. After ignition only cold smoke remains.
+    if (muzzle <= 0 && !out.empty()) {
+        const auto light = heldLight(xf.apply(gun.muzzle));
+        auto shade = [&](int channel, int i) {
+            const double fill = light.ambient * light.ambCol[i] + (1 - light.ambient) * light.key[i];
+            return int(channel * std::clamp(fill * light.brightness, 0.12, 1.0));
+        };
+        const RGBA tint(shade(200, 0), shade(196, 1), shade(188, 2));
+        for (auto& v : out) v.c = tint.withAlpha(v.c.a);
+    }
 }
 
 Game::ViewmodelSetup Game::viewmodelSetup() const {
@@ -476,9 +491,10 @@ bool Game::heldItem(HeldItem& out) const {
         const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
         const RGBA sleeve(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18),
                           std::min(255, u.uniformDark.b + 18));
-        const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b};
+        const RGBA glove = cosmetics::gloveColor(profile_.gloves);
+        const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b, glove.r, glove.g, glove.b};
         if (meleeMeshKey_.size() != sizeof key || std::memcmp(meleeMeshKey_.data(), key, sizeof key) != 0) {
-            meleeModel_ = gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve);
+            meleeModel_ = gunmodel::buildMelee(player.melee, glove, sleeve);
             meleeMesh_ = heldgun::build(meleeModel_, false);
             meleeMeshKey_.assign(key, key + sizeof key);
         }
@@ -503,7 +519,7 @@ bool Game::heldItem(HeldItem& out) const {
     std::copy_n(vs.light.key, 3, out.light.key);
     std::copy_n(vs.light.ambCol, 3, out.light.ambCol);
     // Aimed, legacy paints the muzzle flash first and the gun over it (drawViewmodel): a disc at the muzzle, behind it.
-    if (muzzle > 0 && ads01 > 0.25) {
+    if ((muzzle > 0 || sinceShot < muzzleflash::smokeLife) && ads01 > 0.25) {
         const m3::V3 tip = vs.xf.apply(vs.gun->muzzle);
         if (tip.z > vs.cam.nearZ) {
             auto toModelRay = [&](m3::V3 v, RGBA col) {   // view space to the gun's model space (mirrored z)

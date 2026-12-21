@@ -5,6 +5,8 @@
 #include "FirstPerson.h"
 #include "OgreSpace.h"
 #include "MaterialImages.h"
+#include "MaterialCache.h"
+#include "ModelDetail.h"
 #include "gfx/ProceduralMaterial.h"
 #include "StbImages.h"
 #include "WorldGroups.h"
@@ -157,26 +159,49 @@ void OgreWorld::makeSky() {
 
 // V14c: a cache file is written under a name of its own and renamed into place, so another running instance (two
 // capture runs share the cache) never reads a half-written PNG.
-static bool writeCached(const std::string& path, const platform::Image& image) {
+static bool writeCached(const std::string& path, const platform::Image& image, const std::string& key) {
     const std::string tmp = path + ".tmp" + std::to_string(::getpid());
     std::error_code ec;
     if (!platform::StbImages().writePng(tmp, image)) {
         std::filesystem::remove(tmp, ec);   // a partial file
         return false;
     }
+    const auto digest = materialcache::fingerprint(tmp);
     std::filesystem::rename(tmp, path, ec);
+    if (!ec) materialcache::publish(path, key, digest);
     const bool ok = !ec;   // (remove below reuses ec)
     if (!ok) std::filesystem::remove(tmp, ec);
     return ok;
 }
 
+// Only split a packed JPEG when first needed or when the source changes.
+// Missing sources must fall back even if an older conversion is still cached.
+static bool cacheScanSurface(const std::filesystem::path& source, const std::string& base) {
+    const std::string prefix = ogrepaths::textureCache() + "/" + base;
+    const std::string xy = prefix + "_xy.png", roughPath = prefix + "_rough.png";
+    const auto fingerprint = materialcache::fingerprint(source.string());
+    if (fingerprint.empty()) return false;
+    // Bump the revision when unpackSurface changes.
+    const auto key = "scan-v1-" + fingerprint;
+    if (materialcache::hit(xy, key) && materialcache::hit(roughPath, key)) return true;
+    auto normal = platform::StbImages().decode(source.string());
+    if (!normal) return false;
+    platform::Image rough{normal->width, normal->height, {}};
+    matimages::unpackSurface(normal->pixels, rough.pixels);
+    return writeCached(xy, *normal, key) && writeCached(roughPath, rough, key);
+}
+
 std::string OgreWorld::paintedPhoto(const std::string& material) {
     const std::string file = material + "_painted.png";
     const std::string path = ogrepaths::textureCache() + "/" + file;
-    if (auto image = platform::StbImages().decode("assets/textures/" + material + "_color.png")) {
+    const std::string source = "assets/textures/" + material + "_color.png";
+    const auto fingerprint = materialcache::fingerprint(source);
+    const auto key = "paint-v1-" + fingerprint;
+    if (!fingerprint.empty() && materialcache::hit(path, key)) return file;
+    if (auto image = platform::StbImages().decode(source)) {
         platform::Image grey{image->width, image->height,
                              matimages::paintedAlbedo(image->pixels.data(), size_t(image->width) * image->height)};
-        if (!writeCached(path, grey))
+        if (!writeCached(path, grey, key))
             std::fprintf(stderr, "OgreWorld: could not write %s\n", path.c_str());
     }
     return file;
@@ -186,27 +211,39 @@ std::string OgreWorld::paintedPhoto(const std::string& material) {
 // separately, whereas the legacy renderer packs its inverse in normal alpha.
 static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre::HlmsSamplerblock& sampler) {
     constexpr int size = w3d::procedural::kTex;
-    platform::Image albedo{size, size, std::vector<uint8_t>(size * size * 4)};
-    platform::Image normal = albedo;
-    w3d::procedural::generate(mat, albedo.pixels.data(), normal.pixels.data());
-    auto bind = [&](Ogre::PbsTextureTypes slot, const char* suffix, const platform::Image& image) {
-        std::string file = std::string("dz_proc_") + w3d::kMatName[mat] + suffix + ".png";
-        if (!writeCached(ogrepaths::textureCache() + "/" + file, image))
-            throw std::runtime_error("Could not write procedural texture " + file);
-        db->setTexture(slot, file, &sampler);
-    };
-    bind(Ogre::PBSM_DIFFUSE, "_color", albedo);
+    // Bump the revision when the procedural recipe or channel conversion changes.
+    const auto key = "proc-v2-" + std::to_string(mat) + "-" + std::to_string(size);
+    const std::string base = std::string("dz_proc_") + w3d::kMatName[mat];
+    const std::string files[] = {base + "_color.png", base + "_normal.png", base + "_rough.png"};
+    const Ogre::PbsTextureTypes slots[] = {Ogre::PBSM_DIFFUSE, Ogre::PBSM_NORMAL, Ogre::PBSM_ROUGHNESS};
+    const int count = mat == w3d::kFoliage ? 1 : 3;
+    const auto dir = ogrepaths::textureCache() + "/";
+    bool missing[3] = {};
+    for (int i = 0; i < count; ++i) missing[i] = !materialcache::hit(dir + files[i], key);
+    if (missing[0] || missing[1] || missing[2]) {
+        platform::Image images[3];
+        images[0] = {size, size, std::vector<uint8_t>(size * size * 4)};
+        images[1] = images[0];
+        auto& normal = images[1].pixels;
+        w3d::procedural::generate(mat, images[0].pixels.data(), normal.data());
+        if (missing[2]) images[2] = images[1];
+        for (size_t i = 0; count == 3 && i < normal.size(); i += 4) {
+            if (missing[2]) {
+                std::fill_n(&images[2].pixels[i], 3, 255 - normal[i + 3]);
+                images[2].pixels[i + 3] = 255;
+            }
+            normal[i + 3] = 255;
+        }
+        for (int i = 0; i < count; ++i)
+            if (missing[i] && !writeCached(dir + files[i], images[i], key))
+                throw std::runtime_error("Could not write procedural texture " + files[i]);
+    }
+    for (int i = 0; i < count; ++i) db->setTexture(slots[i], files[i], &sampler);
     if (mat == w3d::kFoliage) {
-        db->setRoughness(1.0f - normal.pixels[3] / 255.0f);
-        return;   // Leaf bumps are already in the colour. Light the plane normal.
+        const auto gloss = static_cast<uint8_t>(w3d::procedural::texelOf(mat, 0, 0).gloss * 255);
+        db->setRoughness(1.0f - gloss / 255.0f);
+        return;
     }
-    platform::Image roughness = normal;
-    for (size_t i = 0; i < normal.pixels.size(); i += 4) {
-        std::fill_n(&roughness.pixels[i], 3, 255 - normal.pixels[i + 3]);
-        normal.pixels[i + 3] = roughness.pixels[i + 3] = 255;
-    }
-    bind(Ogre::PBSM_NORMAL, "_normal", normal);
-    bind(Ogre::PBSM_ROUGHNESS, "_rough", roughness);
     db->setRoughness(1.0f);
 }
 
@@ -234,6 +271,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         const int mat = std::atoi(name.c_str() + std::strlen("world/mat/"));
         const bool photo = mat >= 0 && mat < w3d::kMatCount && w3d::kPhotoScale[mat] > 0;
         if (photo) {
+            db->setMetalness(w3d::metalness(mat));
             // OGRE's own loader (as in S11): a resource location for assets/textures, and the painted photos'
             // grey versions written once to build/ogre-textures.
             const std::string name = w3d::kMatName[mat];
@@ -276,7 +314,9 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         cutout();
     } else if (starts("world/model/") || starts("world/model-cutout/")) {
         const bool modelCutout = starts("world/model-cutout/");
-        const std::filesystem::path path = name.substr(modelCutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
+        std::string asset = name.substr(modelCutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
+        const bool packed = asset.rfind("packed/", 0) == 0;
+        const std::filesystem::path path = packed ? asset.substr(7) : asset;
         // The model's folder joins the resource group the first time one of its textures is used.
         const std::string folder = path.parent_path().string();
         auto& resources = Ogre::ResourceGroupManager::getSingleton();
@@ -286,6 +326,16 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         }
         db->setTexture(Ogre::PBSM_DIFFUSE, path.filename().string(), &clamp);
         db->setRoughness(0.7f);   // legacy: no normal map, gloss 0.3
+        if (packed) {
+            const std::string stem = path.stem().string();
+            const auto source = path.parent_path() / (stem.substr(0, stem.size() - 2) + "_n.jpg");
+            const std::string base = "dz_scan_" + stem;
+            if (cacheScanSurface(source, base)) {
+                db->setTexture(Ogre::PBSM_NORMAL, base + "_xy.png", &clamp);
+                db->setTexture(Ogre::PBSM_ROUGHNESS, base + "_rough.png", &clamp);
+                db->setRoughness(1.0f);
+            }
+        }
         if (modelCutout) cutout();
     } else {
         db->setRoughness(0.8f);
@@ -303,6 +353,14 @@ OgreWorld::~OgreWorld() {
     soldiers_.clear();
     for (auto& [look, mesh] : soldierMeshes_) Ogre::MeshManager::getSingleton().remove(mesh);
     soldierMeshes_.clear();
+    for (auto& pool : coverPools_) {
+        for (auto& slot : pool.slots) {
+            slot.node->detachObject(slot.item);
+            scene_.destroyItem(slot.item);
+            scene_.destroySceneNode(slot.node);
+        }
+        if (pool.mesh) Ogre::MeshManager::getSingleton().remove(pool.mesh);
+    }
     setModels({});   // instances and model meshes
     if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
     for (auto* light : lamps_) {
@@ -350,8 +408,8 @@ void OgreWorld::setLighting(const w3d::View& view) {
         light->getParentSceneNode()->setPosition(vec(lamp.position));
         light->setDiffuseColour(source.r, source.g, source.b);
         // The world piece evaluates legacy's falloff. OGRE clusters by unsigned range;
-        // the unused linear coefficient carries the room/street flag into the light list.
-        light->setAttenuation(lamp.reach, 1, lamp.indoor ? 1 : 0, 0);
+        // the linear coefficient carries the room flag and floor base with each clustered light.
+        light->setAttenuation(lamp.reach, 1, lamp.roomCode(), 0);
     }
     const worldlighting::Light l = worldlighting::fromView(view);
     constexpr float kPi = 3.14159265f;
@@ -370,6 +428,7 @@ void OgreWorld::setLighting(const w3d::View& view) {
 void OgreWorld::setCamera(const w3d::View& view) {
     setLighting(view);
     lastView_ = view;
+    for (auto& in : instances_) updateDetail(in, view);
     placeViewmodel();
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));
@@ -623,30 +682,100 @@ Ogre::MeshPtr OgreWorld::makeMesh(const std::string& prefix, const std::string& 
     return mesh;
 }
 
+void OgreWorld::updateDetail(Instance& in, const w3d::View& view) {
+    const auto& p = in.placement;
+    const float dx = (p.x0 + p.x1) * 0.5f - view.ex, dy = (p.y0 + p.y1) * 0.5f - view.ey;
+    const int band = modeldetail::band(dx * dx + dy * dy, in.band);
+    if (band == in.band) return;
+    in.band = band;
+    in.items.resize(in.model->parts.size());
+    for (size_t i = 0; i < in.items.size(); ++i) {
+        auto& item = in.items[i];
+        const auto& mesh = in.model->parts[i].levels[band];
+        if (item && item->getMesh() == mesh) continue;
+        if (item) {
+            in.node->detachObject(item);
+            scene_.destroyItem(item);
+        }
+        item = scene_.createItem(mesh);
+        in.node->attachObject(item);
+    }
+}
+
+void OgreWorld::setGroundCover(const std::vector<cover::Placement>& placements) {
+    std::array<size_t, cover::Count> used{};
+    for (const auto& p : placements) {
+        auto& pool = coverPools_[p.kind];
+        if (!pool.mesh) {
+            worldgroups::Stats stats;
+            const auto groups = worldgroups::split(cover::mesh(p.kind), stats);
+            if (groups.empty()) continue;
+            const auto& [name, group] = *groups.begin();
+            ensureDatablock(name);
+            pool.mesh = makeMesh("world/cover/", name, group);
+        }
+        const size_t index = used[p.kind]++;
+        if (index == pool.slots.size()) {
+            auto* node = node_->createChildSceneNode();
+            auto* item = scene_.createItem(pool.mesh);
+            item->setCastShadows(false);
+            node->attachObject(item);
+            pool.slots.push_back({node, item});
+        }
+        auto& slot = pool.slots[index];
+        if (index >= pool.active) slot.item->setVisible(true);
+        slot.node->setPosition(p.x, 0, p.y);
+        slot.node->setScale(p.size, p.size, p.size);
+        slot.node->setOrientation(Ogre::Quaternion(Ogre::Radian(p.lean), Ogre::Vector3::UNIT_Z) *
+                                  Ogre::Quaternion(Ogre::Radian(p.yaw), Ogre::Vector3::UNIT_Y));
+    }
+    for (size_t k = 0; k < coverPools_.size(); ++k) {
+        auto& pool = coverPools_[k];
+        for (size_t i = used[k]; i < pool.active; ++i) pool.slots[i].item->setVisible(false);
+        pool.active = used[k];
+    }
+}
+
 void OgreWorld::setModels(const std::vector<w3d::ModelPlacement>& placements) {
-    // Instances of the previous level go; meshes of models still placed are kept.
-    for (Instance& in : instances_) {
+    // Consume each matching instance once, including coincident duplicates.
+    std::multimap<decltype(modeldetail::key(w3d::ModelPlacement{})), Instance*> old;
+    for (auto& in : instances_) old.emplace(modeldetail::key(in.placement), &in);
+    std::vector<Instance> kept;
+    std::map<std::string, std::vector<const w3d::ModelPlacement*>> byModel;
+    for (const auto& p : placements) {
+        auto& pending = byModel[p.file + (p.solidOnly ? "#solid" : "")];
+        const auto it = old.find(modeldetail::key(p));
+        if (it == old.end()) pending.push_back(&p);
+        else {
+            kept.push_back(std::move(*it->second));
+            old.erase(it);
+        }
+    }
+    for (auto& entry : old) {
+        Instance& in = *entry.second;
         for (Ogre::Item* item : in.items) {
             in.node->detachObject(item);
             scene_.destroyItem(item);
         }
         scene_.destroySceneNode(in.node);
     }
-    instances_.clear();
-    std::map<std::string, std::vector<const w3d::ModelPlacement*>> byModel;
-    for (const auto& p : placements) byModel[p.file + (p.solidOnly ? "#solid" : "")].push_back(&p);
+    instances_ = std::move(kept);
     for (auto it = models_.begin(); it != models_.end();) {
         if (byModel.count(it->first)) {
             ++it;
             continue;
         }
-        for (auto& [mesh, datablock] : it->second.meshes) Ogre::MeshManager::getSingleton().remove(mesh);
+        for (auto& part : it->second.parts)
+            for (int i = 2; i >= 0; --i)
+                if (!i || part.levels[i] != part.levels[i - 1])
+                    Ogre::MeshManager::getSingleton().remove(part.levels[i]);
         it = models_.erase(it);
     }
     for (const auto& [key, list] : byModel) {
+        if (list.empty()) continue;
         const w3d::ModelPlacement& first = *list.front();
         ModelMeshes& model = models_[key];
-        if (model.meshes.empty() && worldmodel::modelSize(first.file, model.size)) {
+        if (model.parts.empty() && worldmodel::modelSize(first.file, model.size)) {
             // The model at its own size, standing on the origin; each placement scales and moves it (W10).
             w3d::MeshData mesh;
             const float* s = model.size;
@@ -654,8 +783,22 @@ void OgreWorld::setModels(const std::vector<w3d::ModelPlacement>& placements) {
             worldgroups::Stats split;
             for (auto& [name, group] : worldgroups::split(mesh, split)) {
                 ensureDatablock(name);
-                model.meshes.emplace_back(makeMesh("world/model/", name, group), name);
-                model.triangles += group.idx.size() / 3;
+                if (group.idx.empty()) continue;
+                modeldetail::weld(group);
+                if (!modeldetail::optimize(group, 0)) continue;
+                auto& part = model.parts.emplace_back();
+                part.levels[0] = makeMesh("world/model/", name, group);
+                part.triangles[0] = group.idx.size() / 3;
+                for (int level = 1; level < 3; ++level) {
+                    auto lod = group;
+                    if (modeldetail::optimize(lod, level) && lod.idx.size() / 3 < part.triangles[level - 1]) {
+                        part.levels[level] = makeMesh("world/model/", name, lod);
+                        part.triangles[level] = lod.idx.size() / 3;
+                    } else {
+                        part.levels[level] = part.levels[level - 1];
+                        part.triangles[level] = part.triangles[level - 1];
+                    }
+                }
             }
         }
         for (const w3d::ModelPlacement* p : list) {
@@ -667,11 +810,9 @@ void OgreWorld::setModels(const std::vector<w3d::ModelPlacement>& placements) {
             in.node->setScale(((p->turns & 1) ? dy : dx) / model.size[0], (p->z1 - p->z0) / model.size[2],
                               ((p->turns & 1) ? dx : dy) / model.size[1]);
             if (p->turns) in.node->yaw(Ogre::Radian(-1.570796327f * p->turns));
-            for (auto& [mesh, datablock] : model.meshes) {
-                Ogre::Item* item = scene_.createItem(mesh);
-                in.node->attachObject(item);
-                in.items.push_back(item);
-            }
+            in.placement = *p;
+            in.model = &model;
+            updateDetail(in, lastView_);
             instances_.push_back(std::move(in));
         }
     }
@@ -681,14 +822,13 @@ OgreWorld::ModelStats OgreWorld::modelStats() const {
     ModelStats s;
     s.placements = instances_.size();
     s.models = models_.size();
-    for (const auto& [key, m] : models_) s.meshes += m.meshes.size();
-    for (const Instance& in : instances_) s.items += in.items.size();
-    for (const auto& [key, m] : models_) {
-        size_t uses = 0;
-        // (placements of this model)
-        for (const Instance& in : instances_)
-            uses += !in.items.empty() && !m.meshes.empty() && in.items.front()->getMesh() == m.meshes.front().first;
-        s.instancedTriangles += uses * m.triangles;
+    for (const auto& [key, m] : models_)
+        for (const auto& part : m.parts)
+            for (int i = 0; i < 3; ++i)
+                s.meshes += !i || part.levels[i] != part.levels[i - 1];
+    for (const Instance& in : instances_) {
+        s.items += in.items.size();
+        for (const auto& part : in.model->parts) s.instancedTriangles += part.triangles[in.band];
     }
     return s;
 }

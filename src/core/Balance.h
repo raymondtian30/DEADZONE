@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 // ============================================================
 // STEALTH / AI / COMBAT BALANCE
 // ============================================================
@@ -41,6 +43,11 @@ inline constexpr float BARRICADE_HIT_POINTS = 360;    // against a plain door's 
 inline constexpr float BARRICADE_KICK_DAMAGE = 90;    // so four kicks
 inline constexpr double BARRICADE_ENEMY_DPS = 60;     // a soldier barging a barricade on his route: six seconds, noisily
 inline constexpr double NOISE_GRENADE_BOUNCE = 60;
+inline constexpr double GRENADE_BOUNCE_VOLUME = 0.3;      // 0.5 x IMPACT_VOLUME: a heavy body, not a bullet strike
+inline constexpr double GRENADE_BOUNCE_RANGE = 900;
+inline constexpr double GRENADE_BOUNCE_PITCH_MIN = 0.62;  // lower than a bullet impact
+inline constexpr double GRENADE_BOUNCE_PITCH_MAX = 0.75;
+inline constexpr double GRENADE_BOUNCE_CLUNK_GAP = 0.12;  // s between clunks of one grenade
 inline constexpr double NOISE_FLASHBANG = 172;
 inline constexpr double NOISE_DECOY = 100;
 inline constexpr double NOISE_BREACH = 178;           // a breaching charge: louder than a grenade
@@ -518,6 +525,9 @@ inline constexpr int BRASS_POOL = 10;            // cases in the air at once (th
 inline constexpr double BRASS_SPEED = 3.2;       // m/s out of a rifle's port (pistols, shotguns less)
 inline constexpr double BRASS_GRAVITY = 9.8;     // m/s^2
 inline constexpr double BRASS_LIFE = 0.9;        // seconds a case is drawn for
+inline constexpr double BRASS_BOUNCE = 0.3;      // restitution: share of its downward speed a case bounces back with
+inline constexpr double BRASS_SKID = 0.6;        // horizontal speed kept on each bounce (spin is halved)
+inline constexpr double BRASS_GROUND_LIFE = 1.6; // extra seconds a case that has landed stays drawn
 // The fireball itself (effects/Blast.h, #143): soft puffs of fire, smoke and ground dust, and the flash's light.
 inline constexpr int BLAST_FIRE_PUFFS = 12;
 inline constexpr int BLAST_SMOKE_PUFFS = 7;
@@ -836,8 +846,9 @@ inline constexpr double OBJ_NOISE_PLANT = 30;     // dB: quiet fiddling
 // Section goals (#97): the laptop's download is held like the charge, the officer is a little tougher than his men.
 inline constexpr double OBJ_DOWNLOAD_TIME = 8.0;  // seconds holding interact at the laptop (kept if you let go)
 inline constexpr double HVT_HEALTH_MULT = 1.5;    // the officer's health over a rifleman's
-// First-run tips (#94): how long one stays on screen, when the first one comes, how near a sealed gate shows its tip.
-inline constexpr double HINT_TIME = 8.0, HINT_FIRST_AT = 4.5, HINT_GATE_RANGE = 260;
+// First-run tips (#94): how long one stays on screen, when the first one comes, how near a sealed gate shows its tip,
+// and how long one must stay up before it counts as seen (#876).
+inline constexpr double HINT_TIME = 8.0, HINT_FIRST_AT = 4.5, HINT_GATE_RANGE = 260, HINT_SEEN_AFTER = 3.0;
 // ---- the mission grade (prog::gradeMission): points out of 100, S to D ----
 inline constexpr int GRADE_BASE = 40;              // mission complete (a failed mission is always a D)
 inline constexpr int GRADE_STEALTH_MAX = 30;       // never detected; each detection costs GRADE_DETECTION_COST, the raid alarm voids it
@@ -974,5 +985,23 @@ inline constexpr double TONE_KNEE = 0.75;           // linear level where the hi
 inline constexpr double EXPOSURE_DAY = 1.0;
 inline constexpr double EXPOSURE_DUSK = 1.0;
 inline constexpr double EXPOSURE_NIGHT = 1.1;       // a touch more so night does not crush to black
+
+// ---- wounded blood trail (Game::simulateEnemies) ----
+inline constexpr double BLEED_DRIP_HEALTH = 0.7;      // below this share of max health a moving soldier drips blood
+inline constexpr double BLEED_DRIP_FULL_HEALTH = 0.1; // at or below this share he drips at the shortest interval
+inline constexpr double BLEED_DRIP_FAR = 90;          // world units walked between drops at 70% health
+inline constexpr double BLEED_DRIP_NEAR = 35;         // world units walked between drops at 10% health or worse
+inline constexpr double BLEED_DRIP_JITTER = 6;        // +/- world units a drop lands off his centre
+// Distance a wounded soldier walks between blood drops: none at 70% health or better, 35 units at 10% or worse.
+inline double bleedInterval(double health01) {
+    if (health01 >= BLEED_DRIP_HEALTH) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (health01 <= BLEED_DRIP_FULL_HEALTH) {
+        return BLEED_DRIP_NEAR;
+    }
+    const double t = (BLEED_DRIP_HEALTH - health01) / (BLEED_DRIP_HEALTH - BLEED_DRIP_FULL_HEALTH);
+    return BLEED_DRIP_FAR + (BLEED_DRIP_NEAR - BLEED_DRIP_FAR) * t;
+}
 
 } // namespace bal

@@ -23,7 +23,7 @@ constexpr float kRadius = 0.98f;   // of the far plane
 constexpr int kSegments = 64, kRings = 32;   // the sphere: its flat faces sag 0.1 % of the radius between corners
 
 struct Params {
-    float top[3], horizon[3], fog[3];   // display colours
+    float top[3], horizon[3], fog[3];   // linear colours
     float fogDensity;
     float stars;                         // 0 or 1
     float sunDisc;                       // 0 or 1
@@ -74,7 +74,7 @@ inline float fbm(float x, float y) {
     return s;
 }
 
-// Legacy's sky (display colour) along a unit ray in OGRE space, with its clouds (F02b), without rain (F02c).
+// Legacy's sky (linear colour) along a unit ray in OGRE space, with its clouds (F02b), without rain (F02c).
 inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
     const float dx = float(ray.x), dy = float(ray.z), dz = float(ray.y);   // game axes
     const float t = std::sqrt(std::clamp(dz, 0.0f, 1.0f));
@@ -85,7 +85,7 @@ inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
         for (int c = 0; c < 3; ++c) col[c] = p.horizon[c] + (p.fog[c] - p.horizon[c]) * k;
     }
     const float s = float(std::max(0.0, ray.x * p.sun.x + ray.y * p.sun.y + ray.z * p.sun.z));
-    const float disc = p.sunDisc * (smoothstep(0.9993f, 0.9997f, s) * 3 + std::pow(s, 64.0f) * 0.35f +
+    const float disc = p.sunDisc * (smoothstep(0.999978f, 0.999995f, s) * 3 + std::pow(s, 64.0f) * 0.35f +
                                     std::pow(s, 8.0f) * 0.08f);
     for (int c = 0; c < 3; ++c) col[c] += p.sunCol[c] * disc;
     if (p.stars > 0 && dz > 0) {

@@ -16,7 +16,7 @@ Photo-scanned materials from https://ambientcg.com (CC0 1.0, public domain), 1K 
 | carpet | [Carpet016](https://ambientcg.com/view?id=Carpet016) |
 | gravel | [Gravel023](https://ambientcg.com/view?id=Gravel023) |
 | ceiling | [OfficeCeiling001](https://ambientcg.com/view?id=OfficeCeiling001) |
-| pavers | [PavingStones128](https://ambientcg.com/view?id=PavingStones128) |
+| pavers | Procedural CC0 1024x1024 running-bond limestone flagstones (`tools/generate_natural_props.py`, replacing ambientCG PavingStones128) |
 | rubber | [Rubber004](https://ambientcg.com/view?id=Rubber004) |
 | plaster | [Plaster001](https://ambientcg.com/view?id=Plaster001) |
 | bark | [Bark012](https://ambientcg.com/view?id=Bark012) |

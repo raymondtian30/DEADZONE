@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdio>
+#include <string>
+
 // Difficulty (#106): one set of multipliers the AI and combat read, chosen per mission on the Map tab.
 namespace difficulty {
 
@@ -32,6 +35,19 @@ inline bool checkpoints(int level) {
 inline const char* name(int level) {
     static const char* const k[LEVEL_COUNT] = {"RECRUIT", "REGULAR", "VETERAN", "REALISM"};
     return k[level < 0 || level >= LEVEL_COUNT ? REGULAR : level];
+}
+
+// One line for the Map tab, beside the difficulty pills (#1150): what the level changes, read from scales().
+inline std::string summary(int level) {
+    const Scales& s = scales(level);
+    auto x = [](double v) {
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "x%.2g", v);
+        return std::string(buf);
+    };
+    std::string out = "ENEMY DAMAGE " + x(s.enemyDamage) + "   REACTION " + x(s.reaction) + "   PAY " + x(s.reward);
+    out += checkpoints(level) ? "   CHECKPOINTS" : "   NO CHECKPOINTS";
+    return out;
 }
 
 }  // namespace difficulty

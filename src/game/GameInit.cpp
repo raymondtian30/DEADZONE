@@ -115,6 +115,7 @@ void Game::onMapBuilt() {
 
 void Game::resetRound() {
     pendingSounds_.clear();
+    pendingAt_.clear();
     crouchLatch_ = sprintLatch_ = leanLeftLatch_ = leanRightLatch_ = false;   // a new round starts standing (#74)
     aimLatched = false;
     resetHeli();
@@ -145,6 +146,7 @@ void Game::resetRound() {
     itemDrops.clear();
     fireballs.clear();
     trauma = 0;
+    camFeel_.reset();
     flinch_ = flinch::Punch();
     eyeStepOffset_ = 0;
     landDip_ = landdip::Dip();
@@ -184,6 +186,7 @@ void Game::resetRound() {
     unequipUtility();
     equipAnim = 0;
     sprint01 = sprintRecoverT = swapT = swapTotal = 0;
+    gunBobX = gunBobY = gunRoll = gunKick = gunDrive = {};
     swayYaw = swayYawV = swayPitch = swayPitchV = strafeRoll = gunTuck = 0;
     clearedSearchSpots.clear();
     sprintShotQueued = queuedSpace = false;

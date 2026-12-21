@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/Flashlight.h"
+#include "game/PoseMotion.h"
 
+#include <chrono>
 #include <limits>
 #include <map>
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include "core/ShotSpace.h"
 #include "core/AmbientBeds.h"
 #include "core/Balance.h"
+#include "core/CameraFeel.h"
 #include "core/Config.h"
 #include "core/MagWords.h"
 #include "core/Environment.h"
@@ -474,22 +477,31 @@ public:
     // ---- profile (money, uniform, helmet, night vision) ----
     Profile& profile() { return profile_; }
     const Profile& profile() const { return profile_; }
-    void saveProfile() const {
-        profileDirty_ = false;
-        if (!options.profileReadOnly) {
-            profile_.save(options.profilePath);
-        }
+    // Writes the profile now. A failed write keeps profileDirty_ set so the next flush retries it, and raises
+    // profileSaveFailed_ (the HUD says PROGRESS NOT SAVED) until one gets through. True when it was written, or when
+    // there is nothing to write to (no path, or a read-only profile file that must not be written over).
+    bool saveProfile() const {
+        const bool saved = options.profileReadOnly || options.profilePath.empty()
+                || profile_.save(options.profilePath);
+        profileDirty_ = !saved;
+        profileSaveFailed_ = !saved;
+        if (!saved) profileRetryAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        return saved;
     }
     // In play: mark the profile changed; updateGame writes it once at the start of the next frame (a multi-kill
     // used to write the file once per kill, synchronously, in the same frame).
-    void requestProfileSave() { profileDirty_ = true; }
+    void requestProfileSave() { profileDirty_ = true; profileRetryAt_ = {}; }
     void flushProfile() {
-        if (profileDirty_) {
+        // A failed save is tried again every two seconds, not every frame.
+        if (profileDirty_ && std::chrono::steady_clock::now() >= profileRetryAt_) {
             saveProfile();
         }
     }
     bool profileDirty() const { return profileDirty_; }
+    bool profileSaveFailed() const { return profileSaveFailed_; }
     mutable bool profileDirty_ = false;
+    mutable std::chrono::steady_clock::time_point profileRetryAt_{};
+    mutable bool profileSaveFailed_ = false;   // the last save did not get through (it is retried)
 
     // ---- settings (sensitivity, volume, flash colour, ...) ----
     const settings::Settings& settings() const { return settings_; }
@@ -1146,6 +1158,10 @@ private:
     double leanRoll() const;
     Vec2 shakeOffset() const;
     double leanZoom() const;
+    // Purely presentational camera feel offsets (head bob, directional jolts, suppression tremor, hit kick).
+    camfeel::CameraOffset cameraFeelOffset() const;
+    void drawDamageIndicators(Canvas& g, bool classic) const;
+    void drawSuppressionEdge(Canvas& g) const;
     // How far the picture is shaken: the shake, scaled by the Camera shake comfort setting (cosmetic only: aim
     // punch and recoil are untouched).
     // How far the picture is shaken (pixels) and rolled (radians) now: smooth noise scaled by the square of the trauma
@@ -1461,6 +1477,7 @@ private:
     void explode(double x, double y, const char* cause = "BLOWN UP BY YOUR OWN GRENADE");
     void createHitParticles(double x, double y, double height01 = 0.5);   // a cloth puff where a round hits a body (#123)
     void createWallDebris(double x, double y, double height01, int wall = -1, double back = std::nan(""));   // chips, sparks or dust by material (#121)
+    void createGroundSpray(double x, double y, double ground, double back);   // dirt, chips or a splash where a round hits the floor
     // ---- lights ----
     void buildLights();
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
@@ -1554,7 +1571,7 @@ private:
     void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
     int outdoorFace(size_t wall) const;   // which face is out of doors: +1 the high side, -1 the low side, 0 neither or both
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
-    uint64_t worldSignature() const;
+    uint64_t worldSignature(bool instanced = false) const;
     void fillWorldCamera(w3d::View& v) const;
     void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
@@ -1863,6 +1880,7 @@ private:
     };
     std::vector<Wreck> wrecks;
     double gait = 0;   // the third-person body's leg phase (see gaitRate)
+    motion::Spring gunBobX, gunBobY, gunRoll, gunKick, gunDrive;
     double bobX = 0;
     double bobY = 0;
     double swayX = 0;
@@ -1941,6 +1959,15 @@ private:
         double t, volume, pitch;
     };
     std::vector<PendingSound> pendingSounds_;
+    // Distant fire is heard late (#02): the source is held until its sound has crossed the distance, then playAt runs.
+    struct PendingAt {
+        SampleId id;
+        double t, x, y, volume, range, pitch;
+    };
+    std::vector<PendingAt> pendingAt_;
+    // Footstep room acoustics (#10): the space the player is in, re-read at most every half second of timeNow.
+    shotspace::Space stepSpace_ = shotspace::Space::Room;
+    double stepSpaceT_ = 0;   // timeNow when the space is next re-read
     void updatePendingSounds(double dt);
     std::array<float, ambient::BED_COUNT> ambientBedLevels() const;   // the ambient beds for here and now (#169)
     const char* ambientEventName() const;
@@ -2029,6 +2056,7 @@ private:
     injury::LensDrops lensDrops;
     double hurtPulse = 0;   // 1 right after a hit, decaying
     double suppressionLevel = 0;   // 0..1, raised by enemy rounds cracking past you, fading over seconds (core/Suppression.h)
+    camfeel::State camFeel_;       // purely presentational shake/jolt/head-bob/damage-dir/hit-pulse state
     double strain = 0;      // how hard and how recently you were hurt, decaying over seconds
     double exertion = 0;    // 0..1, builds while sprinting
     double sweatT = 0;      // seconds to the next bead of sweat

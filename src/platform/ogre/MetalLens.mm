@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 #include <stdexcept>
 #include <vector>
 
@@ -51,13 +52,89 @@ float3 toLinear(float3 c) { c = clamp(c, 0.0, 1.0); return select(pow((c + 0.055
 constexpr sampler trilinear(filter::linear, mip_filter::linear, address::clamp_to_edge);
 constexpr sampler bilinear(filter::linear, address::clamp_to_edge);
 
-// Legacy kBrightFs: the bright parts, at half the logical size.
+fragment float4 directPixel(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    return float4(src.read(uint2(in.pos.xy)).rgb, 1.0);
+}
+
+// The sRGB frame is decoded on sample. Approximate perceptual brightness for
+// contrast decisions only, keeping all colour reconstruction in linear light.
+float edgeLuma(float3 rgb) {
+    return sqrt(max(0.0, dot(rgb, float3(.2126, .7152, .0722))));
+}
+
+// Estimate the edge tangent from diagonal luma differences. Limit the span on
+// shallow gradients and reject the wider reconstruction if it crosses an edge.
+fragment float4 smoothPixel(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    float2 uv = flip(in.uv), px = 1.0 / float2(src.get_width(), src.get_height());
+    float3 center = src.read(uint2(in.pos.xy)).rgb;
+    float m = edgeLuma(center);
+    float a = edgeLuma(src.sample(bilinear, uv - px).rgb);
+    float b = edgeLuma(src.sample(bilinear, uv + px * float2(1,-1)).rgb);
+    float c = edgeLuma(src.sample(bilinear, uv + px * float2(-1,1)).rgb);
+    float d = edgeLuma(src.sample(bilinear, uv + px).rgb);
+    float lo = min(m, min(min(a,b), min(c,d))), hi = max(m, max(max(a,b), max(c,d)));
+    if (hi - lo < max(.012, hi * .125)) return float4(center, 1);
+    float2 dir = float2(c+d-a-b, a+c-b-d);
+    float reduce = max((a+b+c+d)*.03125, .008);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -6.0, 6.0) * px;
+    float3 inner = .5 * (src.sample(bilinear, uv-dir/6.0).rgb + src.sample(bilinear, uv+dir/6.0).rgb);
+    float3 wide = .5 * inner + .25 * (src.sample(bilinear, uv-dir*.5).rgb + src.sample(bilinear, uv+dir*.5).rgb);
+    float l = edgeLuma(wide);
+    return float4(mix(center, l < lo || l > hi ? inner : wide, .8), 1);
+}
+
+float viewZ(depth2d<float> depth, uint2 p, float4 u) {
+    float z = depth.read(p);
+    return u.x * u.y / mix(u.x, u.y, u.w > 0 ? z : 1.0-z);
+}
+
+// Opposing horizon slopes cancel on flat surfaces. Ignore distant depth
+// discontinuities and fade before the projected search radius becomes subpixel.
+fragment float4 contactPixel(Pixel in [[stage_in]], depth2d<float> depth [[texture(0)]],
+                             constant float4& u [[buffer(0)]]) {
+    int2 p = int2(in.pos.xy), size = int2(depth.get_width(), depth.get_height());
+    float z = viewZ(depth, uint2(p), u);
+    float scale = u.z / z;
+    float radius = min(24.0, 12.0 * scale); // 60 world units per metre
+    if (radius < 1.0 || z >= u.y * .999) return float4(1);
+    float ao = 0;
+    for (int i = 0; i < 4; ++i) {
+        float2 axis = i == 0 ? float2(1,0) : i == 1 ? float2(0,1) :
+                      i == 2 ? float2(.707,.707) : float2(.707,-.707);
+        for (int j = 0; j < 2; ++j) {
+            int2 delta = int2(round(axis * max(1.0, radius * (j == 0 ? .3 : 1.0))));
+            if (any(p < int2(abs(delta))) || any(p + int2(abs(delta)) >= size)) continue;
+            float2 dz = z - float2(viewZ(depth, uint2(p+delta), u), viewZ(depth, uint2(p-delta), u));
+            float lateral = length(float2(delta)) / scale;
+            float2 slopes = dz * rsqrt(dz*dz + lateral*lateral);
+            float2 falloff = 1.0 - smoothstep(5.0, 22.0, abs(dz));
+            // Reject the pair together. A distant tap must not leave its
+            // opposite slope unbalanced on a receding floor or wall.
+            ao += saturate(slopes.x + slopes.y - .08) * min(falloff.x, falloff.y);
+        }
+    }
+    return float4(float3(1.0 - .035 * ao * smoothstep(1.0, 3.0, radius)), 1);
+}
+
+float3 extractLight(float3 c) {
+    float l = dot(c, float3(.2126,.7152,.0722));
+    return c * smoothstep(.8, 1.0, max(l, max(c.r,max(c.g,c.b))*.92));
+}
+
 fragment float4 brightPixel(Pixel in [[stage_in]], texture2d<float> scene [[texture(0)]],
-                            constant float& threshold [[buffer(0)]]) {
-    const float3 c = scene.sample(trilinear, flip(in.uv), level(0.0)).rgb;
-    const float l = dot(c, float3(0.2126, 0.7152, 0.0722));
-    const float k = smoothstep(threshold, 1.0, max(l, max(c.r, max(c.g, c.b)) * 0.92));
-    return float4(c * k, 1.0);
+                            constant float2& outputSize [[buffer(0)]]) {
+    float2 footprint = float2(scene.get_width(), scene.get_height()) / outputSize;
+    if (all(footprint <= 2.0))
+        return float4(extractLight(scene.sample(bilinear, flip(in.uv)).rgb), 1);
+    float2 start = floor(in.pos.xy) * footprint, end = start + footprint;
+    float3 sum = 0;
+    for (uint y = uint(start.y); y < min(end.y, float(scene.get_height())); ++y)
+        for (uint x = uint(start.x); x < min(end.x, float(scene.get_width())); ++x) {
+            float2 q = float2(x,y);
+            float2 w = min(q+1.0,end) - max(q,start);
+            sum += extractLight(scene.read(uint2(x,y)).rgb) * w.x * w.y;
+        }
+    return float4(sum / (footprint.x * footprint.y), 1);
 }
 
 // A night vision frame (display values) into the window.
@@ -297,6 +374,9 @@ constexpr int kDirtW = 640, kDirtH = 427;
 struct MetalLens::Impl {
     id<MTLDevice> device = nil;
     id<MTLRenderPipelineState> lensToWindow = nil, lensToHistory = nil, bright = nil, copy = nil;
+    id<MTLRenderPipelineState> direct = nil, smoothScene = nil, smoothWindow = nil, contact = nil;
+    int lastSmooth = -1;
+    NSUInteger lastWidth = 0, lastHeight = 0;
     id<MTLRenderPipelineState> focusDown = nil, focusBox = nil, focusBlend = nil;
     id<MTLTexture> small[2] = {nil, nil};
     MTLPixelFormat windowFormat = MTLPixelFormatInvalid;
@@ -304,11 +384,18 @@ struct MetalLens::Impl {
     int historyCur = 0;
     bool historyValid = false;
 
-    id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString* fragment, MTLPixelFormat format) {
+    id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString* fragment, MTLPixelFormat format, bool multiply = false) {
         auto desc = [MTLRenderPipelineDescriptor new];
         desc.vertexFunction = [lib newFunctionWithName:@"lensVertex"];
         desc.fragmentFunction = [lib newFunctionWithName:fragment];
         desc.colorAttachments[0].pixelFormat = format;
+        if (multiply) {
+            desc.colorAttachments[0].blendingEnabled = YES;
+            desc.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorZero;
+            desc.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorSourceColor;
+            desc.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+            desc.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+        }
         NSError* error = nil;
         auto state = [device newRenderPipelineStateWithDescriptor:desc error:&error];
         if (!state) throw std::runtime_error(std::string("Lens pipeline: ") + error.localizedDescription.UTF8String);
@@ -325,6 +412,10 @@ struct MetalLens::Impl {
         lensToWindow = pipeline(lib, @"lensPixel", format);
         lensToHistory = pipeline(lib, @"lensPixel", MTLPixelFormatBGRA8Unorm);
         bright = pipeline(lib, @"brightPixel", MTLPixelFormatRGBA8Unorm);
+        direct = pipeline(lib, @"directPixel", format);
+        smoothWindow = pipeline(lib, @"smoothPixel", format);
+        smoothScene = pipeline(lib, @"smoothPixel", MTLPixelFormatBGRA8Unorm_sRGB);
+        contact = pipeline(lib, @"contactPixel", MTLPixelFormatBGRA8Unorm_sRGB, true);
         copy = pipeline(lib, @"copyPixel", format);
         focusDown = pipeline(lib, @"focusDown", MTLPixelFormatRGBA8Unorm);
         focusBox = pipeline(lib, @"focusBox", MTLPixelFormatRGBA8Unorm);
@@ -347,7 +438,7 @@ struct MetalLens::Impl {
         if (!scene || scene.width != frame.width || scene.height != frame.height || scene.pixelFormat != frame.pixelFormat) {
             auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:frame.pixelFormat width:frame.width
                                                                            height:frame.height mipmapped:YES];
-            desc.usage = MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
+            desc.usage = MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView | MTLTextureUsageRenderTarget;
             desc.storageMode = MTLStorageModePrivate;
             scene = [device newTextureWithDescriptor:desc];
             const MTLPixelFormat raw = frame.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB ? MTLPixelFormatBGRA8Unorm
@@ -382,10 +473,10 @@ struct MetalLens::Impl {
     }
 
     void pass(id<MTLCommandBuffer> buffer, id<MTLTexture> target, id<MTLRenderPipelineState> state,
-              void (^bind)(id<MTLRenderCommandEncoder>)) {
+              void (^bind)(id<MTLRenderCommandEncoder>), bool load = false) {
         auto desc = [MTLRenderPassDescriptor renderPassDescriptor];
         desc.colorAttachments[0].texture = target;
-        desc.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+        desc.colorAttachments[0].loadAction = load ? MTLLoadActionLoad : MTLLoadActionDontCare;
         desc.colorAttachments[0].storeAction = MTLStoreActionStore;
         auto encoder = [buffer renderCommandEncoderWithDescriptor:desc];
         [encoder setRenderPipelineState:state];
@@ -441,35 +532,66 @@ void MetalLens::focus(void* devicePtr, void* bufferPtr, void* framePtr, float st
 MetalLens::MetalLens() : impl_(std::make_unique<Impl>()) {}
 MetalLens::~MetalLens() = default;
 
+void MetalLens::contacts(void* devicePtr, void* bufferPtr, void* framePtr, void* depthPtr, PostQuality q) {
+    if (!depthPtr || q.nearZ <= 0 || q.farZ <= q.nearZ) return;
+    auto frame = (__bridge id<MTLTexture>)framePtr;
+    auto depth = (__bridge id<MTLTexture>)depthPtr;
+    Impl& I = *impl_;
+    I.load((__bridge id<MTLDevice>)devicePtr, I.windowFormat == MTLPixelFormatInvalid ? frame.pixelFormat : I.windowFormat);
+    const float values[] = {q.nearZ, q.farZ, .5f * std::abs(q.projectionY) * frame.height, q.reverse ? 1.f : 0.f};
+    const float* data = values;
+    I.pass((__bridge id<MTLCommandBuffer>)bufferPtr, frame, I.contact, ^(id<MTLRenderCommandEncoder> e) {
+        [e setFragmentTexture:depth atIndex:0];
+        [e setFragmentBytes:data length:4 * sizeof(float) atIndex:0];
+    }, true);
+}
+
 void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* windowPtr, const lens::Params& p,
-                     int logicalW, int logicalH) {
+                     int logicalW, int logicalH, bool smooth) {
     Impl& I = *impl_;
     id<MTLDevice> device = (__bridge id<MTLDevice>)devicePtr;
     id<MTLCommandBuffer> buffer = (__bridge id<MTLCommandBuffer>)bufferPtr;
     id<MTLTexture> frame = (__bridge id<MTLTexture>)framePtr;
     id<MTLTexture> window = (__bridge id<MTLTexture>)windowPtr;
     I.load(device, window.pixelFormat);
-    I.size(frame, logicalW, logicalH, p.nvg);
+    if (I.lastSmooth != smooth || I.lastWidth != frame.width || I.lastHeight != frame.height) {
+        std::fprintf(stderr, "Metal AA %s, frame %lux%lu, logical %dx%d\n", smooth ? "spatial" : "off",
+                     (unsigned long)frame.width, (unsigned long)frame.height, logicalW, logicalH);
+        I.lastSmooth = smooth;
+        I.lastWidth = frame.width;
+        I.lastHeight = frame.height;
+    }
     if (!p.nvg) {
         I.history[0] = I.history[1] = nil;
         I.historyValid = false;
         I.historyCur = 0;
     }
 
-    // The frame into the mipmapped copy; mipmaps only when the blur or the tube read them.
-    auto blit = [buffer blitCommandEncoder];
-    [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0 toTexture:I.scene destinationSlice:0 destinationLevel:0
-               sliceCount:1 levelCount:1];
-    if (p.blur > 0.005f || p.nvg) [blit generateMipmapsForTexture:I.sceneView];   // display values, as legacy's GL mips
-    [blit endEncoding];
+    auto source = ^(id<MTLRenderCommandEncoder> e) { [e setFragmentTexture:frame atIndex:0]; };
+    if (p.identity() && frame.width == window.width && frame.height == window.height &&
+        frame.pixelFormat == window.pixelFormat) {
+        I.pass(buffer, window, smooth ? I.smoothWindow : I.direct, source);
+        return;
+    }
+    I.size(frame, logicalW, logicalH, p.nvg);
+    // AA writes the lens input directly. Aim focus has already used the original world frame.
+    if (smooth) I.pass(buffer, I.scene, I.smoothScene, source);
+    const bool mipsNeeded = p.blur > 0.005f || p.nvg;
+    if (!smooth || mipsNeeded) {
+        auto blit = [buffer blitCommandEncoder];
+        if (!smooth) [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0 toTexture:I.scene destinationSlice:0
+                         destinationLevel:0 sliceCount:1 levelCount:1];
+        if (mipsNeeded) [blit generateMipmapsForTexture:I.sceneView];
+        [blit endEncoding];
+    }
 
     const bool glow = (p.glare > 0 || p.dirt > 0) && !p.nvg;
     if (glow) {
-        const float threshold = 0.80f;
+        const struct { float w, h; } size = {float(I.brightTex.width), float(I.brightTex.height)};
         id<MTLTexture> view = I.sceneView;
         I.pass(buffer, I.brightTex, I.bright, ^(id<MTLRenderCommandEncoder> e) {
             [e setFragmentTexture:view atIndex:0];
-            [e setFragmentBytes:&threshold length:sizeof(threshold) atIndex:0];
+            [e setFragmentBytes:&size length:sizeof(size) atIndex:0];
         });
         auto mips = [buffer blitCommandEncoder];
         [mips generateMipmapsForTexture:I.brightTex];

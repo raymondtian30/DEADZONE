@@ -96,8 +96,7 @@ void main() {
     vUpperPaint = (uSkin == 0 && aPaintSurface == 2u) ? 1 : 0;
     if (uSkin != 0) {
         int region = clamp(vMatRaw / 128, 0, 5);
-        if (vMatRaw < 768) vCol.rgb = uSkinColor[region];
-        if (vMatRaw % 64 == 9) vCol.rgb *= aCol.rgb;   // bind-space cloth shading
+        if (vMatRaw < 768) vCol.rgb = uSkinColor[region] * aCol.rgb;   // bind-space shading; eyes and lenses keep their own
         vMatRaw = vMatRaw % 64;
     }
     vGlow = aGlow;
@@ -627,7 +626,7 @@ void main() {
     vec3 col = mix(uSkyH, uSkyT, t);
     if (d.z < 0.0) col = mix(uSkyH, uFog, clamp(-d.z * 6.0, 0.0, 1.0));
     float s = max(dot(d, normalize(uSunDir)), 0.0);
-    col += uSunCol * uSunDisc * (smoothstep(0.9993, 0.9997, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
+    col += uSunCol * uSunDisc * (smoothstep(0.999978, 0.999995, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
     if (uStars > 0.0 && d.z > 0.0) {
         vec2 cell = floor(vec2(atan(d.y, d.x) * 380.0, d.z * 380.0));
         float h = hash(cell);

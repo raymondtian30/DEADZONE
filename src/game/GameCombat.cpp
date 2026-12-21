@@ -616,6 +616,7 @@ void Game::strikeMelee() {
         const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
         hitMarkerT = 0.22;
         hitMarkerKill = killed;
+        camFeel_.confirmHit(false, killed);
         hitSound(false, hitMarkerKill);
         createHitParticles(ex, ey);
         hit = true;
@@ -1724,6 +1725,8 @@ void Game::updateGame(double dt) {
                 // The body takes it: the eye dips, the view nods down (the hit-flinch comfort setting scales that),
                 // and your own feet land, heavier and lower for a harder landing.
                 landDip_.kick(landdip::Dip::depth(impact, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX));
+                addTrauma(camfeel::landingTrauma(impact));
+                camFeel_.land(impact, player.alternateStep);
                 const double nod = flinch::Punch::magnitude(impact, settings_.hitFlinch, bal::LAND_PITCH_PER_SPEED, bal::LAND_PITCH_MAX);
                 if (nod > 0) {
                     player.pitch += flinch_.hit(-nod, 0, 0, bal::FLINCH_MAX_OFFSET).pitch;
@@ -1970,6 +1973,7 @@ void Game::updatePlayerMovement(double moved, double dt) {
     if (steps % 2) player.alternateStep = !player.alternateStep;
     player.stepAccum -= steps;
     player.stepSince = 0;
+    camFeel_.onFootstep(player.crouched, player.sprinting, stairTread > 0);
     if (bladeSneak()) {
         playerStepSound();   // you hear your own soft steps; nobody else does
         return;
@@ -2250,6 +2254,9 @@ void Game::simulateThrow(Grenade g, std::vector<TrajPt>& path, std::vector<TrajP
 
 void Game::updateGrenades(double dt) {
     for (Grenade& gr : grenades) {
+        if (gr.clunkT > 0) {
+            gr.clunkT -= dt;
+        }
         if (gr.kind == loadout::UTIL_DECOY) {
             if (gr.fuse > 0) {
                 gr.fuse -= dt;
@@ -2314,6 +2321,14 @@ void Game::updateGrenades(double dt) {
         if (hard) {
             emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
             meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");
+            if (gr.door < 0 && gr.clunkT <= 0) {   // breach charges never bounce; rolling must not machine-gun
+                const ImpactMat mat = impactMatAt(-1, gr.x, gr.y);
+                const double pitch = bal::GRENADE_BOUNCE_PITCH_MIN
+                        + fxRand.nextDouble() * (bal::GRENADE_BOUNCE_PITCH_MAX - bal::GRENADE_BOUNCE_PITCH_MIN);
+                playAt(pick(sfx.impact[static_cast<int>(mat)]), gr.x, gr.y, bal::GRENADE_BOUNCE_VOLUME,
+                       bal::GRENADE_BOUNCE_RANGE, pitch);
+                gr.clunkT = bal::GRENADE_BOUNCE_CLUNK_GAP;
+            }
         }
 
         // Enemies who notice it land nearby run for it (#171): seen in their view cone, sensed right beside them, or
@@ -2654,7 +2669,9 @@ void Game::addBlastEffect(double x, double y, double size) {
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
         const double near = (0.15 + 0.85 * std::max(0.0, 1 - pd / 1800)) * std::min(1.5, size);
-        addTrauma(near * (los(x, y, player.x, player.y) ? 1.0 : bal::TRAUMA_THROUGH_WALL));
+        const double strength = near * (los(x, y, player.x, player.y) ? 1.0 : bal::TRAUMA_THROUGH_WALL);
+        addTrauma(strength);
+        camFeel_.blast(normAng(std::atan2(y - player.y, x - player.x) - player.angle), strength);
     }
     scorchGround(x, y, size);
     smokes.push_back(smoke::blastSmoke(x, y, curLevel, size));   // a thin dark cloud that hangs for a few seconds
@@ -2683,7 +2700,10 @@ void Game::scorchGround(double x, double y, double size) {
             const uint32_t h = (static_cast<uint32_t>(cx) * 73856093u) ^ (static_cast<uint32_t>(cy) * 19349663u)
                              ^ static_cast<uint32_t>(x * 7 + y * 13);
             const double roll = ((h * 2654435761u) >> 16 & 0xffff) / 65536.0;
-            if (d > 1.0 || (d > 0.6 && roll >= (1.0 - d) / 0.4)) {
+            // Uneven radial tongues of soot around a continuous charred core.
+            const double angle = std::atan2(wy - y, wx - x);
+            const double edge = 0.88 + 0.08 * std::sin(5 * angle + x) + 0.04 * std::sin(9 * angle + y);
+            if (d >= edge || (d > 0.48 && roll >= (edge - d) / (edge - 0.48))) {
                 continue;
             }
             if (!isFree(wx, wy, 1.0, 0, true)) {
@@ -2810,6 +2830,65 @@ void Game::explode(double x, double y, const char* cause) {
         p.vz = 0.4 + rand.nextDouble() * 1.6;
         p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
         particles.push_back(p);
+    }
+    // What the ground itself throws up: clods and grit coloured by the floor, arcing down under gravity.
+    // Cosmetic only, so it draws from fxRand and leaves the gameplay stream and the loop above untouched.
+    if (particles.size() <= 700) {
+        const Surface surface = surfaceAt(x, y);
+        RGBA debris(150, 146, 136);
+        Fragment frag = Fragment::Stone;
+        int count = 12 + fxRand.nextInt(7);
+        switch (surface) {
+            case Surface::Grass:
+            case Surface::Gravel:
+                debris = RGBA(104 + fxRand.nextInt(24), 92 + fxRand.nextInt(22), 58 + fxRand.nextInt(18));
+                break;
+            case Surface::Wood:
+                debris = RGBA(158 + fxRand.nextInt(34), 116 + fxRand.nextInt(26), 70 + fxRand.nextInt(20));
+                frag = Fragment::Splinter;
+                break;
+            case Surface::Carpet:
+                debris = RGBA(120 + fxRand.nextInt(30), 116 + fxRand.nextInt(26), 108 + fxRand.nextInt(24));
+                frag = Fragment::Fibre;
+                break;
+            case Surface::Puddle:
+                debris = RGBA(205 + fxRand.nextInt(25), 222 + fxRand.nextInt(20), 238, 200);
+                frag = Fragment::Water;
+                count += 6;   // water sprays more and smaller
+                break;
+            case Surface::Metal:
+                debris = RGBA(150 + fxRand.nextInt(30), 150 + fxRand.nextInt(28), 148 + fxRand.nextInt(26));
+                break;
+            default:   // concrete, tile: grey grit
+                debris = RGBA(150 + fxRand.nextInt(30), 148 + fxRand.nextInt(28), 138 + fxRand.nextInt(26));
+                break;
+        }
+        const double base = 0.05 + offFloorRise();
+        for (int i = 0; i < count; i++) {
+            const double a = fxRand.nextDouble() * kPi * 2;
+            const double sp = 150 + fxRand.nextDouble() * 230;
+            const int size = frag == Fragment::Water ? 1 + fxRand.nextInt(2) : 2 + fxRand.nextInt(3);
+            Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.8 + fxRand.nextDouble() * 0.6, debris, size);
+            p.fragment = frag;
+            p.gravity = 2.5;
+            p.vz = 0.8 + fxRand.nextDouble();
+            p.height01 = base;
+            particles.push_back(p);
+        }
+        // Indoors the ceiling lets go a little: fine plaster dust sifts down round the blast for a few seconds.
+        if (!outdoor(zoneAt(x, y))) {
+            const int puffs = 10 + fxRand.nextInt(5);
+            for (int i = 0; i < puffs; i++) {
+                const double a = fxRand.nextDouble() * kPi * 2;
+                const double r = 250 * std::sqrt(fxRand.nextDouble());
+                Particle p(x + std::cos(a) * r, y + std::sin(a) * r, 6 - fxRand.nextDouble() * 12, 6 - fxRand.nextDouble() * 12,
+                           2.5 + fxRand.nextDouble() * 1.5, RGBA(200, 195, 185, 70), 4 + fxRand.nextInt(5));
+                p.vz = -0.05 - fxRand.nextDouble() * 0.07;
+                p.height01 = 0.95 + offFloorRise();
+                p.dust = true;
+                particles.push_back(p);
+            }
+        }
     }
     blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, cause);
     const double pd = std::hypot(player.x - x, player.y - y);
@@ -3602,6 +3681,7 @@ void Game::updateProjectiles(double dt) {
         }
         if (!hit && !path.stopped && strikesFloor) {
             addGroundDivot(bullet.x, bullet.y, ground);
+            createGroundSpray(bullet.x, bullet.y, ground, bullet.angle + kPi);
             impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
@@ -3638,7 +3718,11 @@ void Game::updateProjectiles(double dt) {
         bullet.height01 += bullet.vVel * dt;
         if (bullet.height01 <= bullet.groundH) {
             // Into the ground (a miss fired down a hill, or down from a window): it stops there.
-            if (bullet.groundH == 0) addGroundDivot(bullet.x, bullet.y, slopeHeightAt(bullet.x, bullet.y));
+            if (bullet.groundH == 0) {
+                const double ground = slopeHeightAt(bullet.x, bullet.y);
+                addGroundDivot(bullet.x, bullet.y, ground);
+                createGroundSpray(bullet.x, bullet.y, ground, bullet.angle + kPi);
+            }
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);
@@ -3796,7 +3880,12 @@ void Game::updateProjectiles(double dt) {
             if (best < bal::BULLET_WHIZ_RANGE) {
                 bullet.whizzed = true;
                 if (player.health > 0) {
-                    suppressionLevel = suppression::add(suppressionLevel, suppression::fromMiss(best, bullet.speed > 2000 ? bal::SUPPRESS_SNIPER : 1.0));
+                    const bool isSniper = bullet.speed > 2000;
+                    const double closeness = 1.0 - std::max(0.0, best / bal::BULLET_WHIZ_RANGE);
+                    const double relBearing = normAng(std::atan2(by - player.y, bx - player.x) - player.angle);
+                    suppressionLevel = suppression::add(suppressionLevel, suppression::fromMiss(best, isSniper ? bal::SUPPRESS_SNIPER : 1.0));
+                    addTrauma(camfeel::State::nearMissTrauma(closeness, isSniper));
+                    camFeel_.nearMiss(closeness, relBearing, isSniper);
                 }
                 if (audio.valid(sfx.bulletWhiz)) {
                     playAt(sfx.bulletWhiz, bx, by, 0.9, 600, 0.9 + fxRand.nextDouble() * 0.25);
@@ -4205,24 +4294,33 @@ void Game::updateViewmodel(double dt) {
     }
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
-    // The cases in the air fall, and swing against the camera's turn so they stay put in the world.
-    brass_.step(dt, player.pitch, normAng(player.angle - brassYaw_), player.pitch - brassPitch_);
+    // The cases in the air fall, and swing against the camera's turn so they stay put in the world. They bounce on
+    // the floor, the eye's height in metres above it (world units are 43 to the metre).
+    brass_.step(dt, player.pitch, normAng(player.angle - brassYaw_), player.pitch - brassPitch_,
+                eyeFrac() * WALL_WORLD_HEIGHT / 43.0);
     brassYaw_ = player.angle;
     brassPitch_ = player.pitch;
 
     double currentSpeed = std::hypot(velX, velY);
     {
         // Match the foot sweep to distance travelled at the current pace.
-        const double run = player.sprinting ? 1.0 : 0.0;
-        const double ahead = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
-        gait += dt * gaitRate(currentSpeed, run) * (ahead < -0.3 * currentSpeed ? -1 : 1);
+        const double run = player.sprinting ? std::clamp((currentSpeed / std::max(1.0, player.speed) - .6) / .5, 0., 1.) : 0.;
+        const double face = player.angle - orbitYaw;
+        const double ahead = std::cos(face) * velX + std::sin(face) * velY;
+        gait += dt * gaitRate(currentSpeed, run) * (.52 / (.52 - .2 * player.crouchAmount)) * (ahead < -0.3 * currentSpeed ? -1 : 1);
     }
     // A complete lateral sway spans two footfalls. The downward dip peaks as each step sounds.
     const double phase = (player.stepAccum + (player.alternateStep ? 1 : 0)) * kPi;
     const double amplitude = std::min(1.35, currentSpeed / bal::WALK_SPEED) * (stairTread > 0 ? bal::STAIR_BOB : 1.0);
-    bobX = std::sin(phase) * 7 * amplitude;
+    gunBobX.follow(std::sin(phase) * 7 * amplitude, 34, dt);
+    bobX = gunBobX.x;
     const double dip = std::cos(phase);
-    bobY = dip * dip * 5 * amplitude;   // (cos^2, not |cos|: no sharp turn at the top of the stride)
+    // Spring the envelope so the vertical peak stays on the audible footfall.
+    gunBobY.follow(5 * amplitude, 32, dt);
+    bobY = dip * dip * gunBobY.x;
+    gunKick.follow(recoil, 38, dt);
+    const double forward = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
+    gunDrive.follow(std::clamp(forward / bal::WALK_SPEED, -1., 1.), 18, dt);
     swayX *= 1 - ease60(dt, 6);
     swayY *= 1 - ease60(dt, 6);
     {
@@ -4231,16 +4329,25 @@ void Game::updateViewmodel(double dt) {
         gunTuck += (want - gunTuck) * ease60(dt, want > gunTuck ? 18.0 : 7.0);
     }
     {
-        // The spring that brings a trailing gun back (semi-implicit: stable at the sub-step sizes used).
-        const double k = bal::GUN_SWAY_SPRING, c = 2.0 * bal::GUN_SWAY_DAMP * std::sqrt(k);
-        swayYawV += (-k * swayYaw - c * swayYawV) * dt;
-        swayYaw += swayYawV * dt;
-        swayPitchV += (-k * swayPitch - c * swayPitchV) * dt;
-        swayPitch += swayPitchV * dt;
+        // Exact underdamped return. Both axes share the same decay and phase.
+        constexpr double k = bal::GUN_SWAY_SPRING;
+        static_assert(bal::GUN_SWAY_DAMP < 1);
+        const double decay = bal::GUN_SWAY_DAMP * std::sqrt(k);
+        const double omega = std::sqrt(k - decay * decay);
+        const double envelope = std::exp(-decay * dt);
+        const double c = envelope * std::cos(omega * dt), s = envelope * std::sin(omega * dt) / omega;
+        const auto settle = [&](double& angle, double& velocity) {
+            const double start = angle;
+            angle = c * start + s * (velocity + decay * start);
+            velocity = c * velocity - s * (k * start + decay * velocity);
+        };
+        settle(swayYaw, swayYawV);
+        settle(swayPitch, swayPitchV);
         // Stepping sideways tilts the gun toward the step.
         const double side = -std::sin(player.angle) * velX + std::cos(player.angle) * velY;
         const double want = std::clamp(side / bal::WALK_SPEED, -1.0, 1.0) * bal::GUN_STRAFE_ROLL;
-        strafeRoll += (want - strafeRoll) * ease60(dt, 8);
+        gunRoll.follow(want, 19, dt);
+        strafeRoll = gunRoll.x;
     }
 }
 
@@ -4265,11 +4372,96 @@ void Game::createHitParticles(double x, double y, double height01) {
     particles.push_back(puff);
 }
 
+// A round into the ground throws a spray by what the floor is made of: soil clods and a tall dust puff on grass or
+// gravel, grey chips and a pale puff on concrete or tile, a vertical splash from a puddle, sparks from metal and a
+// small puff from wood or carpet. `ground` is the floor height there and `back` is the way the round came from.
+void Game::createGroundSpray(double x, double y, double ground, double back) {
+    if (particles.size() > 600) {
+        return;
+    }
+    const double h = ground + 0.01;
+    auto dir = [&]() { return back + (fxRand.nextDouble() - 0.5) * 1.8; };
+    auto bit = [&](Fragment fragment, double speedLo, double speedHi, double lifeLo, double lifeHi, RGBA col, int size,
+                   double vzLo, double vzHi, double gravity) {
+        const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
+        p.fragment = fragment;
+        p.gravity = gravity;
+        p.vz = vzLo + fxRand.nextDouble() * (vzHi - vzLo);
+        p.height01 = h;
+        particles.push_back(p);
+    };
+    auto puff = [&](RGBA col, int size, double life, double vz) {
+        const double a = dir();
+        Particle p(x + std::cos(a) * 4, y + std::sin(a) * 4, std::cos(a) * 18, std::sin(a) * 18, life, col, size);
+        p.vz = vz;
+        p.height01 = h;
+        p.dust = true;
+        particles.push_back(p);
+    };
+    switch (surfaceAt(x, y)) {
+        case Surface::Grass:
+        case Surface::Gravel: {
+            const int clods = 5 + fxRand.nextInt(3);
+            for (int i = 0; i < clods; i++) {
+                bit(Fragment::Stone, 30, 120, 0.5, 0.8,
+                    RGBA(105 + fxRand.nextInt(40), 78 + fxRand.nextInt(30), 46 + fxRand.nextInt(22)), 2 + fxRand.nextInt(2),
+                    0.6, 1.2, 2.8);
+            }
+            puff(RGBA(148, 130, 98), 12, 1.1, 0.32);
+            break;
+        }
+        case Surface::Concrete:
+        case Surface::Tile: {
+            const int chips = 3 + fxRand.nextInt(2);
+            for (int i = 0; i < chips; i++) {
+                const int g = 150 + fxRand.nextInt(40);
+                bit(Fragment::Stone, 50, 170, 0.3, 0.55,
+                    RGBA(g, g - 4 + fxRand.nextInt(8), g - 12 + fxRand.nextInt(8)), 2, 0.4, 1.0, 3.6);
+            }
+            puff(RGBA(205, 200, 188), 7, 0.8, 0.15);
+            break;
+        }
+        case Surface::Puddle: {
+            const int drops = 8 + fxRand.nextInt(3);
+            for (int i = 0; i < drops; i++) {
+                const double a = fxRand.nextDouble() * kPi * 2;
+                const double sp = 10 + fxRand.nextDouble() * 30;
+                Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.55 + fxRand.nextDouble() * 0.25,
+                           RGBA(200 + fxRand.nextInt(30), 222 + fxRand.nextInt(20), 240), 2);
+                p.fragment = Fragment::Water;
+                p.gravity = 3.6;
+                p.vz = 1.0 + fxRand.nextDouble() * 0.6;
+                p.height01 = h;
+                particles.push_back(p);
+            }
+            break;
+        }
+        case Surface::Metal: {
+            const int sparks = 2 + fxRand.nextInt(2);
+            for (int i = 0; i < sparks; i++) {
+                bit(Fragment::Spark, 120, 280, 0.12, 0.25,
+                    RGBA(255, 220 + fxRand.nextInt(30), 140 + fxRand.nextInt(60)), 2, 0.4, 1.0, 3.6);
+            }
+            break;
+        }
+        case Surface::Wood:
+            puff(RGBA(170, 140, 100), 6, 0.7, 0.2);
+            break;
+        case Surface::Carpet:
+        default:
+            puff(RGBA(160, 150, 135), 5, 0.6, 0.15);
+            break;
+    }
+}
+
 // What a round knocks out of a surface (#121): stone and plaster chip and leave a dust puff, wood splinters, metal
 // sparks, soft cover sheds fibre, water splashes. `wall` names the surface (-1: plain concrete); `back` is the
 // direction the round came from (NaN: anywhere), and the debris sprays into a cone that way, never into the wall.
 void Game::createWallDebris(double x, double y, double height01, int wall, double back) {
     enum Kind { STONE, WOOD, METAL, SOFT, WATER };
+    constexpr Fragment fragments[] = {Fragment::Stone, Fragment::Splinter, Fragment::Spark,
+                                      Fragment::Fibre, Fragment::Water};
     WallMat mat = WallMat::Concrete;
     if (wall >= 0 && static_cast<size_t>(wall) < wallMat.size()) {
         mat = wallMat[static_cast<size_t>(wall)];
@@ -4298,6 +4490,8 @@ void Game::createWallDebris(double x, double y, double height01, int wall, doubl
     auto chip = [&](double speedLo, double speedHi, double lifeLo, double lifeHi, RGBA col, int size, double vz) {
         const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
+        p.fragment = fragments[kind];
+        p.gravity = kind == SOFT ? 1.8 : 3.6;
         p.vz = vz * (0.5 + fxRand.nextDouble());
         p.height01 = height01;
         particles.push_back(p);

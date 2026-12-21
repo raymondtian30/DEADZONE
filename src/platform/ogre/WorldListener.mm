@@ -1,4 +1,5 @@
 #include "WorldListener.h"
+#include "core/Balance.h"
 
 #include "CommandBuffer/OgreCbTexture.h"
 #include "CommandBuffer/OgreCommandBuffer.h"
@@ -63,6 +64,7 @@ void WorldListener::upload(Grid& grid, const char* name, const uint32_t* rgba, i
 }
 
 void WorldListener::setView(const w3d::View& view) {
+    exposure_ = view.exposure;
     storey_ = view.storey;
     torch_ = view.flashlight;
     std::copy_n(view.ambIn, 3, ambIn_);
@@ -139,8 +141,9 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
     }
     p = worldsky::pack(sky_, p);   // dzSkyTop, dzSkyHorizon, dzSkyMisc (F02a)
     p = std::copy_n(wet_, worldwet::kFloats, p);   // dzWet, dzLampPos, dzLampCol (F02d/e)
-    *p++ = lightSum_ ? 1.0f : 0.0f;   // dzLook (F04a)
-    *p++ = 0, *p++ = 0, *p++ = 0;
+    *p++ = exposure_;   // dzLook.xy, same curve as core/ToneMap.h
+    *p++ = float(bal::TONE_KNEE);
+    *p++ = 0, *p++ = 0;
     return p;
 }
 

@@ -22,9 +22,10 @@ void hudFont(Canvas& g) { g.setFont(17, true); }
 void smallFont(Canvas& g) { g.setFont(13, false); }
 void bigFont(Canvas& g) { g.setFont(44, true); }
 
-// Shared HUD panel: dark translucent body, a faint top sheen, thin rim.
+// Shared HUD panel: dark translucent body, a faint top sheen, thin rim. Dark enough that white text on it holds up
+// over a white ceiling (#1163).
 void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
-    g.setColor(RGBA(6, 8, 10, 150));
+    g.setColor(RGBA(6, 8, 10, 185));
     g.fillRoundRect(x, y, w, h, r, r);
     g.setColor(RGBA(255, 255, 255, 14));
     g.fillRect(x + r, y + 2, w - 2 * r, 1);
@@ -34,6 +35,20 @@ void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
 }
 
 void centered(Canvas& g, const std::string& s, int cx, int y) { g.drawString(s, cx - g.stringWidth(s) / 2, y); }
+
+// The same quad as Canvas::fillRect, for callers that put many rects in one beginTriangles/endTriangles batch:
+// each fillRect is its own draw call, and the maps have thousands of walls.
+void batchRect(Canvas& g, double x, double y, double w, double h, RGBA c) {
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    g.vertex(x, y, c);
+    g.vertex(x + w, y, c);
+    g.vertex(x + w, y + h, c);
+    g.vertex(x, y, c);
+    g.vertex(x + w, y + h, c);
+    g.vertex(x, y + h, c);
+}
 
 RGBA noiseColor(int mode, double db) { return statuspal::noise(mode, db); }
 
@@ -87,15 +102,15 @@ void Game::drawHeldItems(Canvas& g) {
 }
 
 std::string Game::keyHintText() const {
-    // Follows the player's keybinds (Settings > KEYBINDS).
+    // Follows the player's keybinds (Settings > KEYBINDS). Key, then what it does in capitals, as every HUD prompt (#1152).
     using namespace settings;
     const Settings& s = settings_;
     auto k = [&](Action a) { return keyName(s.keys[a]); };
-    return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_MELEE) + " Melee  " + k(ACT_UTIL1) + " Utility  "
-            + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " + k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD)
-            + " Reload  " + k(ACT_INTERACT) + " Door  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) + " Light  " + k(ACT_JUMP)
-            + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " Lean  " + k(ACT_BIG_MAP)
-            + " Map";
+    return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " WEAPON  " + k(ACT_MELEE) + " MELEE  " + k(ACT_UTIL1) + " UTILITY  "
+            + k(ACT_MEDKIT) + " MEDKIT  " + k(ACT_INVENTORY) + " BACKPACK  " + k(ACT_FIRE_MODE) + " FIRE MODE  " + k(ACT_RELOAD)
+            + " RELOAD  " + k(ACT_INTERACT) + " DOOR  " + k(ACT_LASER) + " LASER  " + k(ACT_FLASHLIGHT) + " LIGHT  " + k(ACT_JUMP)
+            + " JUMP  " + k(ACT_AIM_TOGGLE) + " AIM  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " LEAN  " + k(ACT_BIG_MAP)
+            + " MAP";
 }
 
 void Game::drawHUD(Canvas& g, bool sharedDepth) {
@@ -236,8 +251,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     if (!hudMsg.empty()) {
         hudFont(g);
         int mw = g.stringWidth(hudMsg);
-        g.setColor(RGBA(0, 0, 0, 130));
-        g.fillRoundRect(cx - mw / 2 - 10, cy + 26, mw + 20, 26, 13, 13);
+        hudPill(g, cx - mw / 2 - 10, cy + 26, mw + 20, 26, 13);
         g.setColor(pal::White);
         g.drawString(hudMsg, cx - mw / 2, cy + 44);
     }
@@ -246,27 +260,52 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     if (nvgOn && profile_.nvg > 0 && nvgbat::isLow(nvgCharge)) {
         hudFont(g);
         const std::string w = classic ? "NVG LOW " + std::to_string(static_cast<int>(nvgCharge * 100)) + "%" : "NVG LOW";
-        g.setColor(RGBA(255, 200, 90, 220));
-        g.drawString(w, cx - g.stringWidth(w) / 2, cy + 74);
+        hudText(g, w, cx - g.stringWidth(w) / 2, cy + 74, RGBA(255, 200, 90, 230));
     }
 
     // Hit marker: white X on a hit, red on a kill; a head hit is gold with a pip above (red when it kills).
+    // Pop-and-tighten animation driven by camFeel_.hitPulse for snappier confirmation.
     if (hitMarkerT > 0 && classic) {
-        double a = std::min(1.0, hitMarkerT / 0.12);
-        g.setColor((hitMarkerKill ? RGBA(255, 70, 60) : hitMarkerHead ? RGBA(255, 205, 70) : pal::White)
-                           .withAlpha(static_cast<int>(230 * a)));
-        g.setStroke(hitMarkerKill || hitMarkerHead ? 3 : 2, Cap::Round);
-        int r0 = 9;
-        int r1 = hitMarkerKill || hitMarkerHead ? 20 : 16;
-        g.drawLine(cx - r1, cy - r1, cx - r0, cy - r0);
-        g.drawLine(cx + r1, cy - r1, cx + r0, cy - r0);
-        g.drawLine(cx - r1, cy + r1, cx - r0, cy + r0);
-        g.drawLine(cx + r1, cy + r1, cx + r0, cy + r0);
+        const double a = std::min(1.0, hitMarkerT / 0.12);
+        const double pop = camFeel_.hitPulse.active() ? camFeel_.hitPulse.pop() : std::min(1.0, hitMarkerT / 0.22);
+        const double expand = (hitMarkerKill ? 5.0 : hitMarkerHead ? 3.5 : 2.5) * pop;
+        const int r0 = static_cast<int>(std::lround(8.0 + expand * 0.5));
+        const int r1 = static_cast<int>(std::lround((hitMarkerKill || hitMarkerHead ? 20.0 : 16.0) + expand));
+        const RGBA col = (hitMarkerKill ? RGBA(255, 70, 60) : hitMarkerHead ? RGBA(255, 205, 70) : pal::White)
+                             .withAlpha(static_cast<int>(240 * a));
+        const double w = hitMarkerKill || hitMarkerHead ? 3.0 : 2.2;
+        auto drawCross = [&](int inR, int outR) {
+            g.drawLine(cx - outR, cy - outR, cx - inR, cy - inR);
+            g.drawLine(cx + outR, cy - outR, cx + inR, cy - inR);
+            g.drawLine(cx - outR, cy + outR, cx - inR, cy + inR);
+            g.drawLine(cx + outR, cy + outR, cx + inR, cy + inR);
+        };
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(125 * a)));
+        g.setStroke(w + 2.0, Cap::Round);
+        drawCross(r0, r1);
+        g.setColor(col);
+        g.setStroke(w, Cap::Round);
+        drawCross(r0, r1);
+        if (hitMarkerKill) {
+            const int ko0 = r1 + 4, ko1 = r1 + 8;
+            g.setColor(col.withAlpha(static_cast<int>(185 * a)));
+            g.setStroke(1.8, Cap::Round);
+            drawCross(ko0, ko1);
+        }
         if (hitMarkerHead) {
-            g.drawLine(cx, cy - r1 - 6, cx, cy - r1 - 16);
+            g.setColor(col);
+            g.setStroke(w, Cap::Round);
+            g.drawLine(cx, cy - r1 - 5, cx, cy - r1 - 15);
+            const double py = cy - r1 - 20.0;
+            const double dxs[4] = {static_cast<double>(cx), cx + 4.0, static_cast<double>(cx), cx - 4.0};
+            const double dys[4] = {py - 4.0, py, py + 4.0, py};
+            g.fillPolygon(dxs, dys, 4);
         }
         g.setStroke(1);
     }
+
+    drawDamageIndicators(g, classic);
+    drawSuppressionEdge(g);
 
     // (Incoming fire shows as blood on the lens on the side it came from: lensDrops, core/Injury.h.)
 
@@ -301,22 +340,21 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
             // Realistic: no bar or instructions; with the kit in hand (not yet in use) you look yourself over.
             if (player.healT <= 0) {
                 const char* w = injury::woundWord(player.health);
-                g.setColor(RGBA(255, 255, 255, 170));
-                g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
+                hudText(g, w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84, RGBA(255, 255, 255, 210));
             }
         } else if (player.healT > 0) {
+            hudPill(g, cxp - 100, HEIGHT / 2 + 52, 200, 34, 17);
             g.setColor(RGBA(255, 255, 255, 60));
             g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180, 10, 5, 5);
             g.setColor(RGBA(120, 230, 140));
             g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180 * k, 10, 5, 5);
-            g.drawString("HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64);
+            hudText(g, "HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
         } else {
-            g.setColor(RGBA(120, 230, 140));
-            g.drawString("CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64);
+            hudPill(g, cxp - 100, HEIGHT / 2 + 52, 200, 44, 17);
+            hudText(g, "CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
             // With the kit in hand you look yourself over: a rough word, not a number.
             const char* w = injury::woundWord(player.health);
-            g.setColor(RGBA(255, 255, 255, 190));
-            g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
+            hudText(g, w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84, RGBA(255, 255, 255, 220));
         }
     }
     if (classic) {
@@ -332,14 +370,19 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     // Death: the screen goes red and K.I.A. comes up; the debrief (ui/Menus.h DebriefMenu) follows a moment later.
     if (player.health <= 0) {
         g.fillVerticalGradient(0, 0, WIDTH, HEIGHT, RGBA(40, 0, 0, 120), RGBA(0, 0, 0, 200));
-        g.setFont(44, true);
-        g.setColor(RGBA(255, 70, 60));
-        const std::string text = "K.I.A.";
-        g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, HEIGHT / 2 - 10);
-        if (!deathCause.empty()) {
-            g.setFont(14, true);
-            g.setColor(RGBA(255, 214, 90));
-            g.drawString(deathCause, WIDTH / 2 - g.stringWidth(deathCause) / 2, HEIGHT / 2 + 24);
+        // The words go first, out over the last moments before the report opens over them (#1158).
+        const double gone = std::clamp((endT_ - (bal::DEBRIEF_DELAY_DEAD - 0.6)) / 0.6, 0.0, 1.0);
+        if (gone < 1.0) {
+            const int a = static_cast<int>(255 * (1.0 - gone));
+            g.setFont(44, true);
+            g.setColor(RGBA(255, 70, 60, a));
+            const std::string text = "K.I.A.";
+            g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, HEIGHT / 2 - 10);
+            if (!deathCause.empty()) {
+                g.setFont(14, true);
+                g.setColor(RGBA(255, 214, 90, a));
+                g.drawString(deathCause, WIDTH / 2 - g.stringWidth(deathCause) / 2, HEIGHT / 2 + 24);
+            }
         }
     }
 
@@ -352,12 +395,24 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         for (const FeedItem& f : killFeed) {
             double a = std::min(1.0, f.t / 0.5);
             int tw = g.stringWidth(f.text);
-            g.setColor(RGBA(0, 0, 0, static_cast<int>(130 * a)));
+            g.setColor(RGBA(4, 5, 7, static_cast<int>(215 * a)));
             g.fillRoundRect(WIDTH - 16 - tw - 20, fy, tw + 20, 22, 11, 11);
             g.setColor(RGBA(255, 120, 100, static_cast<int>(255 * a)));
             g.drawString(f.text, WIDTH - 16 - tw - 10, fy + 16);
             fy += 26;
         }
+    }
+
+    // A failed profile write: what was earned is still only in memory (the save is retried every frame), so say so.
+    if (profileSaveFailed_) {
+        const std::string text = "PROGRESS NOT SAVED";
+        g.setFont(13, true);
+        const int w = g.stringWidth(text) + 30;
+        const int y = classic ? 110 : 80;   // under the classic objective line
+        g.setColor(RGBA(6, 8, 10, 200));
+        g.fillRoundRect(WIDTH / 2.0 - w / 2.0, y, w, 26, 13, 13);
+        g.setColor(RGBA(255, 90, 70));
+        g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, y + 18);
     }
 
     drawFlashOverlay(g);
@@ -511,16 +566,17 @@ void Game::drawStatusCard(Canvas& g) {
                 empty = player.medkits <= 0;
             }
             const int x = x0 + i * (boxW + gap);
-            g.setColor(fade(active ? RGBA(255, 214, 90, 70) : RGBA(10, 12, 16, 120)));
+            // Dark boxes and bright key names: the bindings must read over a pale wall too (#1163).
+            g.setColor(fade(active ? RGBA(255, 214, 90, 120) : RGBA(10, 12, 16, 190)));
             g.fillRoundRect(x, y0, boxW, boxH, 8, 8);
-            g.setColor(fade(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 50)));
+            g.setColor(fade(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 90)));
             g.setStroke(active ? 2.0 : 1.0);
             g.drawRoundRect(x, y0, boxW, boxH, 8, 8);
             g.setFont(12, true);
-            g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 170)));
+            g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 245)));
             g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
             g.setFont(11, false);
-            g.setColor(fade(RGBA(255, 255, 255, empty ? 70 : 210)));
+            g.setColor(fade(RGBA(255, 255, 255, empty ? 110 : 240)));
             name = textfit::fit(name, boxW - 14, [&](const std::string& s) { return g.stringWidth(s); });
             g.drawString(name, x + 7, y0 + 38);
             g.setFont(12, true);
@@ -570,33 +626,34 @@ void Game::drawMinimap(Canvas& g) const {
 
     panel(g, mapX, mapY, mapWidth, mapHeight);
 
+    // The level's geometry is static, but it is a lot of rects: one batch keeps it to one draw call (not one each).
+    g.beginTriangles();
     for (const Zone& z : zones) {
-        g.setColor(zoneColor(z.type, 150));
-        g.fillRect(mapX + z.r.x * scaleX, mapY + z.r.y * scaleY, z.r.width * scaleX, z.r.height * scaleY);
+        batchRect(g, mapX + z.r.x * scaleX, mapY + z.r.y * scaleY, z.r.width * scaleX, z.r.height * scaleY,
+                  zoneColor(z.type, 150));
     }
-    g.setColor(RGBA(120, 120, 120, 200));
     for (const IRect& wall : walls) {
-        g.fillRect(mapX + static_cast<int>(wall.x * scaleX), mapY + static_cast<int>(wall.y * scaleY),
-                   std::max(1, static_cast<int>(wall.width * scaleX)),
-                   std::max(1, static_cast<int>(wall.height * scaleY)));
+        batchRect(g, mapX + static_cast<int>(wall.x * scaleX), mapY + static_cast<int>(wall.y * scaleY),
+                  std::max(1, static_cast<int>(wall.width * scaleX)), std::max(1, static_cast<int>(wall.height * scaleY)),
+                  RGBA(120, 120, 120, 200));
     }
 
     // Doors (brown ticks).
-    g.setColor(pal::DoorLight);
     for (const Door& door : doors) {
         IRect r = door.rect();
-        g.fillRect(mapX + static_cast<int>(r.x * scaleX), mapY + static_cast<int>(r.y * scaleY),
-                   std::max(2, static_cast<int>(r.width * scaleX)),
-                   std::max(2, static_cast<int>(r.height * scaleY)));
+        batchRect(g, mapX + static_cast<int>(r.x * scaleX), mapY + static_cast<int>(r.y * scaleY),
+                  std::max(2, static_cast<int>(r.width * scaleX)), std::max(2, static_cast<int>(r.height * scaleY)),
+                  pal::DoorLight);
     }
 
     // Stairs: gold for up, blue for down.
     for (const Stair& st : stairs) {
-        g.setColor(st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
-        g.fillRect(mapX + static_cast<int>(st.rect.x * scaleX) - 1, mapY + static_cast<int>(st.rect.y * scaleY) - 1,
-                   std::max(4, static_cast<int>(st.rect.width * scaleX) + 2),
-                   std::max(4, static_cast<int>(st.rect.height * scaleY) + 2));
+        batchRect(g, mapX + static_cast<int>(st.rect.x * scaleX) - 1, mapY + static_cast<int>(st.rect.y * scaleY) - 1,
+                  std::max(4, static_cast<int>(st.rect.width * scaleX) + 2),
+                  std::max(4, static_cast<int>(st.rect.height * scaleY) + 2),
+                  st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
     }
+    g.endTriangles();
     if (!stages.empty() && curLevel == 0 && currentStage() >= static_cast<int>(stages.size())) {
         const double ex = mapX + extraction.x * scaleX, ey = mapY + extraction.y * scaleY;
         g.setColor(RGBA(90, 230, 255));
@@ -671,32 +728,32 @@ void Game::drawBigMap(Canvas& g) const {
     g.fillRect(0, 0, WIDTH, HEIGHT);
     panel(g, x - 8, y - 8, w + 16, h + 16, 18);
 
+    // The level's geometry is static, but it is a lot of rects: one batch keeps it to one draw call (not one each).
+    g.beginTriangles();
     for (const Zone& z : zones) {
-        g.setColor(zoneColor(z.type, 170));
-        g.fillRect(x + z.r.x * sx, y + z.r.y * sy, z.r.width * sx, z.r.height * sy);
+        batchRect(g, x + z.r.x * sx, y + z.r.y * sy, z.r.width * sx, z.r.height * sy, zoneColor(z.type, 170));
     }
-    g.setColor(RGBA(150, 150, 150, 220));
     for (const IRect& wall : walls) {
-        g.fillRect(x + static_cast<int>(wall.x * sx), y + static_cast<int>(wall.y * sy),
-                   std::max(1, static_cast<int>(wall.width * sx)),
-                   std::max(1, static_cast<int>(wall.height * sy)));
+        batchRect(g, x + static_cast<int>(wall.x * sx), y + static_cast<int>(wall.y * sy),
+                  std::max(1, static_cast<int>(wall.width * sx)), std::max(1, static_cast<int>(wall.height * sy)),
+                  RGBA(150, 150, 150, 220));
     }
 
-    g.setColor(pal::DoorLight);
     for (const Door& door : doors) {
         IRect r = door.rect();
-        g.fillRect(x + static_cast<int>(r.x * sx), y + static_cast<int>(r.y * sy),
-                   std::max(2, static_cast<int>(r.width * sx)),
-                   std::max(2, static_cast<int>(r.height * sy)));
+        batchRect(g, x + static_cast<int>(r.x * sx), y + static_cast<int>(r.y * sy),
+                  std::max(2, static_cast<int>(r.width * sx)), std::max(2, static_cast<int>(r.height * sy)),
+                  pal::DoorLight);
     }
-    g.setColor(RGBA(230, 130, 30));   // barricaded doors
     for (const Door& door : doors) {
         if (door.barricaded && !door.broken && !door.sealed) {
             const IRect r = door.rect();
-            g.fillRect(x + static_cast<int>(r.x * sx) - 1, y + static_cast<int>(r.y * sy) - 1,
-                       std::max(4, static_cast<int>(r.width * sx) + 2), std::max(4, static_cast<int>(r.height * sy) + 2));
+            batchRect(g, x + static_cast<int>(r.x * sx) - 1, y + static_cast<int>(r.y * sy) - 1,
+                      std::max(4, static_cast<int>(r.width * sx) + 2), std::max(4, static_cast<int>(r.height * sy) + 2),
+                      RGBA(230, 130, 30));   // barricaded doors
         }
     }
+    g.endTriangles();
 
     if (!stages.empty() && curLevel == 0) {
         // Sealed gates in red, and the extraction point once the last section is clear.
@@ -758,8 +815,8 @@ void Game::drawBigMap(Canvas& g) const {
                py + static_cast<int>(std::sin(player.angle) * 26));
 
     g.setFont(13, false);
-    g.setColor(RGBA(255, 255, 255, 160));
-    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + " to close", x + 14, y + h - 12);
+    g.setColor(RGBA(255, 255, 255, 190));
+    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + "  CLOSE MAP", x + 14, y + h - 12);
     const std::string name = "MAP: " + mapName + (levelKind != 0 ? "  -  " + levelName : std::string());
     g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
 }
@@ -884,24 +941,128 @@ void Game::drawScopeReadouts(Canvas& g) const {
     char text[48];
     std::snprintf(text, sizeof text, "x%.1f", zoomK());
     g.setFont(15, true);
-    g.setColor(RGBA(230, 235, 240, static_cast<int>(200 * k)));
-    g.drawString(text, cx + 178, cy + 5);
+    hudText(g, text, cx + 178, cy + 5, RGBA(230, 235, 240, static_cast<int>(220 * k)));   // over the view itself (#1163)
     if (hit.idx >= 0 || hit.door >= 0) {
         std::snprintf(text, sizeof text, "RNG %d m", static_cast<int>(hit.dist / 43.0));
     } else {
         std::snprintf(text, sizeof text, "RNG --");
     }
     g.setFont(13, false);
-    g.drawString(text, cx - 178 - g.stringWidth(text), cy + 5);
+    hudText(g, text, cx - 178 - g.stringWidth(text), cy + 5, RGBA(235, 240, 245, static_cast<int>(220 * k)));
     if (wdef().scopeStyle == 0) {
         // Breath bar (the long scopes drift; hold Shift to steady).
         const double bw = 110;
-        g.setColor(RGBA(255, 255, 255, static_cast<int>(40 * k)));
+        g.setColor(RGBA(4, 5, 7, static_cast<int>(170 * k)));
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75, 5, 3, 3);
         g.setColor((breathHeld ? RGBA(120, 220, 140) : RGBA(255, 255, 255)).withAlpha(static_cast<int>(180 * k)));
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75 * std::max(0.0, breathLeft / 3.0), 5, 3, 3);
         g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * k)));
-        g.drawString(keyName(settings_.keys[settings::ACT_SPRINT]) + ": STEADY", cx + 178, cy + 38);
+        hudText(g, keyName(settings_.keys[settings::ACT_SPRINT]) + "  STEADY", cx + 178, cy + 38,
+                RGBA(255, 255, 255, static_cast<int>(190 * k)));
+    }
+}
+
+// ============================================================
+// DAMAGE DIRECTION & SUPPRESSION CUES
+// ============================================================
+
+void Game::drawDamageIndicators(Canvas& g, bool classic) const {
+    const double cx = WIDTH * 0.5;
+    const double cy = HEIGHT * 0.5;
+    const RGBA base = settings_.gore ? RGBA(225, 38, 32) : RGBA(230, 145, 40);
+    for (const camfeel::DamageDir& d : camFeel_.damageDirs) {
+        const double alpha = d.alpha();
+        if (alpha <= 0.01) {
+            continue;
+        }
+        const double rel = normAng(d.worldBearing - player.angle);
+        // In screen coords (+x right, +y down), rel=0 (ahead) is straight up (sin(0), -cos(0)).
+        const double dx = std::sin(rel);
+        const double dy = -std::cos(rel);
+        const double px = -dy;
+        const double py = dx;
+        if (classic) {
+            // Crisp tapered directional chevron/arc around the crosshair ring.
+            const double r = 98.0;
+            const double halfSpan = 0.24 + 0.14 * d.intensity;
+            const int segs = 10;
+            const double thick = 5.0 + 4.0 * d.intensity;
+            auto drawArc = [&](RGBA col, double extraW) {
+                g.setColor(col);
+                for (int i = 0; i < segs; ++i) {
+                    const double t0 = -1.0 + 2.0 * i / segs;
+                    const double t1 = -1.0 + 2.0 * (i + 1) / segs;
+                    const double a0 = rel + t0 * halfSpan;
+                    const double a1 = rel + t1 * halfSpan;
+                    const double w = (thick + extraW) * (1.0 - 0.55 * std::fabs((t0 + t1) * 0.5));
+                    g.setStroke(w, Cap::Round);
+                    g.drawLine(cx + std::sin(a0) * r, cy - std::cos(a0) * r,
+                               cx + std::sin(a1) * r, cy - std::cos(a1) * r);
+                }
+            };
+            drawArc(RGBA(0, 0, 0, static_cast<int>(110 * alpha)), 2.5);
+            drawArc(base.withAlpha(static_cast<int>(215 * alpha)), 0.0);
+            // Small outward pointer tip at the centre of the arc.
+            const double tipR = r + thick + 7.0;
+            const double baseR = r + 2.0;
+            const double tx[3] = {cx + dx * tipR, cx + dx * baseR + px * 5.0, cx + dx * baseR - px * 5.0};
+            const double ty[3] = {cy + dy * tipR, cy + dy * baseR + py * 5.0, cy + dy * baseR - py * 5.0};
+            g.setColor(base.withAlpha(static_cast<int>(225 * alpha)));
+            g.fillPolygon(tx, ty, 3);
+            g.setStroke(1);
+        } else {
+            // Realistic HUD: subtle soft peripheral pulse on the outer edge (no ring, arrow, or UI chrome).
+            const double rx = WIDTH * 0.44;
+            const double ry = HEIGHT * 0.44;
+            const double halfSpan = 0.45 + 0.25 * d.intensity;
+            const int segs = 12;
+            const int edgeA = static_cast<int>(90 * alpha);
+            g.setColor(base.withAlpha(edgeA));
+            for (int i = 0; i < segs; ++i) {
+                const double t0 = -1.0 + 2.0 * i / segs;
+                const double t1 = -1.0 + 2.0 * (i + 1) / segs;
+                const double a0 = rel + t0 * halfSpan;
+                const double a1 = rel + t1 * halfSpan;
+                const double fade = 1.0 - std::fabs((t0 + t1) * 0.5);
+                g.setColor(base.withAlpha(static_cast<int>(edgeA * fade)));
+                g.setStroke(16.0 * (0.4 + 0.6 * fade), Cap::Round);
+                g.drawLine(cx + std::sin(a0) * rx, cy - std::cos(a0) * ry,
+                           cx + std::sin(a1) * rx, cy - std::cos(a1) * ry);
+            }
+            g.setStroke(1);
+        }
+    }
+}
+
+void Game::drawSuppressionEdge(Canvas& g) const {
+    const double crack = camFeel_.nearMissFlash;
+    const bool lensOff = !lensParams().on;
+    const double sup = lensOff ? suppressionLevel : 0.0;
+    const double strength = std::max(crack * 0.45, sup * 0.35);
+    if (strength <= 0.01) {
+        return;
+    }
+    const int peakA = static_cast<int>(std::min(105.0, strength * 150.0));
+    const double depth = 48.0 + strength * 56.0;
+    // Soft feathered edge darkening (zero hard rectangular seam), clear even with lens effects OFF.
+    const RGBA dark(8, 10, 14, peakA);
+    const RGBA clear(8, 10, 14, 0);
+    g.fillVerticalGradient(0, 0, WIDTH, depth, dark, clear);
+    g.fillVerticalGradient(0, HEIGHT - depth, WIDTH, depth, clear, dark);
+    constexpr int kSideSlices = 8;
+    const double sliceW = depth / kSideSlices;
+    for (int i = 0; i < kSideSlices; ++i) {
+        const double t = 1.0 - (i + 0.5) / kSideSlices;
+        g.setColor(RGBA(8, 10, 14, static_cast<int>(peakA * t * t * 0.85)));
+        g.fillRect(i * sliceW, 0, sliceW + 0.5, HEIGHT);
+        g.fillRect(WIDTH - (i + 1) * sliceW, 0, sliceW + 0.5, HEIGHT);
+    }
+    // Directional soft streak on the side a round just cracked past.
+    if (crack > 0.05) {
+        const double sx = WIDTH * 0.5 + camFeel_.nearMissSide * WIDTH * 0.46;
+        g.setColor(RGBA(225, 232, 242, static_cast<int>(42 * crack)));
+        g.setStroke(5.0 + 5.0 * crack, Cap::Round);
+        g.drawLine(sx, HEIGHT * 0.25, sx, HEIGHT * 0.75);
+        g.setStroke(1);
     }
 }

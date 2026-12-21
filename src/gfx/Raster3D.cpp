@@ -121,26 +121,46 @@ inline uint32_t hash3(int x, int y, int z) {
     return h ^ (h >> 15);
 }
 inline double rnd(int x, int y, int z) { return (hash3(x, y, z) & 1023) / 1023.0; }
+inline double smoothNoise3(double x, double y, double z) {
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const int iz = static_cast<int>(std::floor(z));
+    double fx = x - ix, fy = y - iy, fz = z - iz;
+    fx = fx * fx * (3.0 - 2.0 * fx);
+    fy = fy * fy * (3.0 - 2.0 * fy);
+    fz = fz * fz * (3.0 - 2.0 * fz);
+    const double n000 = rnd(ix, iy, iz), n100 = rnd(ix + 1, iy, iz);
+    const double n010 = rnd(ix, iy + 1, iz), n110 = rnd(ix + 1, iy + 1, iz);
+    const double n001 = rnd(ix, iy, iz + 1), n101 = rnd(ix + 1, iy, iz + 1);
+    const double n011 = rnd(ix, iy + 1, iz + 1), n111 = rnd(ix + 1, iy + 1, iz + 1);
+    const double nx00 = n000 + (n100 - n000) * fx;
+    const double nx10 = n010 + (n110 - n010) * fx;
+    const double nx01 = n001 + (n101 - n001) * fx;
+    const double nx11 = n011 + (n111 - n011) * fx;
+    const double nxy0 = nx00 + (nx10 - nx00) * fy;
+    const double nxy1 = nx01 + (nx11 - nx01) * fy;
+    return nxy0 + (nxy1 - nxy0) * fz;
+}
 double surfaceShade(int surface, V3 uv) {
     switch (surface) {
-        case 1: {   // brushed: fine streaks running along the part (z), each a few cm long
-            const double n = rnd(static_cast<int>(std::floor(uv.x * 2500)), static_cast<int>(std::floor(uv.y * 2500)),
-                                 static_cast<int>(std::floor(uv.z * 40)));
-            return 0.93 + 0.14 * n;
+        case 1: {   // brushed metal: fine satin grain along Z, no blocky horizontal bars
+            const double fine = smoothNoise3(uv.x * 900.0, uv.y * 900.0, uv.z * 160.0);
+            const double micro = smoothNoise3(uv.x * 2200.0, uv.y * 2200.0, uv.z * 420.0);
+            return 0.93 + 0.11 * fine + 0.025 * micro;
         }
-        case 2: {   // stippled polymer: fine grain
-            const double n = rnd(static_cast<int>(std::floor(uv.x * 1400)), static_cast<int>(std::floor(uv.y * 1400)),
-                                 static_cast<int>(std::floor(uv.z * 1400)));
-            return 0.90 + 0.20 * n;
+        case 2: {   // stippled polymer: fine, low-contrast matte micro-grain
+            const double n = smoothNoise3(uv.x * 1600.0, uv.y * 1600.0, uv.z * 1600.0);
+            const double macro = smoothNoise3(uv.x * 320.0, uv.y * 320.0, uv.z * 320.0);
+            return 0.92 + 0.11 * n + 0.04 * macro;
         }
-        case 3: {   // wood: grain lines along the part, wavering
-            const double wav = rnd(static_cast<int>(std::floor(uv.z * 25)), 7, 3) * 2.0;
-            const double g = std::sin((uv.y * 700.0 + uv.x * 300.0) + wav + uv.z * 20.0);
-            return 0.86 + 0.14 * (0.5 + 0.5 * g) + 0.06 * rnd(static_cast<int>(std::floor(uv.y * 900)), 1, 1);
+        case 3: {   // wood: smooth multi-frequency longitudinal walnut/laminated grain
+            const double warp = smoothNoise3(uv.x * 60.0, uv.y * 60.0, uv.z * 18.0) * 3.5;
+            const double rings = 0.5 + 0.5 * std::sin((uv.y * 320.0 + uv.x * 180.0) + warp + uv.z * 14.0);
+            const double pore = smoothNoise3(uv.x * 700.0, uv.y * 700.0, uv.z * 90.0);
+            return 0.90 + 0.11 * rings + 0.05 * pore;
         }
-        case 4: {   // anodised: a faint even grain
-            const double n = rnd(static_cast<int>(std::floor(uv.x * 900)), static_cast<int>(std::floor(uv.y * 900)),
-                                 static_cast<int>(std::floor(uv.z * 900)));
+        case 4: {   // anodised: subtle matte micro-finish
+            const double n = smoothNoise3(uv.x * 1100.0, uv.y * 1100.0, uv.z * 1100.0);
             return 0.94 + 0.12 * n;
         }
         default: return 1.0;

@@ -32,21 +32,36 @@ struct GpuVert {
 };
 static_assert(sizeof(GpuVert) == 68, "packed vertex");
 
-// W04: one game vertex as OGRE draws it.
-// - UV: world materials are projected as w3d::Renderer's shader does, per fragment there and per vertex here: along
-//   the normal's largest axis, position / scale (the photo's real size where the material has a photo). Scanned
-//   models use their own UVs; leaf cards carry theirs in glow (u) and alpha (v).
-// - Tangent: the legacy T for that axis, and w chosen so OGRE's bitangent, cross(N, T) * w, is the legacy B. The
-//   W01 reflection reverses cross products, so w is worked out per vertex, not fixed.
+inline int projection(double x, double y, double z) {
+    x = std::abs(x), y = std::abs(y), z = std::abs(z);
+    return z >= x && z >= y ? 2 : x >= y ? 0 : 1;
+}
+
+// Project accumulated UV derivatives into the smooth normal's tangent plane.
+// A collapsed UV chart still needs a finite orthogonal frame.
+inline void setFrame(GpuVert& o, ogrespace::V3 t, ogrespace::V3 b) {
+    const ogrespace::V3 n{o.nx, o.ny, o.nz};
+    const double d = dot(n, t) / std::max(1e-20, dot(n, n));
+    t = {t.x - d*n.x, t.y - d*n.y, t.z - d*n.z};
+    if (dot(t, t) < 1e-18)
+        t = std::abs(n.x) < 0.8 ? cross(n, {1,0,0}) : cross(n, {0,1,0});
+    const double len = std::sqrt(dot(t, t));
+    o.tx = len ? float(t.x / len) : 1;
+    o.ty = len ? float(t.y / len) : 0;
+    o.tz = len ? float(t.z / len) : 0;
+    o.tw = dot(cross(n, t), b) < 0 ? -1.0f : 1.0f;
+}
+
+// W04: choose a single projection for all three corners in split().
 // - Colour: a photo material the game does not paint keeps the photo's own colour (legacy: tex.a = 0), so the
 //   vertex colour is white there; painted photos (grey detail) and untextured materials keep the game's colour.
-inline GpuVert gpuVert(const w3d::Vert& v) {
+inline GpuVert gpuVert(const w3d::Vert& v, int axis = -1) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
     const bool scanned = v.modelTex > -0.5f || v.modelTex < -1.5f;
     GpuVert o{v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, 0, 0, 1, 0, 0, 1, v.mat, v.glow, v.modelTex, 0};
     // One flat GPU word carries the material, adjacent-floor bit (64) and paint receiver (bits 7-8).
     o.mat += 128 * static_cast<int>(v.paintSurface);
-    if (mat == w3d::kEffect) o.glow = 0;   // E06a: an effect's glow is its behind-glass flag (its group), not emission
+    if (mat == w3d::kEffect || mat == w3d::kParticle) o.glow = 0;   // E06a: an effect's glow is its behind-glass flag (its group), not emission
     o.detile = scanned || mat >= w3d::kMatCount ? -1.0f : w3d::kDetile[mat];
     float T[3] = {1, 0, 0}, B[3] = {0, 1, 0};
     if (scanned) {
@@ -60,11 +75,11 @@ inline GpuVert gpuVert(const w3d::Vert& v) {
         o.glow = 0;   // UVs are now explicit. The packed inputs carry neither emission nor opacity.
         o.a = 255;
     } else {
-        const float ax = std::abs(v.nx), ay = std::abs(v.ny), az = std::abs(v.nz);
+        if (axis < 0) axis = projection(v.nx, v.ny, v.nz);
         const float scale = mat < w3d::kMatCount ? (w3d::kPhotoScale[mat] > 0 ? w3d::kPhotoScale[mat] : w3d::kScale[mat]) : 256;
-        if (az >= ax && az >= ay) {
+        if (axis == 2) {
             o.u = v.x / scale, o.v = v.y / scale;   // T (1, 0, 0), B (0, 1, 0)
-        } else if (ax >= ay) {
+        } else if (axis == 0) {
             o.u = v.y / scale, o.v = -v.z / scale;
             T[0] = 0, T[1] = 1, T[2] = 0, B[0] = 0, B[1] = 0, B[2] = -1;
         } else {
@@ -73,12 +88,17 @@ inline GpuVert gpuVert(const w3d::Vert& v) {
         }
         if (mat < w3d::kMatCount && w3d::kPhotoScale[mat] > 0 && !w3d::kPhotoPainted[mat]) o.r = o.g = o.b = 255;
     }
-    const ogrespace::V3 n = ogrespace::toOgre(v.nx, v.ny, v.nz), t = ogrespace::toOgre(T[0], T[1], T[2]);
-    const ogrespace::V3 b = ogrespace::toOgre(B[0], B[1], B[2]);
-    o.tx = float(t.x), o.ty = float(t.y), o.tz = float(t.z);
-    o.tw = ogrespace::dot(ogrespace::cross(n, t), b) < 0 ? -1.0f : 1.0f;
+    setFrame(o, ogrespace::toOgre(T[0], T[1], T[2]), ogrespace::toOgre(B[0], B[1], B[2]));
     return o;
 }
+
+struct Derivatives {
+    ogrespace::V3 u, v;
+    void add(const Derivatives& d) {
+        u.x += d.u.x, u.y += d.u.y, u.z += d.u.z;
+        v.x += d.v.x, v.y += d.v.y, v.z += d.v.z;
+    }
+};
 
 struct Group {
     std::vector<GpuVert> verts;
@@ -92,7 +112,7 @@ struct Stats {
 
 inline std::string key(const w3d::Vert& v) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
-    if (mat == w3d::kEffect) return v.glow > 0.5f ? "world/effects-behind-glass" : "world/effects";   // E06a
+    if (mat == w3d::kEffect || mat == w3d::kParticle) return v.glow > 0.5f ? "world/effects-behind-glass" : "world/effects";   // E06a
     if (mat == w3d::kGlass) return "world/glass";
     if (mat == 62) return "world/sky";
     if (mat == w3d::kVeil) return "world/veil";   // F02f   // F02a (WorldSky.h kSky): never in the level's mesh
@@ -100,7 +120,7 @@ inline std::string key(const w3d::Vert& v) {
     auto path = [](float layerF) {
         const auto& paths = worldmodel::texturePaths();
         const size_t layer = static_cast<size_t>(layerF + 0.5f);
-        return layer < paths.size() ? paths[layer] : "unregistered-layer-" + std::to_string(layer);
+        return layer < paths.size() ? (worldmodel::hasPackedSurface(layer) ? "packed/" : "") + paths[layer] : "unregistered-layer-" + std::to_string(layer);
     };
     if (v.modelTex < -1.5f) return "world/model-cutout/" + path(-(v.modelTex + 2));
     if (v.modelTex > -0.5f) return "world/model/" + path(v.modelTex);
@@ -196,7 +216,9 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
     std::vector<Group> built(names.size());
     parallelFor(0, static_cast<int>(names.size()), [&](int gBegin, int gEnd) {
         thread_local std::vector<uint32_t> remap, stamp;
+        thread_local std::vector<uint8_t> chart;
         if (stamp.size() < m.v.size()) {
+            chart.resize(m.v.size());
             remap.resize(m.v.size());
             stamp.resize(m.v.size(), 0);
         }
@@ -210,26 +232,54 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
             const size_t count = start[size_t(gid) + 1] - start[size_t(gid)];
             // W13b: every corner takes the group's flat inputs (material, texture layer), as legacy's flat varyings do.
             const w3d::Vert& lead = m.v[provoking(m, order[start[size_t(gid)]])];
+            const bool scan = lead.modelTex > -0.5f || lead.modelTex < -1.5f;
+            const bool project = !scan && (int(lead.mat) & 63) != w3d::kFoliage;
+            std::vector<Derivatives> sums;
+            if (scan) sums.reserve(count * 2);
             g.idx.resize(count * 3);
             g.verts.reserve(count * 2);   // closed meshes share vertices: about one new vertex per triangle or two
             uint32_t* out = g.idx.data();
             float lo0 = g.lo[0], lo1 = g.lo[1], lo2 = g.lo[2], hi0 = g.hi[0], hi1 = g.hi[1], hi2 = g.hi[2];
             for (size_t n = start[size_t(gid)]; n < start[size_t(gid) + 1]; ++n) {
                 const size_t t = order[n];
+                const auto& a = m.v[oriented[3*t]];
+                const auto& b = m.v[oriented[3*t+1]];
+                const auto& c = m.v[oriented[3*t+2]];
+                const auto e = ogrespace::toOgre(b.x-a.x, b.y-a.y, b.z-a.z);
+                const auto f = ogrespace::toOgre(c.x-a.x, c.y-a.y, c.z-a.z);
+                int axis = 0;
+                Derivatives derivatives;
+                if (project) {
+                    const auto face = cross(e, f);
+                    axis = projection(face.x, face.z, face.y);
+                } else if (scan) {
+                    const double du = b.u-a.u, dv = b.v-a.v, su = c.u-a.u, sv = c.v-a.v;
+                    const double det = du*sv - dv*su;
+                    // Separate opposite UV orientations before averaging at shared corners.
+                    axis = std::abs(det) < 1e-12 ? 2 : int(det < 0);
+                    if (axis != 2) {
+                        auto derivative = [&](double x, double y) {
+                            return ogrespace::V3{(x*e.x+y*f.x)/det, (x*e.y+y*f.y)/det, (x*e.z+y*f.z)/det};
+                        };
+                        derivatives = {derivative(sv, -dv), derivative(-su, du)};
+                    }
+                }
                 for (int k = 0; k < 3; ++k) {
                     const uint32_t i = oriented[3 * t + k];
-                    if (stamp[i] != mark) {
+                    if (stamp[i] != mark || chart[i] != axis) {
+                        chart[i] = uint8_t(axis);
+                        if (scan) sums.emplace_back();
                         stamp[i] = mark;
                         remap[i] = static_cast<uint32_t>(g.verts.size());
                         const w3d::Vert& v = m.v[i];
                         if (v.mat == lead.mat && v.modelTex == lead.modelTex) {
-                            g.verts.push_back(gpuVert(v));
+                            g.verts.push_back(gpuVert(v, axis));
                         } else {
                             w3d::Vert flat = v;
                             // Datablocks span floors. Flatten the base material while keeping this corner's storey.
                             flat.mat = float((int(lead.mat) & 63) | (int(v.mat) & 64));
                             flat.modelTex = lead.modelTex;
-                            g.verts.push_back(gpuVert(flat));
+                            g.verts.push_back(gpuVert(flat, axis));
                         }
                         lo0 = std::min(lo0, v.x);
                         hi0 = std::max(hi0, v.x);
@@ -238,9 +288,11 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
                         lo2 = std::min(lo2, v.y);
                         hi2 = std::max(hi2, v.y);
                     }
+                    if (scan) sums[remap[i]].add(derivatives);
                     *out++ = remap[i];
                 }
             }
+            for (size_t i = 0; i < sums.size(); ++i) setFrame(g.verts[i], sums[i].u, sums[i].v);
             g.lo[0] = lo0, g.lo[1] = lo1, g.lo[2] = lo2, g.hi[0] = hi0, g.hi[1] = hi1, g.hi[2] = hi2;
         }
     });

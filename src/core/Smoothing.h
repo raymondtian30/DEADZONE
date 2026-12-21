@@ -22,7 +22,7 @@ struct SmoothGovernor {
     static constexpr double kSpare = 1.0 / 90;     // "frames to spare"
     static constexpr double kBackoff = 120;        // tried 2 and it was slow again within 4 s: stay at 1 this long
 
-    int step(double dt, int mode) {
+    int step(double dt, int mode, double retryThreshold = kSpare) {
         if (mode == settings::SMOOTH_HIGH) {
             return scale = 2;
         }
@@ -44,7 +44,7 @@ struct SmoothGovernor {
                 lowFor = 0;
             }
         } else {
-            lowFor = avg < kSpare ? lowFor + dt : 0;
+            lowFor = avg < retryThreshold ? lowFor + dt : 0;
             if (lowFor >= kRetryAfter && holdLow <= 0) {
                 scale = 2;
                 sinceUp = 0;

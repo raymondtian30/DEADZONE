@@ -34,6 +34,7 @@ void Game::playerHurt(double dmg, double bearing, bool directional) {
     }
     if (directional) {
         lensDrops.splash(normAng(bearing - player.angle), dmg / 30.0, settings_.gore ? injury::BLOOD : injury::GRIME);
+        camFeel_.recordDamage(bearing, dmg);
     }
 }
 
@@ -77,6 +78,13 @@ void Game::updateInjury(double dt) {
         } else {
             flinch_ = flinch::Punch();
         }
+    }
+    {
+        const bool grounded = player.jumpV == 0.0 && player.jumpH <= supportAt(player.x, player.y, 22) + 1e-6;
+        const double speedRatio = std::hypot(velX, velY) / bal::WALK_SPEED;
+        const double phase = (player.stepAccum + (player.alternateStep ? 1 : 0)) * kPi;
+        camFeel_.step(dt, phase, speedRatio, player.crouched, player.sprinting, grounded, stairTread > 0, ads01,
+                      suppressionLevel);
     }
     if (!alive) {
         return;

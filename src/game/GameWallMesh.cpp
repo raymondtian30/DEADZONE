@@ -50,11 +50,13 @@ void leafCluster(w3d::MeshData& m, float cx, float cy, float cz, float rad, floa
         const float u[3] = {std::cos(ya) * s, std::sin(ya) * s, 0};
         const float v[3] = {-std::sin(ya) * std::sin(tilt) * s, std::cos(ya) * std::sin(tilt) * s, std::cos(tilt) * s};
         const uint32_t shade = ((h >> 20) & 1) ? leaf : (leaf & 0xfefefe) + 0x080a04;
-        // Keep the leaf centre within reach of a visible twig even when
-        // the random card faces edge-on or the crown clamp moves it.
+        // Keep internal twigs short and tucked deep inside the leaf cluster so bare sticks never poke through.
         const float origin[3] = {cx, cy, cz};
-        if (std::hypot(c[0]-cx, c[1]-cy, c[2]-cz) > s * .38f)
-            m.limb(origin, c, std::max(1.6f, s*.052f), std::max(1.f, s*.026f), 4, 0x746454, w3d::kBark);
+        const float dx = c[0] - cx, dy = c[1] - cy, dz = c[2] - cz;
+        if (std::hypot(dx, dy, dz) > s * 0.45f) {
+            const float end[3] = {cx + dx * 0.55f, cy + dy * 0.55f, cz + dz * 0.55f};
+            m.limb(origin, end, std::max(0.8f, s * 0.032f), std::max(0.5f, s * 0.016f), 4, 0x625344, w3d::kBark);
+        }
         m.card(c, u, v, shade);
     }
 }
@@ -169,8 +171,8 @@ struct Game::WallMeshBuilder {
         const float dx = (x0 + x1) * 0.5f - static_cast<float>(game.player.x);
         const float dy = (y0 + y1) * 0.5f - static_cast<float>(game.player.y);
         const float distance2 = dx * dx + dy * dy;
-        if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
-        const bool lod = distance2 > 350.0f * 350.0f;
+        if (!worldmodel::recordingPlacements() && distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
+        const bool lod = !worldmodel::recordingPlacements() && distance2 > 350.0f * 350.0f;
         return worldmodel::append(m, game.assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
                                   solidOnly, turns);
     }
@@ -246,13 +248,21 @@ struct Game::WallMeshBuilder {
                 const float px = alongX ? (a + b) * 0.5f : cxw;
                 const float py = alongX ? cyw : (a + b) * 0.5f;
                 const float dx = px - static_cast<float>(game.player.x), dy = py - static_cast<float>(game.player.y);
-                const bool lod = dx * dx + dy * dy > 350.0f * 350.0f;
+                const bool lod = !worldmodel::recordingPlacements() && dx * dx + dy * dy > 350.0f * 350.0f;
                 const char* panel = alongX ? "chainlink_panel" : "chainlink_panel_y";
                 const float fz0 = top - 28.0f, fz1 = top + 137.0f;
                 const float inset = 2.0f;
-                worldmodel::append(m, game.assetsDir + "/models/world/" + panel + ".mdl",
+                if (worldmodel::append(m, game.assetsDir + "/models/world/" + panel + ".mdl",
                                    alongX ? a : x0 - inset, alongX ? y0 - inset : a, fz0,
-                                   alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod);
+                                   alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod)) {
+                    // Shared uprights get one mounting shoe each, seated in the coping.
+                    for (int end = 0; end <= (k == panels - 1 ? 1 : 0); ++end) {
+                        const float at = end ? b - 6 : a + (k ? 0 : 6);
+                        const float x = alongX ? at : cxw, y = alongX ? cyw : at;
+                        m.box(x - 6, y - 6, top - 1, x + 6, y + 6, top + 1.5f, 0x414240, kDiamond);
+                        m.box(x - 4, y - 4, top + 1.5f, x + 4, y + 4, top + 5, 0x676966, kPlastic);
+                    }
+                }
             }
         }
     }
@@ -304,13 +314,19 @@ struct Game::WallMeshBuilder {
                         continue;
                     }
                     const float lit = game.envLook.lampsOn && (hash2(key, 3) % 3 != 0) ? 0.55f : 0.0f;
-                    const uint32_t glass = lit > 0 ? 0xffd28a : 0x7d9ab4;
+                    const uint32_t glass = lit > 0 ? 0xffd28a : 0x677574;
+                    const size_t paneStart = m.v.size();
                     // Thin sheet across the middle of the wall's thickness.
                     const float mid = alongX ? (y0 + y1) * 0.5f : (x0 + x1) * 0.5f;
                     if (alongX) {
                         m.box(p0, mid - 1, zLow, p1, mid + 1, zHigh, glass, kGlass, lit);
                     } else {
                         m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
+                    }
+                    // The sill shades the bottom of unlit panes. Leave alpha and lit panes alone.
+                    if (!lit) for (size_t j = paneStart; j < m.v.size(); ++j) {
+                        auto& v = m.v[j];
+                        if (v.z == zLow) v.r = 62, v.g = 67, v.b = 65;
                     }
                 }
                 cursor = std::min(we, A1);
@@ -333,12 +349,24 @@ struct Game::WallMeshBuilder {
         // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
         if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
             seg(A0, A1, 0, 5, game.wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
-            // Room dressing (picture rail, crown moulding, sockets, a switch, notices): on both faces of a plaster
+            // Carry the profile across window bays too. The coping projects two units
+            // into the room, so the crown must clear it to show below the ceiling.
+            const bool partition = game.wallMat[i] == WallMat::Plaster && outFace == 0;
+            if (partition || skin == 1) {
+                auto trim = [&](float lo, float hi, uint32_t colour, float depth) {
+                    if (partition) seg(A0, A1, lo, hi, colour, kPlastic, depth);
+                    else innerFace(outFace, A0, A1, lo, hi, colour, kPlastic, kSkin + depth);
+                };
+                const float ceiling = std::min(top, kH);
+                trim(0, 6, 0x69665f, 1.2f);
+                trim(6, 7, 0xb5afa3, 1.6f);
+                trim(ceiling - 7, ceiling - 5, 0xb4ada0, 1.6f);
+                trim(ceiling - 5, ceiling - 0.1f, 0xebe7df, 2.8f);
+            }
+            // Room dressing (picture rail, sockets, a switch, notices): on both faces of a plaster
             // partition, and on the plastered inner face of an outside wall. Never on a facade or round windows.
             auto dress = [&](auto put, float tp) {
                 put(A0, A1, tp - 12, tp - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
-                put(A0, A1, tp - 4, tp, 0xebe7df, kPlaster, 1.4f);            // crown moulding
-                put(A0, A1, tp - 5.2f, tp - 4, 0xd8d3c8, kPlaster, 0.8f);
                 // Power sockets low on the wall, a light switch near each end.
                 {
                     const float len0 = A1 - A0;
@@ -379,7 +407,6 @@ struct Game::WallMeshBuilder {
                     innerFace(outFace, a0, a1, z0, z1, c, mt, kSkin + grow);
                 }, std::min(top, kH));
             }
-            if (skin == 1) innerFace(outFace, A0, A1, 0, 5, 0x7a7870, kConcrete, kSkin + 0.7f);   // indoor skirting
         }
     }
 
@@ -419,6 +446,12 @@ struct Game::WallMeshBuilder {
         if (scanned((idx & 3) == 0 ? "plastic_crate_01" :
                     (idx & 1) ? "wooden_crate_01" : "wooden_crate_02",
                     x0, y0, 0, x1, y1, top)) return;
+        if ((idx & 3) == 0) {
+            m.box(x0, y0, 0, x1, y1, top, 0x475963, kPlastic);
+            for (float z : {0.0f, top - 3})
+                m.box(x0 - 1, y0 - 1, z, x1 + 1, y1 + 1, z + 3, 0x354750, kPlastic);
+            return;
+        }
         m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
         m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
         m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
@@ -694,35 +727,48 @@ struct Game::WallMeshBuilder {
 
     void appendPlanter() const {
         using namespace w3d;
+        const float thick = std::min(x1 - x0, y1 - y0);
+        const bool useCactus = (idx & 1) == 0;
+        auto planterPlants = [&](float soilZ) {
+            if (useCactus) {
+                const float span = thick * 0.42f;
+                const char* cModel = ((idx >> 1) & 1) ? "cactus_02" : "cactus_01";
+                if (!scanned(cModel, cxw - span, cyw - span, soilZ - 1.5f,
+                             cxw + span, cyw + span, top * 1.92f, false, idx & 3)) {
+                    ribbedCactus(m, cxw, cyw, soilZ - 1.0f, std::max(3.0f, thick * 0.14f), top * 1.05f, hash2(idx, 173));
+                }
+                return;
+            }
+            const float wlen = A1 - A0;
+            const int tufts = std::max(2, static_cast<int>(wlen / 28));
+            for (int k = 0; k < tufts; ++k) {
+                const uint32_t hb = hash2(idx * 5 + k, 91);
+                const float ac = A0 + wlen * (k + 0.5f) / tufts;
+                const float px = alongX ? ac : cxw, py = alongX ? cyw : ac;
+                const float sh = top * (0.28f + 0.14f * ((hb & 7) / 7.0f));
+                const float s = std::max(7.0f, thick * 0.34f);
+                const float p0[3] = {px, py, soilZ - 0.5f}, p1[3] = {px, py, soilZ + sh * 0.65f};
+                m.limb(p0, p1, 1.3f, 0.7f, 4, 0x625344, kBark);
+                for (int c = 0; c < 3; ++c) {
+                    const float yaw = ((hb >> (c * 5)) & 31) / 31.0f * 3.14159f + c * 1.0472f;
+                    const float tilt = 0.25f * (c - 1);
+                    const float cc[3] = {px, py, soilZ + sh * 0.85f};
+                    const float u[3] = {std::cos(yaw) * s, std::sin(yaw) * s, 0};
+                    const float v[3] = {-std::sin(yaw) * std::sin(tilt) * s, std::cos(yaw) * std::sin(tilt) * s, std::cos(tilt) * s};
+                    m.card(cc, u, v, ((hb + c) & 1) ? 0x4b7438 : 0x3b632f);
+                }
+            }
+        };
         if (scanned((idx & 1) ? "planter_box_01" : "planter_box_02",
                     x0, y0, 0, x1, y1, top * 0.8f)) {
-            // The scan provides the container; keep foliage above its collision height.
-            const float rr = std::min(x1 - x0, y1 - y0) * 0.32f;
-            for (float a = A0 + 12; a < A1 - 8; a += 24) {
-                if (alongX) m.ellipsoid(a, cyw, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
-                else m.ellipsoid(cxw, a, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
-            }
+            m.box(x0 + 3, y0 + 3, top * 0.72f, x1 - 3, y1 - 3, top * 0.80f, 0x4a3a2a, kGravel);
+            planterPlants(top * 0.80f);
             return;
         }
         m.box(x0, y0, 0, x1, y1, top * 0.8f, 0xb0a99c, kConcrete);
         m.box(x0 - 1, y0 - 1, top * 0.74f, x1 + 1, y1 + 1, top * 0.8f, 0xc6c0b4, kConcrete);   // coping
         m.box(x0 + 3, y0 + 3, top * 0.8f, x1 - 3, y1 - 3, top * 0.84f, 0x4a3a2a, kGravel);   // soil
-        // A bank of rounded foliage, a few lumps of different size.
-        {
-            const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
-            const int lumps = std::max(1, static_cast<int>(wlen / 24));
-            for (int k = 0; k < lumps; k++) {
-                const uint32_t hb = hash2(idx * 5 + k, 91);
-                const float ac = A0 + wlen * (k + 0.5f) / lumps;
-                const float rr = thick * (0.36f + 0.12f * ((hb & 7) / 7.0f)), hh = top * (0.28f + 0.14f * (((hb >> 3) & 7) / 7.0f));
-                const uint32_t leaf = ((hb >> 6) & 1) ? 0x4f8f3a : 0x5f9f44;
-                if (alongX) {
-                    m.ellipsoid(ac, cyw, top * 0.84f + hh * 0.5f, rr * 1.15f, rr, hh, 8, 5, leaf, kLeaves);
-                } else {
-                    m.ellipsoid(cxw, ac, top * 0.84f + hh * 0.5f, rr, rr * 1.15f, hh, 8, 5, leaf, kLeaves);
-                }
-            }
-        }
+        planterPlants(top * 0.84f);
     }
 
     void appendBarrier() const {
@@ -828,56 +874,51 @@ struct Game::WallMeshBuilder {
         using namespace w3d;
         const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
         if (tint == 1) {
-            // Field scrub: a low dark mass rooted in the ground, woody stems rising out of it, a crown of
-            // leaves on each stem and leaf cards breaking up the outline. (It used to be balls of leaves
-            // with nothing under them: the bush hung in the air over its own shadow.)
+            // Field scrub: use the grounded multi-stem shrub models up close; beyond scanned range fall back
+            // to woody stems and crossed foliage cards rooted at z=0 (no bubbly ellipsoid spheres).
+            if (scanned((idx & 1) ? "bush_01" : "bush_02", x0 - 4, y0 - 4, 0, x1 + 4, y1 + 4, top, false, idx & 3)) return;
             const float rx = (x1 - x0) * 0.5f, ry = (y1 - y0) * 0.5f;
-            m.ellipsoid(cxw, cyw, top * 0.20f, rx * 0.72f, ry * 0.72f, top * 0.30f,
-                        8, 4, 0x293b29, kLeaves);   // (its lower third is under the ground)
+            m.box(cxw - rx * 0.45f, cyw - ry * 0.45f, 0, cxw + rx * 0.45f, cyw + ry * 0.45f, top * 0.34f,
+                  0x293b29, kLeaves);   // dark grounded understory inside the leaf cards
             for (int k = 0; k < 7; k++) {
                 const uint32_t h = hash2(idx * 17 + k, 211);
                 const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 7.0f;
-                const float d = 0.48f + (((h >> 8) & 255) / 255.0f) * 0.30f;
+                const float d = 0.42f + (((h >> 8) & 255) / 255.0f) * 0.30f;
                 const float x = cxw + std::cos(a) * rx * d;
                 const float y = cyw + std::sin(a) * ry * d;
-                const float crown = 0.40f + (((h >> 16) & 255) / 255.0f) * 0.27f;
+                const float crown = 0.38f + (((h >> 16) & 255) / 255.0f) * 0.32f;
                 const uint32_t leaf = (h & 1) ? 0x3b5432 : ((h & 2) ? 0x52623b : 0x455c36);
-                const float crx = rx * (0.37f + 0.12f * d), cry = ry * (0.37f + 0.12f * d);
-                const float crz = top * (0.16f + 0.08f * d);
-                // The stem: out of the ground near the middle, leaning out to its crown.
                 const float p0[3] = {cxw + std::cos(a) * rx * 0.12f, cyw + std::sin(a) * ry * 0.12f, 0};
-                const float p1[3] = {x, y, top * crown};
-                if ((k & 1) == 0) {   // (every other crown: the rest are hidden behind the leaves anyway)
-                    m.limb(p0, p1, std::max(0.9f, rx * 0.035f), std::max(0.4f, rx * 0.015f), 3, 0x6a5a48, kBark);
+                const float p1[3] = {x, y, top * crown * 0.85f};
+                if ((k & 1) == 0) {
+                    m.limb(p0, p1, std::max(0.9f, rx * 0.035f), std::max(0.4f, rx * 0.015f), 3, 0x625344, kBark);
                 }
-                m.ellipsoid(x, y, top * crown, crx, cry, crz, 7, 4, leaf, kLeaves);
-                // Leaf cards standing out of the crown: a ragged edge instead of a smooth ball.
-                for (int c = 0; c < 1; c++) {   // (one a crown: the world mesh has a triangle budget)
+                const float s = std::max(10.0f, std::max(rx, ry) * (0.48f + 0.14f * d));
+                for (int c = 0; c < 3; ++c) {
                     const uint32_t hc = hash2(idx * 29 + k * 5 + c, 61);
-                    const float ca = a + (((hc & 255) / 255.0f) - 0.5f) * 1.2f;   // on the crown's outer side
-                    const float lift = (((hc >> 8) & 255) / 255.0f - 0.3f) * crz;
-                    const float s = std::max(4.0f, crx * 0.55f);
-                    const float cc[3] = {x + std::cos(ca) * crx * 0.85f, y + std::sin(ca) * cry * 0.85f,
-                                         top * crown + lift};
-                    const float u[3] = {-std::sin(ca) * s, std::cos(ca) * s, 0};
-                    const float v[3] = {std::cos(ca) * s * 0.35f, std::sin(ca) * s * 0.35f, s * 0.9f};
+                    const float yaw = a + c * 1.0472f + (((hc & 255) / 255.0f) - 0.5f) * 0.7f;
+                    const float tilt = (((hc >> 8) & 255) / 255.0f - 0.5f) * 0.85f;
+                    const float cc[3] = {x, y, std::max(s * 0.6f, top * crown)};
+                    const float u[3] = {std::cos(yaw) * s, std::sin(yaw) * s, 0};
+                    const float v[3] = {-std::sin(yaw) * std::sin(tilt) * s, std::cos(yaw) * std::sin(tilt) * s,
+                                        std::cos(tilt) * s * 0.85f};
                     m.card(cc, u, v, leaf);
                 }
             }
             return;
         }
-        m.box(x0, y0, 0, x1, y1, top * 0.28f, 0x2b4929, kLeaves);   // shaded interior, hidden by rounded foliage
-        // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
+        // Trimmed garden hedge: dark shaded recessed core clad in overlapping foliage cards (no bubbly spheres).
+        const float coreIn = std::min(2.5f, thick * 0.12f);
+        m.box(x0 + coreIn, y0 + coreIn, 0, x1 - coreIn, y1 - coreIn, top * 0.82f, 0x253e24, kLeaves);
         {
             const int n = std::max(2, static_cast<int>(wlen / 9));
-            // Its two ends too (the bare core would show there).
             for (int e = 0; e < 2; e++) {
                 const float ea = e == 0 ? A0 - 1.5f : A1 + 1.5f;
                 for (int row = 0; row < 3; row++) {
                     const float z = top * (0.14f + 0.27f * row);
                     const float c[3] = {alongX ? ea : cxw, alongX ? cyw : ea, z};
-                    const float u[3] = {alongX ? 0 : thick * 0.6f, alongX ? thick * 0.6f : 0, 0};
-                    const float v[3] = {0, 0, 8.0f};
+                    const float u[3] = {alongX ? 0 : thick * 0.65f, alongX ? thick * 0.65f : 0, 0};
+                    const float v[3] = {0, 0, std::max(8.5f, top * 0.24f)};
                     m.card(c, u, v, 0x3d6535);
                 }
             }
@@ -886,10 +927,10 @@ struct Game::WallMeshBuilder {
                 for (int side = -1; side <= 1; side += 2) {
                     for (int row = 0; row < 3; row++) {
                         const uint32_t hb = hash2(idx * 7 + k * 5 + row, 41 + side);
-                        const float off = thick * 0.5f + 1.5f + ((hb & 15) / 15.0f) * 2.5f;
+                        const float off = thick * 0.5f + 1.0f + ((hb & 15) / 15.0f) * 2.5f;
                         const float z = top * (0.14f + 0.27f * row) + ((hb >> 4) & 15) * 0.6f;
-                        const float s = 7.5f + ((hb >> 8) & 7) * 0.6f;
-                        const float tilt = (((hb >> 12) & 15) / 15.0f - 0.5f) * 0.7f;
+                        const float s = 8.5f + ((hb >> 8) & 7) * 0.7f;
+                        const float tilt = (((hb >> 12) & 15) / 15.0f - 0.5f) * 0.75f;
                         const float c[3] = {alongX ? ac : cxw + side * off, alongX ? cyw + side * off : ac, z};
                         const float u[3] = {alongX ? s : 0, alongX ? 0 : s, 0};
                         const float v[3] = {alongX ? 0 : side * std::sin(tilt) * s, alongX ? side * std::sin(tilt) * s : 0,
@@ -899,24 +940,12 @@ struct Game::WallMeshBuilder {
                 }
                 const uint32_t ht = hash2(idx * 11 + k, 77);
                 const float c[3] = {alongX ? ac : cxw, alongX ? cyw : ac, top * 0.86f + (ht & 7) * 0.6f};
-                const float u[3] = {alongX ? 7.0f : thick * 0.7f, alongX ? thick * 0.7f : 7.0f, 0};
-                const float v[3] = {0, 0, 5.0f};
+                const float u[3] = {alongX ? 8.0f : thick * 0.72f, alongX ? thick * 0.72f : 8.0f, 0};
+                const float v[3] = {0, 0, 6.0f};
                 m.card(c, u, v, 0x4b7340);
-                const float v2[3] = {alongX ? 0 : 3.0f, alongX ? 3.0f : 0, 0};
-                const float u2[3] = {alongX ? 8.0f : 0, alongX ? 0 : 8.0f, 0};
+                const float v2[3] = {alongX ? 0 : 4.0f, alongX ? 4.0f : 0, 0};
+                const float u2[3] = {alongX ? 9.0f : 0, alongX ? 0 : 9.0f, 0};
                 m.card(c, u2, v2, 0x4b7340);
-            }
-        }
-        const int lumps = std::max(1, static_cast<int>(wlen / 16));
-        for (int k = 0; k < lumps; k++) {
-            const uint32_t hb = hash2(idx * 3 + k, 123);
-            const float ac = A0 + wlen * (k + 0.5f) / lumps;
-            const float rr = thick * 0.72f, hh = top * (0.46f + 0.06f * ((hb & 7) / 7.0f));
-            const uint32_t leaf = ((hb >> 4) & 1) ? 0x4a7040 : 0x3d6535;
-            if (alongX) {
-                m.ellipsoid(ac, cyw, top * 0.53f, wlen / lumps * 0.68f, rr, hh, 8, 4, leaf, kLeaves);
-            } else {
-                m.ellipsoid(cxw, ac, top * 0.53f, rr, wlen / lumps * 0.68f, hh, 8, 4, leaf, kLeaves);
             }
         }
     }
@@ -1032,33 +1061,38 @@ struct Game::WallMeshBuilder {
     void appendTree() const {
         using namespace w3d;
         if (tint & 4) {
-            // Outdoor pines: a tapered trunk and staggered, drooping whorls of dark needles.
+            // Outdoor conifers: use the procedural pine/spruce models with continuous spiral crossed boughs
+            // and organic bark up close; distant silhouettes use golden-angle crossed needle cards with no bare sticks.
+            const float span = top * 0.27f;
+            if (scanned((idx & 1) ? "conifer_01" : "conifer_02",
+                        cxw - span, cyw - span, 0, cxw + span, cyw + span, top, false, idx & 3)) return;
             const float r = (x1 - x0) * 0.5f;
-            const uint32_t bark = 0x625b4e;
-            m.frustum(cxw, cyw, 0, top * 0.08f, r * 1.18f, r * 0.82f, 10, bark, kBark);
-            m.frustum(cxw, cyw, top * 0.07f, top, r * 0.82f, r * 0.12f, 10, bark, kBark);
-            for (int tier = 0; tier < 10; tier++) {
-                const float height = top * (0.24f + tier * 0.075f);
-                const float reach = top * (0.23f - tier * 0.019f);
-                for (int branch = 0; branch < 5; branch++) {
-                    const uint32_t b = hash2(idx * 37 + tier * 5 + branch, 149);
-                    const float angle = 6.2831853f * (branch + (tier & 1) * 0.5f + (b & 31) * 0.006f) / 5.0f;
-                    const float len = reach * (0.72f + ((b >> 6) & 31) / 100.0f);
-                    const float ex = cxw + std::cos(angle) * len * 0.80f, ey = cyw + std::sin(angle) * len * 0.80f;
-                    const float ez = height - top * (0.025f + ((b >> 12) & 15) / 700.0f);
-                    const float start[3] = {cxw, cyw, height}, end[3] = {ex, ey, ez};
-                    m.limb(start, end, std::max(1.5f, r * 0.15f), 0.7f, 5, bark, kBark);
-                    const uint32_t leaf = (b & 1) ? 0x2e4835 : 0x3b5138;
-                    const float c[3] = {cxw + std::cos(angle) * len * 0.60f,
-                                        cyw + std::sin(angle) * len * 0.60f, ez + top * 0.023f};
-                    const float u[3] = {std::cos(angle) * len * 0.43f,
-                                        std::sin(angle) * len * 0.43f, 0};
-                    const float v[3] = {0, 0, top * (0.043f + 0.012f * (b & 3))};
-                    m.card(c, u, v, leaf);
-                    const float cross[3] = {-std::sin(angle) * len * 0.22f,
-                                            std::cos(angle) * len * 0.22f, 0};
-                    m.card(c, cross, v, leaf);
-                }
+            const uint32_t bark = 0x5c4f41;
+            m.frustum(cxw, cyw, 0, top * 0.09f, r * 1.32f, r * 0.88f, 10, bark, kBark);
+            m.frustum(cxw, cyw, top * 0.08f, top * 0.94f, r * 0.88f, r * 0.12f, 10, bark, kBark);
+            constexpr float kGolden = 2.3999632f;
+            for (int k = 0; k < 34; k++) {
+                const float t = k / 33.0f;
+                const uint32_t b = hash2(idx * 37 + k, 149);
+                const float height = top * (0.18f + t * 0.75f);
+                const float reach = top * (0.24f - t * 0.18f) * (0.85f + ((b >> 6) & 31) / 100.0f);
+                const float angle = k * kGolden + ((b & 31) / 31.0f - 0.5f) * 0.25f;
+                const uint32_t leaf = (b & 1) ? 0x2e4835 : 0x3b5138;
+                const float c[3] = {cxw + std::cos(angle) * reach * 0.45f,
+                                    cyw + std::sin(angle) * reach * 0.45f, height};
+                const float cw = reach * 0.52f, ch = reach * 0.46f;
+                const float u[3] = {-std::sin(angle) * cw, std::cos(angle) * cw, 0};
+                const float v[3] = {std::cos(angle) * ch * 0.9f, std::sin(angle) * ch * 0.9f, -ch * (0.28f - 0.35f * t)};
+                m.card(c, u, v, leaf);
+                const float u2[3] = {-std::sin(angle) * cw * 0.75f, std::cos(angle) * cw * 0.75f, ch * 0.38f};
+                m.card(c, u2, v, leaf);
+            }
+            for (int s = 0; s < 3; s++) {
+                const float ang = s * 1.0472f;
+                const float c[3] = {cxw, cyw, top * 0.92f};
+                const float u[3] = {std::cos(ang) * top * 0.06f, std::sin(ang) * top * 0.06f, 0};
+                const float v[3] = {0, 0, top * 0.09f};
+                m.card(c, u, v, 0x324d36);
             }
             return;
         }
@@ -1148,7 +1182,7 @@ struct Game::WallMeshBuilder {
                     x0, y0, 0, x1, y1, top)) return;
         const bool warehouseRow = A1 - A0 >= 200 && game.zoneAt(cxw, cyw) == ZoneType::Warehouse;
         const float dx = cxw - static_cast<float>(game.player.x), dy = cyw - static_cast<float>(game.player.y);
-        if (warehouseRow && dx * dx + dy * dy < 700 * 700 && appendWarehouseBays()) return;
+        if (warehouseRow && (worldmodel::recordingPlacements() || dx * dx + dy * dy < 700 * 700) && appendWarehouseBays()) return;
         const float post = 6;
         const uint32_t postColor = warehouseRow ? 0x89674a : 0xd8781e;
         const uint32_t beamColor = warehouseRow ? 0x546372 : 0x2c56a6;
@@ -1215,14 +1249,16 @@ void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
         // WallMeshBuilder::scanned: near, the cheaper scan past 350 units, the built-in mesh past 1000.
         const IRect& r = walls[i];
         int band = 0;
-        if (wallMat[i] == WallMat::Tree) {
+        const bool isBush = wallMat[i] == WallMat::Hedge && wallTint[i] == 1;
+        if (wallMat[i] == WallMat::Tree || isBush) {
             const float dx = (r.x + r.x + r.width) * 0.5f - static_cast<float>(player.x);
             const float dy = (r.y + r.y + r.height) * 0.5f - static_cast<float>(player.y);
             const float d2 = dx * dx + dy * dy;
             band = d2 > 1000.0f * 1000.0f ? 2 : d2 > 350.0f * 350.0f ? 1 : 0;
         }
-        if (band < 2 && wallMat[i] == WallMat::Tree && worldmodel::recordingPlacements()) {
-            // A near tree is a scanned model the renderer places itself: the build must run to record it.
+        if ((wallMat[i] == WallMat::Tree || (isBush && band < 2)) && worldmodel::recordingPlacements()) {
+            // An instanced tree, or a near bush, is a scanned model the renderer places itself: the build must run to
+            // record it.
             WallMeshBuilder{*this, m, i, hiddenUpper}.append();
             return;
         }
@@ -1252,12 +1288,44 @@ void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
         for (size_t k = firstIdx; k < m.idx.size(); ++k) c.idx.push_back(m.idx[k] - static_cast<uint32_t>(first));
         return;   // (a tree or hedge is never a slope or a stair tread)
     }
-    WallMeshBuilder{*this, m, i, hiddenUpper}.append();
     const IRect& r = walls[i];
-    const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
-        return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
-    });
-    if (isSlope(i) || tread)
+    if (wallTint[i] & kTintStep) {
+        for (const Stair& st : stairs) {
+            if (!st.up || !st.rect.contains(r.x + r.width / 2, r.y + r.height / 2)) continue;
+            // Subdivide the eight scenery blocks only. The player and AI follow the same continuous ramp.
+            const bool alongX = st.rect.width > st.rect.height;
+            const float a = alongX ? r.x : r.y, c = alongX ? r.y : r.x;
+            const float run = (alongX ? r.width : r.height) * 0.5f;
+            const float width = alongX ? r.height : r.width;
+            const float top = wallHeight[i] * kH, rise = kH / 16;
+            auto slab = [&](float lo, float hi, float bottom, float z, uint32_t colour, w3d::Mat mat) {
+                if (alongX) m.box(lo, c, bottom, hi, c + width, z, colour, mat);
+                else m.box(c, lo, bottom, c + width, hi, z, colour, mat);
+            };
+            for (int k = 0; k < 2; ++k) {
+                const float edge = a + k * run, z = top - (1 - k) * rise;
+                slab(edge, edge + run, 0, z - 1, 0x908e88, w3d::kConcrete);
+                slab(edge + 2, edge + run, z - 1, z, 0xb6b2a8, w3d::kConcrete);
+                slab(std::max(edge - 0.5f, float(alongX ? st.rect.x : st.rect.y)), edge + 2,
+                     z - 1, z, 0x555854, w3d::kRubber);
+            }
+            for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
+            // Rail sections meet on the original block boundaries. Keep them inside the well
+            // so the adjacent floor mesh retains them when clipping its ceiling.
+            for (float side : {c + 3, c + width - 3}) {
+                const float end = a + 2 * run;
+                const float p[] = {alongX ? a : side, alongX ? side : a, top - 2 * rise + 58};
+                const float q[] = {alongX ? end : side, alongX ? side : end, top + 58};
+                m.limb(p, q, 1.6f, 1.6f, 8, 0x666961, w3d::kPlastic);
+                const float post = a + run * 0.5f;
+                m.cylinder(alongX ? post : side, alongX ? side : post, top - rise, top - 1.5f * rise + 58,
+                           1.1f, 6, 0x525550, w3d::kPlastic);
+            }
+            return;
+        }
+    }
+    WallMeshBuilder{*this, m, i, hiddenUpper}.append();
+    if (isSlope(i))
         for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
 }
 
@@ -1280,7 +1348,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
                 const float a = facade.row.windowStart(k), b = a + windows::kWidth, mid = (a + b) / 2;
                 const float glow = envLook.lampsOn && (hash2(k, w.x + w.y) & 1) ? 0.5f : 0;
                 strip(a - 4, b + 4, bottom - 5, bottom, 4, 0xd6d0c4, kConcrete);
-                strip(a + windows::kFrame, b - windows::kFrame, bottom, top, 1, glow ? 0xffd28a : 0x7d9ab4, kGlass, glow);
+                strip(a + windows::kFrame, b - windows::kFrame, bottom, top, 1, glow ? 0xffd28a : 0x677574, kGlass, glow);
                 strip(a, a + windows::kFrame, bottom, top, 1.5f, 0xece8e0, kPlastic);
                 strip(b - windows::kFrame, b, bottom, top, 1.5f, 0xece8e0, kPlastic);
                 strip(mid - 3, mid + 3, bottom, top, 1.5f, 0xece8e0, kPlastic);
@@ -1357,9 +1425,15 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
             };
             const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1, c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
             const float w = kDoorCasingW, p = kDoorCasingProud;
-            put(A0 - w, A0 + 0.5f, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);       // jambs
-            put(A1 - 0.5f, A1 + w, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);
+            put(A0 - w, A0 + 0.5f, c0 - p, c1 + p, 0, kDoorH - 0.5f, look.trim, look.trimMat);       // jambs
+            put(A1 - 0.5f, A1 + w, c0 - p, c1 + p, 0, kDoorH - 0.5f, look.trim, look.trimMat);
             put(A0 - w, A1 + w, c0 - p, c1 + p, kDoorH - 0.5f, kDoorH + w, look.trim, look.trimMat);   // head
+            // Stepped architrave, with a dark stop recessed behind the casing.
+            put(A0 - w - 1, A0 - 1, c0 - 2, c1 + 2, 0, kDoorH + 1, look.trim, look.trimMat);
+            put(A1 + 1, A1 + w + 1, c0 - 2, c1 + 2, 0, kDoorH + 1, look.trim, look.trimMat);
+            put(A0 - w - 1, A1 + w + 1, c0 - 2, c1 + 2, kDoorH + 1, kDoorH + w + 1, look.trim, look.trimMat);
+            put(A0 + 0.5f, A0 + 1.5f, c0, c1, 0, kDoorH, 0x433c34, kPlastic);
+            put(A1 - 1.5f, A1 - 0.5f, c0, c1, 0, kDoorH, 0x433c34, kPlastic);
             put(A0 + 0.5f, A1 - 0.5f, c0 - p, c1 + p, 0, 0.6f, 0x8a8478, kConcrete);   // threshold
             const int face = nb >= 0 && look.mat != kPlaster ? outdoorFace(static_cast<size_t>(nb)) : 0;
             if (face != 0) {

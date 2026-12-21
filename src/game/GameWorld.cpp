@@ -1169,30 +1169,36 @@ double Game::otherFloorWallHit(int level, double x0, double y0, double x1, doubl
     const LevelData& g = levels[static_cast<size_t>(level)];
     const double dx = x1 - x0, dy = y1 - y0;
     const double len = std::hypot(dx, dy);
-    if (len < 1e-6) {
+    if (len < 1e-6 || g.gridStart.empty()) {
         return -1;
     }
     const double ca = dx / len, sa = dy / len;
     double best = -1;
-    for (size_t i = 0; i < g.walls.size(); i++) {
-        if (g.wallTint[i] & (kTintStep | kTintVoid)) {
-            continue;
+    // Along that floor's wall grid (it used to test every wall of the floor): the first cell with a hit in it, as
+    // far as that cell reaches, holds the nearest one.
+    traverseGrid(x0, y0, ca, sa, len, g.gridW, g.gridH, [&](int cell, double, double tExit) {
+        for (int j = g.gridStart[static_cast<size_t>(cell)]; j < g.gridStart[static_cast<size_t>(cell) + 1]; j++) {
+            const size_t i = static_cast<size_t>(g.gridItems[static_cast<size_t>(j)]);
+            if (g.wallTint[i] & (kTintStep | kTintVoid)) {
+                continue;
+            }
+            if (g.wallHeight[i] <= h) {
+                continue;   // over it
+            }
+            const IRect& r = g.walls[i];
+            if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
+                continue;
+            }
+            if (x0 >= r.x && x0 <= r.x + r.width && y0 >= r.y && y0 <= r.y + r.height) {
+                continue;   // it starts inside this one (a round just in through a window): on its way out of it
+            }
+            const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
+            if (best < 0 || t < best) {
+                best = t;
+            }
         }
-        if (g.wallHeight[i] <= h) {
-            continue;   // over it
-        }
-        const IRect& r = g.walls[i];
-        if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
-            continue;
-        }
-        if (x0 >= r.x && x0 <= r.x + r.width && y0 >= r.y && y0 <= r.y + r.height) {
-            continue;   // it starts inside this one (a round just in through a window): on its way out of it
-        }
-        const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
-        if (best < 0 || t < best) {
-            best = t;
-        }
-    }
+        return best >= 0 && best <= tExit;
+    });
     for (const DoorBox& d : g.doorBoxes) {   // a shut door over there stops it too
         if (d.solid && segmentHitsBox(x0, y0, ca, sa, len, d.r)) {
             const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, d.r));
@@ -1611,32 +1617,50 @@ double Game::viewFov() const {
     return hip + (wdef().adsFov * scopeFovMul() - hip) * ads01;
 }
 
+camfeel::CameraOffset Game::cameraFeelOffset() const {
+    camfeel::CameraOffset o = camFeel_.sample(settings_.cameraShake, settings_.viewBob, suppressionLevel, ads01);
+    // Both backends and every overlay (worldToScreen markers, hints, viewmodel depth) share only the roll and the
+    // screen shift, so the small pitch/yaw jolts become their equivalent screen shift and the eye never moves.
+    const double f = focal();
+    o.shiftX -= f * std::tan(o.yaw);
+    o.shiftY += f * std::tan(o.pitch);
+    o.right = o.up = o.pitch = o.yaw = 0.0;
+    return o;
+}
+
 // Camera roll in radians. Leaning left tilts the head left, which rotates
 // the world clockwise on screen.
 double Game::leanRoll() const {
     const double shakeR = trauma > 0 ? shakeRoll() : 0.0;   // a jolt rolls the camera too (#148)
+    const double feelR = cameraFeelOffset().roll;           // presentational jolts, suppression tremor, head-bob sway
+    const double totalR = shakeR + feelR;
     if (std::fabs(player.lean) < 0.004) {
-        return shakeR;
+        return totalR;
     }
-    return -player.lean * LEAN_ROLL_MAX + shakeR;
+    return -player.lean * LEAN_ROLL_MAX + totalR;
 }
 
 // Smallest zoom that keeps the rolled picture covering the whole screen (no black corners).
 Vec2 Game::shakeOffset() const {
     const double amount = shownShake();
-    if (amount == 0) return {};
-    return {(std::sin(timeNow * 17.1) * 0.6 + std::sin(timeNow * 31.7 + 0.9) * 0.4) * amount,
-            (std::sin(timeNow * 14.3 + 2.1) * 0.6 + std::sin(timeNow * 27.1 + 0.4) * 0.4) * amount * 0.8};
+    const camfeel::CameraOffset feel = cameraFeelOffset();
+    Vec2 off{feel.shiftX, feel.shiftY};
+    if (amount != 0) {
+        off.x += (std::sin(timeNow * 17.1) * 0.6 + std::sin(timeNow * 31.7 + 0.9) * 0.4) * amount;
+        off.y += (std::sin(timeNow * 14.3 + 2.1) * 0.6 + std::sin(timeNow * 27.1 + 0.4) * 0.4) * amount * 0.8;
+    }
+    return off;
 }
 
 double Game::leanZoom() const {
     double r = std::fabs(leanRoll());
-    if (r == 0 && shownShake() == 0) {
+    const double shiftMag = shownShake() + cameraFeelOffset().shiftMag();
+    if (r == 0 && shiftMag == 0) {
         return 1.0;
     }
     const double longSide = std::max(WIDTH, HEIGHT);
     const double shortSide = std::min(WIDTH, HEIGHT);
-    return std::cos(r) + std::sin(r) * (longSide / shortSide) + 3 * shownShake() / shortSide;
+    return std::cos(r) + std::sin(r) * (longSide / shortSide) + 3 * shiftMag / shortSide;
 }
 
 
