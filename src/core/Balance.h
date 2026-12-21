@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 // ============================================================
 // STEALTH / AI / COMBAT BALANCE
 // ============================================================
@@ -983,5 +985,23 @@ inline constexpr double TONE_KNEE = 0.75;           // linear level where the hi
 inline constexpr double EXPOSURE_DAY = 1.0;
 inline constexpr double EXPOSURE_DUSK = 1.0;
 inline constexpr double EXPOSURE_NIGHT = 1.1;       // a touch more so night does not crush to black
+
+// ---- wounded blood trail (Game::simulateEnemies) ----
+inline constexpr double BLEED_DRIP_HEALTH = 0.7;      // below this share of max health a moving soldier drips blood
+inline constexpr double BLEED_DRIP_FULL_HEALTH = 0.1; // at or below this share he drips at the shortest interval
+inline constexpr double BLEED_DRIP_FAR = 90;          // world units walked between drops at 70% health
+inline constexpr double BLEED_DRIP_NEAR = 35;         // world units walked between drops at 10% health or worse
+inline constexpr double BLEED_DRIP_JITTER = 6;        // +/- world units a drop lands off his centre
+// Distance a wounded soldier walks between blood drops: none at 70% health or better, 35 units at 10% or worse.
+inline double bleedInterval(double health01) {
+    if (health01 >= BLEED_DRIP_HEALTH) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (health01 <= BLEED_DRIP_FULL_HEALTH) {
+        return BLEED_DRIP_NEAR;
+    }
+    const double t = (BLEED_DRIP_HEALTH - health01) / (BLEED_DRIP_HEALTH - BLEED_DRIP_FULL_HEALTH);
+    return BLEED_DRIP_FAR + (BLEED_DRIP_NEAR - BLEED_DRIP_FAR) * t;
+}
 
 } // namespace bal
