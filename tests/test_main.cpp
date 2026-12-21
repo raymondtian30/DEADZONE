@@ -368,7 +368,8 @@ TEST(awareness_sight_identifies_then_decays_gradually) {
         a.update(0.1);
         t += 0.1;
     }
-    CHECK(a.state == AwareState::Suspicious);   // and never goes back to a calm patrol
+    CHECK(a.state == AwareState::Unaware && a.fought);   // in the end he goes back to his post, still wary (#858)
+    CHECK(t > bal::ALERT_HOLD_AFTER_FIGHT + bal::SUSPICIOUS_HOLD_AFTER_FIGHT && t < 140);
 }
 
 // Taking cover behind a free-standing wall: the spot is on the far side of the wall from the player, at its edge,
@@ -1470,6 +1471,105 @@ TEST(a_far_shot_through_a_wall_is_placed_only_roughly) {
     CHECK_MSG(close < 40, "a shot 200 units off in the open placed %.0f units out on average", close);
 }
 
+// Only a heavy hit stuns, and not twice in half a second: light automatic fire does not stun-lock (#839).
+TEST(light_hits_do_not_stun_and_heavy_hits_stun_once_per_cooldown) {
+    GameTest t;
+    t.setMap({});
+    Enemy& e = t.addEnemy(1000, 1800, 0, bal::Personality::Cautious);
+    e.health = e.maxHealth = 1000;
+    t.damage(e, 25);
+    CHECK(e.stun <= 0);
+    CHECK(e.flash > 0);
+    t.damage(e, 30);
+    CHECK(std::fabs(e.stun - 0.05) < 1e-9);
+    t.damage(e, 150);
+    CHECK(std::fabs(e.stun - 0.05) < 1e-9);   // still cooling down
+    e.stun = 0;
+    e.stunCd = 0;
+    t.damage(e, 150);
+    CHECK(std::fabs(e.stun - 0.25) < 1e-9);
+}
+
+// A soldier who only heard you keeps his ambush route out of sight of that spot, and one with nothing to go on takes
+// the plain way: never a sighting he does not have (#857).
+TEST(an_ambush_route_with_no_sighting_avoids_only_what_was_heard) {
+    auto south = [](bool heard) {
+        GameTest t;
+        t.setMap({{1200, 1900, 800, 30}});
+        t.placePlayer(3200, 3200, 0);
+        Enemy& e = t.addEnemy(1100, 1800, 0, bal::Personality::Cautious);
+        e.tactic = Tactic::Ambush;
+        e.hasHeard = heard;
+        e.heardPos = {1600, 1300};
+        double y = 0;
+        for (const Vec2& p : t.plannedPath(0, {2100, 1800})) {
+            y = std::max(y, p.y);
+        }
+        return y;
+    };
+    CHECK_MSG(south(true) > 1930, "heard: path went no further south than %.0f", south(true));
+    CHECK_MSG(south(false) < 1900, "nothing known: path still detoured to %.0f", south(false));
+}
+
+// A radio call does not overwrite fresher knowledge, and skips a soldier already fighting (#856).
+TEST(a_radio_call_never_replaces_fresher_knowledge) {
+    auto deliver = [](double lkpAge, bool fighting) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(3200, 3200, 0);
+        t.addEnemy(2000, 2500, 0, bal::Personality::Cautious);
+        t.radioAbout({2500, 2500});
+        Enemy& e = t.enemy(0);
+        e.hasLkp = true;
+        e.lkp = {500, 500};
+        e.lkpAge = lkpAge;
+        if (fighting) {
+            e.aw.see(1.0, 10);
+        }
+        t.deliverRadio();
+        return e.lkp.x;
+    };
+    CHECK(deliver(30, false) > 1500);    // stale: the call wins
+    CHECK(deliver(0, false) == 500);     // fresher than the call: kept
+    CHECK(deliver(30, true) == 500);     // in a firefight: not heard
+}
+
+// The camera's own beep is not the player's noise: no HEARD warning, no sighting at the camera (#863).
+TEST(a_camera_beep_is_not_heard_as_the_player) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(3200, 3200, 0);
+    t.addEnemy(1100, 1000, cfg::kPi, bal::Personality::Cautious);
+    t.addCam(1000, 1000, 0);
+    t.camAlarm(0);
+    t.deliverSounds();
+    CHECK(t.heardT() <= 0);
+    CHECK(!t.enemy(0).hasLkp);
+    CHECK(t.enemy(0).hasHeard);   // still worth a look
+}
+
+// Five guards spotting you once is one detection, and so is losing them for a moment; a quiet spell ends it (#859).
+TEST(one_engagement_counts_one_detection) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    for (int i = 0; i < 5; ++i) {
+        t.addEnemy(1500, 1700 + 50 * i, cfg::kPi, bal::Personality::Cautious);
+    }
+    auto seenBy = [&t](size_t i) {
+        t.enemy(i).aw.see(1.0, 2.0);
+        t.raised(i, AwareState::Alert);
+    };
+    for (size_t i = 0; i < 5; ++i) seenBy(i);
+    CHECK(t.detections() == 1);
+    t.passTime(bal::ENGAGEMENT_QUIET - 5);
+    seenBy(0);
+    CHECK(t.detections() == 1);
+    t.passTime(bal::ENGAGEMENT_QUIET + 1);
+    seenBy(1);
+    CHECK(t.detections() == 2);
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {
@@ -1497,6 +1597,19 @@ TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     const AwareState calm = after(false), raid = after(true);
     CHECK_MSG(calm >= AwareState::Suspicious, "after a fight he calmed to %s", awareName(calm));
     CHECK_MSG(raid >= AwareState::Alert, "in a raid he calmed to %s", awareName(raid));
+    // Left in peace long enough he does go back to his post, still wary (#858); a raid never lets him.
+    Awareness f;
+    f.see(1.0, 1.0);
+    auto pass = [&f](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 20); ++i) {
+            f.notSeeing(0.05);
+            f.update(0.05);
+        }
+    };
+    pass(110);
+    CHECK(f.state >= AwareState::Suspicious);
+    pass(25);
+    CHECK(f.state == AwareState::Unaware && f.fought);
     // A mere noise still lets him calm down in the end.
     Awareness a;
     a.hear(20, false);
@@ -10290,6 +10403,30 @@ TEST(no_footsteps_are_heard_in_mid_air) {
 
 // Up against a prop too tall to jump onto, the jump key climbs it: a moment's mantle, then standing on top; with
 // nothing in reach it is a plain, lower jump (#147).
+// Recruit is slower to make you out and sees less far than Realism; Regular is as tuned (#841).
+TEST(difficulty_scales_how_fast_and_how_far_soldiers_see_you) {
+    auto seconds = [](int level, double dist) {
+        GameTest t;
+        t.setMap({});
+        t.game.setDifficulty(level);
+        t.addEnemy(1000 + dist, 1800, cfg::kPi, bal::Personality::Cautious);
+        t.placePlayer(1000, 1800, 0);
+        double s = 0;
+        while (s < 6 && t.enemy(0).aw.state != AwareState::Combat) {
+            t.run(1.0 / 60);
+            s += 1.0 / 60;
+        }
+        return s;
+    };
+    const double recruit = seconds(difficulty::RECRUIT, 600), regular = seconds(difficulty::REGULAR, 600),
+                 realism = seconds(difficulty::REALISM, 600);
+    CHECK_MSG(realism < regular && regular < recruit && recruit < 6, "%.2f %.2f %.2f", realism, regular, recruit);
+    CHECK(difficulty::scales(difficulty::REGULAR).detect == 1.0 && difficulty::scales(difficulty::REGULAR).sightRange == 1.0);
+    const double far = bal::VIEW_RANGE_UNAWARE * 0.92;
+    CHECK(seconds(difficulty::RECRUIT, far) >= 6);
+    CHECK(seconds(difficulty::REGULAR, far) < 6);
+}
+
 TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     GameTest regular(0, 711, true), veteran(0, 711, true);
     veteran.game.setDifficulty(difficulty::VETERAN);
@@ -19282,6 +19419,26 @@ TEST(a_blast_on_another_floor_or_indoors_does_not_reach_the_heli) {
     CHECK(h.health < bal::HELI_HEALTH);
 }
 
+// The load follows the difficulty, and one not yet flown in is announced rather than counted in "N LEFT" (#867).
+TEST(heli_cargo_scales_with_difficulty_and_is_announced_while_it_waits) {
+    int load[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        GameTest t(7, 2, true);
+        t.game.setDifficulty(k == 0 ? difficulty::RECRUIT : difficulty::REALISM);
+        const std::string before = t.objectiveLine();
+        CHECK(!before.empty() && before.find("INBOUND") == std::string::npos);
+        t.game.callHeli(true);
+        load[k] = t.heli().cargo;
+        const std::string line = t.objectiveLine();
+        const size_t open = before.find('('), end = before.find(" LEFT)");
+        CHECK(open != std::string::npos && end != std::string::npos);
+        CHECK_MSG(line.find(before.substr(open, end - open) + " LEFT)") != std::string::npos, "\"%s\" then \"%s\"",
+                  before.c_str(), line.c_str());
+        CHECK(line.find("REINFORCEMENTS INBOUND") != std::string::npos);
+    }
+    CHECK_MSG(load[0] < bal::heliCargo(0) && load[1] > bal::heliCargo(0), "%d %d", load[0], load[1]);
+}
+
 TEST(a_heli_with_nowhere_to_hover_keeps_looking_then_frees_its_stage) {
     GameTest t;
     t.setMap({}, {}, ZoneType::Interior);   // all indoors: no hover spot anywhere
@@ -23469,6 +23626,8 @@ TEST(a_surrendered_soldier_left_unwatched_gets_up_and_falls_back) {
     t.run(1.5);
     CHECK(!t.enemy(0).surrendered);
     CHECK(t.enemy(0).aw.atLeast(AwareState::Alert));
+    // He knows where he last saw you (1000), not where you went since (#862).
+    CHECK(t.enemy(0).hasLkp && std::fabs(t.enemy(0).lkp.x - 1000) < 1);
     CHECK_MSG(t.enemy(0).tactic == Tactic::Retreat, "tactic %d morale %.3f aw %d", static_cast<int>(t.enemy(0).tactic), t.enemy(0).morale, static_cast<int>(t.enemy(0).aw.state));
     SoldierPose kneel;
     kneel.armed = false;

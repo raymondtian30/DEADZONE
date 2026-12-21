@@ -422,6 +422,13 @@ struct GameTest {
     double shoutCooldown() const { return game.shoutCd_; }
     int arrestTarget() const { return game.arrestTarget(); }
     double arrestProgress() const { return game.arrestProgress(); }
+    void radioAbout(Vec2 around) { game.radioCall({around.x, around.y}, around, -1, nullptr); }
+    void deliverRadio() {
+        for (auto& m : game.radioQueue) {
+            m.delay = 0;
+        }
+        game.updateRadio(1.0 / 60);
+    }
     bool radioQueued(int to) const {
         for (const Game::RadioMsg& m : game.radioQueue) {
             if (m.to == to) return true;
@@ -1290,11 +1297,15 @@ struct GameTest {
         return game.cams.back();
     }
     std::vector<Game::SecurityCam>& cams() { return game.cams; }
+    void camAlarm(size_t i) { game.camAlarm(game.cams[i]); }
+    void deliverSounds() { game.processSoundEvents(1.0 / 60); }
     bool camSees(size_t i, double* rate = nullptr) { return game.camSees(game.cams[i], rate); }
     bool shootCams(double x0, double y0, double x1, double y1, double h) { return game.shootCamerasAlong(x0, y0, x1, y1, h); }
     void blastCams(double x, double y, double r) { game.breakCamerasNear(x, y, r); }
     void buildCams() { game.buildCameras(); }
     int detections() { return game.mission_.detections; }
+    void raised(size_t i, AwareState from) { game.onEnemyStateRaised(game.enemies[i], from); }
+    void passTime(double s) { game.timeNow += s; }
     bool freeAt(double x, double y, double m) { return game.isFree(x, y, m); }
     using Cam = Game::SecurityCam;
     void hearGunshotAt(size_t i, double x, double y, double margin) {

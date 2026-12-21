@@ -606,8 +606,10 @@ std::string Game::objectiveText() const {
             text = "GET TO THE LZ   " + std::to_string(d) + " m   THE BIRD IS COMING IN";
         }
     } else {
+        // (#867) A helicopter that has not flown in yet is announced, not counted as men you could go and find.
+        const int waiting = heli_.phase == Game::Heli::Phase::Waiting ? heliPending(cur) : 0;
         text = (stages.size() > 1 ? "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " : std::string())
-                + stageLine(cur) + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
+                + stageLine(cur) + "   (" + std::to_string(stageEnemiesLeft(cur) - waiting) + " LEFT)" + (waiting > 0 ? "   REINFORCEMENTS INBOUND" : "");
     }
     if (!missionDone) {
         text += objectiveSuffix();

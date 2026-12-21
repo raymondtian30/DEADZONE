@@ -127,6 +127,7 @@ void Game::simulateEnemies(double dt) {
         e.muzzleT = std::max(0.0, e.muzzleT - dt);
         e.voiceCd -= dt;
         e.radioCd -= dt;
+        e.stunCd = std::max(0.0, e.stunCd - dt);
         e.heardAge += dt;
         e.lkpAge += dt;
         e.tacticT += dt;
@@ -157,6 +158,9 @@ void Game::simulateEnemies(double dt) {
             continue;
         }
         updateMorale(e, dt);
+        if (e.aw.state == AwareState::Combat) {
+            mission_.lastCombatT = timeNow;   // the fight goes on: no new detection (#859)
+        }
 
         const AwareState before = e.aw.state;
         perceive(e, dt);
@@ -228,6 +232,7 @@ void Game::resetAlert() {
     raid_ = false;
     alertStage_ = stages.empty() ? -1 : currentStage();
     stageDetect0_ = mission_.detections;   // (a new section: how it is passed starts over too, #99)
+    mission_.lastCombatT = -1e9;            // (and so does the engagement, #859)
     stageBodies_ = 0;
 }
 
@@ -371,8 +376,9 @@ void Game::perceive(Enemy& e, double dt) {
     // Standing where the lights have been shot out makes you a little harder to pick out.
     const double shadow = darkness(player.x, player.y);
     const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight
-            * (lit ? bal::LIGHTNING_SIGHT_BOOST : 1.0) * (1.0 - bal::SHADOW_RANGE * shadow);
-    const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+            * (lit ? bal::LIGHTNING_SIGHT_BOOST : 1.0) * (1.0 - bal::SHADOW_RANGE * shadow) * diff().sightRange;   // (#841)
+    const double fovDeg = e.aw.state == AwareState::Unaware && !e.aw.fought ? bal::FOV_UNAWARE_DEG   // (#858: wary)
+            : e.aw.state == AwareState::Unaware ? bal::FOV_SUSPICIOUS_DEG
             : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
             : bal::FOV_ALERT_DEG;
     const double fov = toRadians(fovDeg);
@@ -456,7 +462,7 @@ void Game::perceive(Enemy& e, double dt) {
     double detect = e.aw.state == AwareState::Unaware ? bal::DETECT_TIME_UNAWARE
             : e.aw.state == AwareState::Suspicious ? bal::DETECT_TIME_SUSPICIOUS
             : bal::DETECT_TIME_ALERT;
-    e.aw.see(vis / detect, dt);
+    e.aw.see(vis / (detect * diff().detect), dt);   // (#841)
 
     if (e.aw.state == AwareState::Combat) {
         e.hasLkp = true;
@@ -471,6 +477,14 @@ void Game::perceive(Enemy& e, double dt) {
         e.heardAge = 0;
         e.heardPos = {player.x + (rand.nextDouble() - 0.5) * 120, player.y + (rand.nextDouble() - 0.5) * 120};
     }
+}
+
+// One detection per engagement, however many soldiers (or cameras) spot you in it or how often you duck away (#859).
+void Game::countDetection() {
+    if (timeNow - mission_.lastCombatT > bal::ENGAGEMENT_QUIET) {
+        mission_.detections++;
+    }
+    mission_.lastCombatT = timeNow;
 }
 
 void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
@@ -488,7 +502,7 @@ void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
             }
             break;
         case AwareState::Combat:
-            mission_.detections++;   // (only ever raised into combat from below it)
+            countDetection();   // (only ever raised into combat from below it)
             e.duty = 0;
             enemyVoice(e, Voice::TargetEngaged, true);
             emitSound(e.x, e.y, bal::NOISE_ENEMY_SHOUT, sound::Category::Voice, e.id);
@@ -668,7 +682,8 @@ void Game::pursueStep(Enemy& e) {
 // position, hold an ambush, or follow a flank order from the squad.
 void Game::thinkAlert(Enemy& e) {
     const Vec2 self{e.x, e.y};
-    const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.heardPos;
+    // (#857) With neither a sighting nor a sound to go on, he works from where he stands, not the map origin.
+    const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.hasHeard ? e.heardPos : e.hasLkp ? e.lkp : self;
     if (e.posted()) {
         // Holds the post and covers the threat from it.
         setTactic(e, Tactic::Ambush);
@@ -1206,13 +1221,15 @@ void Game::updateRadio(double dt) {
     std::vector<char> delivered(pending, 0);
     for (size_t i = 0; i < pending; i++) {
         radioQueue[i].delay -= dt;
+        radioQueue[i].age += dt;
         if (radioQueue[i].delay > 0) {
             continue;
         }
         delivered[i] = 1;
         const RadioMsg m = radioQueue[i];
         Enemy* e = enemyById(m.to);
-        if (e == nullptr || e->surrendered || dormant(*e)) {
+        // (#856) Nobody stops fighting, or takes in a call while down or reeling.
+        if (e == nullptr || e->dead || e->surrendered || e->stun > 0 || e->aw.atLeast(AwareState::Combat) || dormant(*e)) {
             continue;
         }
         // A reporter who was killed, stunned or blinded before the call lands never got it out.
@@ -1227,13 +1244,18 @@ void Game::updateRadio(double dt) {
         if (before < AwareState::Alert) {
             e->duty = m.duty;   // roles are given to those just woken; someone already busy keeps theirs
         }
-        e->hasLkp = true;
-        e->lkp = m.pos;
-        e->lkpVel = {0, 0};
-        e->lkpAge = 0;
-        e->hasHeard = true;
-        e->heardPos = m.pos;
-        e->heardAge = 0;
+        // The call only replaces what he knows if that is older than the call (#856).
+        if (!e->hasLkp || e->lkpAge > m.age) {
+            e->hasLkp = true;
+            e->lkp = m.pos;
+            e->lkpVel = {0, 0};
+            e->lkpAge = m.age;
+        }
+        if (!e->hasHeard || e->heardAge > m.age) {
+            e->hasHeard = true;
+            e->heardPos = m.pos;
+            e->heardAge = m.age;
+        }
         radioChatter(*e, m.line);
         if (e->aw.state > before) {
             onEnemyStateRaised(*e, before);
@@ -1512,7 +1534,9 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     if (e.type == EnemyType::Sniper) {
         // One aimed shot at a time: the aim builds while he holds the target in his scope (the glint and the laser
         // show it), then a single heavy round; losing sight lets the aim fade.
-        if (onTarget && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
+        if (e.flash > 0) {
+            e.aimT = 0;   // any hit, stunning or not, throws him off his aim
+        } else if (onTarget && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
             e.aimT += dt;
             if (e.aimT >= bal::SNIPER_AIM_TIME) {
                 const double spread = bal::AIM_SPREAD * e.prof().aim * st.aim
@@ -1609,7 +1633,14 @@ bool Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.health -= damage;
     e.flash = 0.12;
     flinchEnemy(e, damage, fromX - e.x, fromY - e.y);
-    e.stun = std::max(e.stun, 0.12);
+    // (#839) Only a heavy hit staggers him, and not again for a moment: light automatic fire no longer keeps him
+    // from shooting back. Every hit still flinches him (above).
+    constexpr double kStunDamage = 30, kStunHeavy = 100, kStunMin = 0.05, kStunMax = 0.25, kStunCooldown = 0.5;
+    if (damage >= kStunDamage && e.stunCd <= 0) {
+        const double heavy = std::min(1.0, (damage - kStunDamage) / (kStunHeavy - kStunDamage));
+        e.stun = std::max(e.stun, kStunMin + (kStunMax - kStunMin) * heavy);
+        e.stunCd = kStunCooldown;
+    }
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.health <= 0) {
         killEnemy(e, headshot);

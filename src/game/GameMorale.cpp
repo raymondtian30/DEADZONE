@@ -157,6 +157,12 @@ void Game::surrender(Enemy& e) {
         return;
     }
     e.surrendered = true;
+    if (e.canSee || sightLos(player.x, player.y, e.x, e.y)) {   // where he last saw you, kept for if he gets up (#862)
+        e.hasLkp = true;
+        e.lkp = {player.x, player.y};
+        e.lkpVel = {0, 0};
+        e.lkpAge = 0;
+    }
     e.stairTo = -1;
     setTactic(e, Tactic::Guard);
     clearGoal(e);
@@ -191,9 +197,8 @@ void Game::standDown(Enemy& e) {
     if (e.aw.state > before) {
         onEnemyStateRaised(e, before);
     }
-    e.hasLkp = true;
-    e.lkp = {player.x, player.y};
-    e.lkpAge = 0;
+    // (#862) He says so as he gets up, and knows only where he last saw you, not where you are now.
+    enemyVoice(e, Voice::WatchMyBack, true);
     setTactic(e, Tactic::Retreat);
     clearGoal(e);
     e.thinkT = 0;

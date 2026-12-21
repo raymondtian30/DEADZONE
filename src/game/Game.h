@@ -405,6 +405,7 @@ public:
     const std::vector<Vec2>& heliPads() const { return heliPads_; }
     // Soldiers aboard (or on a rope) who will join `stage`: they count toward the soldiers left there.
     int heliPending(int stage) const;
+    int heliLoad(int stage) const;   // soldiers aboard when called, by difficulty (#867)
     // Calls the heli now for the stage in play (normally a raid does it); the delay is skipped when `now`.
     void callHeli(bool now = false);
     // Damage to the heli (shots, blasts). Past zero it falls, killing everyone aboard. True if it was hit.
@@ -1304,6 +1305,7 @@ private:
     void radioReport(Enemy& reporter);
     void radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude);
     void updateRadio(double dt);
+    void countDetection();
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     static void flinchEnemy(Enemy& e, double damage, double dx, double dy);
     // True when this damage killed him. Callers use that rather than reading `enemy` again afterwards (#524): the
@@ -2197,6 +2199,7 @@ private:
         Vec2 pos;
         Voice line;
         int duty = 0;   // 0 check the report, 1 hold position
+        double age = 0; // seconds since the call was made: how old its news is (#856)
     };
     std::vector<RadioMsg> radioQueue;
 

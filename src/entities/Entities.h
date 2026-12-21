@@ -174,6 +174,7 @@ struct Enemy {
     double wellShotT = 0;   // ...and the time to the next shot down (or up) it
     double raise = 0;
     double stun = 0;
+    double stunCd = 0;         // until a hit can stun him again (#839)
     double blindT = 0;         // flashbanged: cannot see, stumbles, fires blind
     bool dead = false;
     double deathT = 0;
