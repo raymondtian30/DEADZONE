@@ -15,6 +15,11 @@ struct SkinVert {
     float weight[4];
 };
 static_assert(sizeof(SkinVert) == 52, "MHSK vertex layout changed");
+} // namespace w3d
+
+#include "gfx/SoldierDetail.h"
+
+namespace w3d {
 
 // Shape the cloth once, in bind space. Distance from the bone axis is
 // independent of split face normals, so duplicated triangle corners stay
@@ -101,17 +106,13 @@ inline std::vector<SkinVert> loadSoldierSkin(const std::string& path) {
             !std::isfinite(v.nx) || !std::isfinite(v.ny) || !std::isfinite(v.nz) ||
             std::fabs(sum-1.0f)>0.005f) return {};
     }
+    soldierdetail::dropRootWeights(data);
     tailorUniform(data, pivots);
-    // MHSK v1 has one rigid hand per wrist. Split its distal vertices
-    // along the bind palm axis. The virtual joints coincide with the wrist
-    // transform whenever the hand is open.
-    for (SkinVert& v : data) {
-        const float along = .8f * (v.y - .176f) - .6f * (v.z - 1.063f);
-        for (auto& joint : v.bone) {
-            if ((joint == 5 || joint == 8) && along > .078f)
-                joint = kBindBones + (joint == 8 ? 2 : 0) + (along > .118f);
-        }
-    }
+    soldierdetail::creaseNormals(data);
+    soldierdetail::roundOff(data);
+    soldierdetail::paint(data);
+    soldierdetail::addEyes(data);
+    soldierdetail::splitFingers(data);
     return data;
 }
 } // namespace w3d
