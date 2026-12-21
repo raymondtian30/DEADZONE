@@ -630,6 +630,14 @@ void Game::updateHints(double dt) {
         return;
     }
     hintT_ = std::max(0.0, hintT_ - dt);
+    if (hintNow_ >= 0 && hintT_ <= bal::HINT_TIME - bal::HINT_SEEN_AFTER) {
+        // Seen only once it has been up a moment: quitting before then brings it back next run (#876).
+        const uint32_t bit = hints::bit(static_cast<hints::Hint>(hintNow_));
+        if (!(profile_.hintsSeen & bit)) {
+            profile_.hintsSeen |= bit;
+            requestProfileSave();
+        }
+    }
     if (hintT_ <= 0) {
         hintNow_ = -1;
     }
@@ -669,11 +677,9 @@ void Game::updateHints(double dt) {
         }
     }
     if (hintNow_ < 0 && !hintQueue_.empty()) {
-        // The next one, now marked seen (and saved): it will not come back.
+        // The next one; it is marked seen only after HINT_SEEN_AFTER seconds up (#876).
         hintNow_ = hintQueue_.front();
         hintQueue_.erase(hintQueue_.begin());
         hintT_ = bal::HINT_TIME;
-        profile_.hintsSeen |= hints::bit(static_cast<hints::Hint>(hintNow_));
-        requestProfileSave();
     }
 }
