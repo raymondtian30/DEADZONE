@@ -7,6 +7,70 @@
 
 using namespace cfg;
 
+namespace {
+
+// Nearest walkable cell on the nav's largest connected area to (x, y), ring by ring.
+bool nearestOnMain(const NavGrid& nav, double x, double y, int maxRing, int& outX, int& outY) {
+    const int main = nav.largestComponent();
+    if (main < 0) {
+        return false;
+    }
+    const int cx = nav.cellX(x);
+    const int cy = nav.cellY(y);
+    for (int ring = 0; ring <= maxRing; ring++) {
+        double best = 1e18;
+        bool found = false;
+        for (int dy = -ring; dy <= ring; dy++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                const int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+                if (std::max(adx, ady) != ring || nav.component(cx + dx, cy + dy) != main) {
+                    continue;
+                }
+                const Vec2 c = nav.center(cx + dx, cy + dy);
+                const double d = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y);
+                if (d < best) {
+                    best = d;
+                    outX = cx + dx;
+                    outY = cy + dy;
+                    found = true;
+                }
+            }
+        }
+        if (found) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Nearest cell of the largest connected area anywhere on the map.
+bool nearestOnMainAnywhere(const NavGrid& nav, double x, double y, int& outX, int& outY) {
+    const int main = nav.largestComponent();
+    if (main < 0) {
+        return false;
+    }
+    double best = 1e18;
+    bool found = false;
+    for (int cy = 0; cy < nav.height(); cy++) {
+        for (int cx = 0; cx < nav.width(); cx++) {
+            if (nav.component(cx, cy) != main) {
+                continue;
+            }
+            const Vec2 c = nav.center(cx, cy);
+            const double d = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y);
+            if (d < best) {
+                best = d;
+                outX = cx;
+                outY = cy;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
+} // namespace
+
 // ============================================================
 // STAGES
 // ============================================================
@@ -98,7 +162,8 @@ void Game::setupStages(const MapLayout& layout) {
     }
     extraction = exit;
     int cx, cy;
-    if (!stages.empty() && nav.nearestWalkable(extraction.x, extraction.y, 12, cx, cy)) {
+    if (!stages.empty() && (nearestOnMain(nav, extraction.x, extraction.y, 12, cx, cy)
+            || nearestOnMainAnywhere(nav, extraction.x, extraction.y, cx, cy))) {
         extraction = nav.center(cx, cy);
     }
     setupObjectives(layout);
@@ -111,10 +176,11 @@ void Game::placeExtractionLz() {
         return;
     }
     const int stage = stageAt(extraction.x, extraction.y);
+    const int main = nav.largestComponent();
     for (const double clear : {bal::HELI_PAD_CLEAR, bal::HELI_SPOT_CLEAR}) {
         auto ok = [&](double x, double y) {
             return x >= 300 && y >= 300 && x <= mapW - 300 && y <= mapH - 300 && outdoor(zoneAt(x, y))
-                && enemyFree(x, y, clear) && stageAt(x, y) == stage;
+                && enemyFree(x, y, clear) && stageAt(x, y) == stage && nav.componentAt(x, y) == main;
         };
         if (ok(extraction.x, extraction.y)) {
             return;
@@ -129,6 +195,35 @@ void Game::placeExtractionLz() {
                 }
             }
         }
+    }
+    // The spiral can miss the open ground or run out before it: take the nearest outdoor spot on the
+    // reachable floor, first in this section and with the hover clearance, relaxing only as a last resort.
+    Vec2 best{};
+    double bestD = 1e18;
+    auto scan = [&](double clear, bool sameStage) {
+        bool found = false;
+        for (double y = 300; y <= mapH - 300; y += 60) {
+            for (double x = 300; x <= mapW - 300; x += 60) {
+                if (sameStage && stageAt(x, y) != stage) {
+                    continue;
+                }
+                if (!outdoor(zoneAt(x, y)) || nav.componentAt(x, y) != main || !enemyFree(x, y, clear)) {
+                    continue;
+                }
+                const double dx = x - extraction.x, dy = y - extraction.y;
+                const double d = dx * dx + dy * dy;
+                if (d < bestD) {
+                    bestD = d;
+                    best = {x, y};
+                    found = true;
+                }
+            }
+        }
+        return found;
+    };
+    if (scan(bal::HELI_SPOT_CLEAR, true) || scan(60.0, true) || scan(bal::HELI_SPOT_CLEAR, false)
+            || scan(60.0, false)) {
+        extraction = best;
     }
 }
 
