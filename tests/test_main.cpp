@@ -16850,9 +16850,9 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
     t.setMap({}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
     t.archList().clear();
     const auto frame = t.openingMesh();
-    CHECK(frame.idx.size() == 36 * 2 + 30 * 3);   // the wall over the door and the head; jambs and threshold
+    CHECK(frame.idx.size() == 36 * 3 + 30 * 7);   // wall and two heads, four jamb strips, two stops and threshold
     CHECK(std::all_of(frame.v.begin(), frame.v.end(), [](const w3d::Vert& v) {
-        return v.x >= 797 && v.x <= 903 && v.y >= 899 && v.y <= 921 && v.z >= 0 && v.z <= cfg::WALL_WORLD_HEIGHT;
+        return v.x >= 796 && v.x <= 904 && v.y >= 898 && v.y <= 922 && v.z >= 0 && v.z <= cfg::WALL_WORLD_HEIGHT;
     }));
     const auto panel = t.ceilingLightFixture({});
     CHECK(panel.v.size() == 4 && panel.idx.size() == 6);
@@ -16863,7 +16863,7 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
 }
 
 // A facade along x at y 900-920, street on the low side: a doorway (800-900) and a doorless arch (1100-1200)
-// between three walls. One storey: the wall over the door, its casing (two jambs, a head), threshold and street
+// between three walls. One storey: the wall over the door, its layered casing and stops, threshold and street
 // lintel, the wall over the arch from 0.78 storey to the roof, and a gutter (two bars) carried across each gap on
 // the street face, under the coping. Two storeys: the neighbouring wall's storey is carried over the doorway, the
 // arch wall and both gutters go up to the second roof.
@@ -16879,13 +16879,13 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
         for (size_t w = 4; w < 7; ++w) t.setTint(w, storey ? kTintStorey : 0);
         const auto mesh = t.openingMesh();
         const float top = storey ? 2 * H : H;
-        // over the door, head, lintel, storey over the door, arch wall, gutters; then the jambs and threshold, which
+        // over the door, two heads, lintel, storey over the door, arch wall, gutters; jambs, stops and threshold
         // stand on the floor (no bottom face)
-        const size_t boxes = 1 + 1 + 1 + (storey ? 1 : 0) + 1 + 2 * 2, floorBoxes = 3;
+        const size_t boxes = 1 + 2 + 1 + (storey ? 1 : 0) + 1 + 2 * 2, floorBoxes = 7;
         CHECK_MSG(mesh.idx.size() == 36 * boxes + 30 * floorBoxes, "storey %d indices %zu", storey, mesh.idx.size());
         CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
         const MeshBox b = meshBounds(mesh);
-        CHECK_MSG(sameBounds(b, {792, 1200, 894, 921, 0, top}),
+        CHECK_MSG(sameBounds(b, {792, 1200, 894, 922, 0, top}),
                   "storey %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", storey, b.x0, b.x1, b.y0, b.y1, b.z0, b.z1);
         size_t gutterDoor = 0, gutterArch = 0, overDoor = 0, archWall = 0;
         for (const Vert& v : mesh.v) {
@@ -16904,7 +16904,7 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
     t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
              ZoneType::Interior);
     t.archList() = {{1100, 900, 100, 20}};
-    CHECK(t.openingMesh().idx.size() == 36 * 3 + 30 * 3);   // (no lintel either)
+    CHECK(t.openingMesh().idx.size() == 36 * 4 + 30 * 7);   // (no lintel either)
 }
 
 // ---- #185: a doorway's wall over it matches the wall it is in; a casing frames it on both faces; the leaf has
