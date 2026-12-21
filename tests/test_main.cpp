@@ -23455,6 +23455,143 @@ TEST(camera_shake_and_bob_comfort_settings_scale_only_the_picture) {
     std::remove(path.c_str());
 }
 
+TEST(camera_feel_springs_direction_damage_dirs_and_head_bob_are_frame_rate_independent_and_presentational) {
+    // 1. Directional blast & near-miss signs are self-consistent (threat on right -> head tilts/turns left, scene shifts right).
+    camfeel::State bl, br;
+    bl.blast(-cfg::kPi / 2.0, 1.0);
+    br.blast(cfg::kPi / 2.0, 1.0);
+    CHECK(br.roll.x > 0 && bl.roll.x < 0);
+    CHECK(br.shiftX.x > 0 && bl.shiftX.x < 0);
+
+    camfeel::State nml, nmr;
+    nmr.nearMiss(0.9, cfg::kPi / 2.0, false);
+    nml.nearMiss(0.9, -cfg::kPi / 2.0, false);
+    CHECK(nmr.roll.x > 0 && nml.roll.x < 0);
+    CHECK(nmr.yaw.x < 0 && nml.yaw.x > 0);
+    CHECK(nmr.shiftX.x > 0 && nml.shiftX.x < 0);
+    CHECK(nmr.nearMissFlash > 0 && nmr.nearMissSide > 0);
+    CHECK(camfeel::State::nearMissTrauma(0.8, true) > camfeel::State::nearMissTrauma(0.8, false));
+
+    // 2. Analytic spring step matches across different frame rates.
+    camfeel::State s60, s10;
+    s60.land(2.5);
+    s10.land(2.5);
+    for (int i = 0; i < 6; ++i) s60.step(1.0 / 60.0, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    s10.step(0.1, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    CHECK(std::fabs(s60.pitch.x - s10.pitch.x) < 1e-12);
+    CHECK(std::fabs(s60.landDip.x - s10.landDip.x) < 1e-12);
+    // Settling cleanly returns every spring to exact zero.
+    for (int i = 0; i < 120; ++i) s60.step(1.0 / 60.0, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    CHECK(s60.pitch.x == 0.0 && s60.roll.x == 0.0 && s60.landDip.x == 0.0);
+
+    // 3. Landing trauma is silent below threshold and scales up with impact speed.
+    CHECK(camfeel::landingTrauma(0.2) == 0.0);
+    CHECK(camfeel::landingTrauma(2.5) > camfeel::landingTrauma(1.2));
+    CHECK(camfeel::landingTrauma(50.0) == camfeel::tune::kLandTraumaMax);
+
+    // 4. Damage direction pool merges nearby hits, caps at kMaxDamageDirs, and fades out.
+    camfeel::State dm;
+    dm.recordDamage(0.5, 20.0);
+    dm.recordDamage(0.55, 30.0);
+    CHECK(dm.activeDamageCount() == 1);
+    for (int i = 0; i < 10; ++i) dm.recordDamage(i * 0.9, 18.0);
+    CHECK(dm.activeDamageCount() == camfeel::tune::kMaxDamageDirs);
+    for (int i = 0; i < 120; ++i) dm.step(1.0 / 60.0, 0.0, 0.0, false, false, true, false, 0.0, 0.0);
+    CHECK(dm.activeDamageCount() == 0);
+
+    // 5. Motion-sensitivity sliders (cameraShake / viewBob) independently scale and zero out all offsets.
+    camfeel::State m;
+    m.blast(cfg::kPi / 3.0, 1.0);
+    m.onFootstep(false, true, false);
+    m.step(0.05, 0.3, 1.0, false, true, true, false, 0.0, 0.8);
+    const camfeel::CameraOffset full = m.sample(1.0, 1.0, 0.8, 0.0);
+    const camfeel::CameraOffset noShake = m.sample(0.0, 1.0, 0.8, 0.0);
+    const camfeel::CameraOffset noBob = m.sample(1.0, 0.0, 0.8, 0.0);
+    const camfeel::CameraOffset off = m.sample(0.0, 0.0, 0.8, 0.0);
+    CHECK(full.shiftMag() > 0 && full.up != 0.0 && full.right != 0.0 && full.pitch != 0.0);
+    CHECK(noShake.shiftMag() == 0.0 && noShake.pitch == 0.0 && noShake.yaw == 0.0);
+    CHECK(noShake.right != 0.0 && noShake.up != 0.0);
+    CHECK(noBob.right == 0.0 && noBob.shiftMag() > 0.0);
+    CHECK(off.right == 0.0 && off.up == 0.0 && off.pitch == 0.0 && off.yaw == 0.0 && off.roll == 0.0 && off.shiftMag() == 0.0);
+}
+
+TEST(camera_feel_integration_leaves_aim_spread_and_eye_frac_untouched) {
+    // Near miss adds camera shake/jolt/flash without moving player aim or changing spread rules.
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0.0);
+    t.player().health = 100;
+    const double yaw0 = t.player().angle;
+    const double pitch0 = t.player().pitch;
+    const double eye0 = t.eyeFrac();
+    t.enemyBullets().push_back(Bullet(800, 1825, 0.0));
+    double peakShake = 0.0, peakFlash = 0.0;
+    t.run(0.2, {}, [&] {
+        peakShake = std::max(peakShake, t.shakeNow());
+        peakFlash = std::max(peakFlash, t.camFeelState().nearMissFlash);
+    });
+    CHECK(peakShake > 0.0);
+    CHECK(peakFlash > 0.0);
+    CHECK(t.suppressionLevel() > 0.0);
+    CHECK(t.player().angle == yaw0 && t.player().pitch == pitch0);
+    CHECK(t.eyeFrac() == eye0);
+
+    // Turning off cameraShake zeros the displayed shake & feel offsets while keeping raw state intact.
+    t.setComfortMotion(0.0, 1.0);
+    const camfeel::CameraOffset zeroed = t.cameraFeelNow();
+    CHECK(zeroed.shiftMag() == 0.0 && zeroed.pitch == 0.0 && zeroed.yaw == 0.0);
+
+    // Hit confirmation animates hitPulse cleanly (kill punchier than body).
+    t.setComfortMotion(1.0, 1.0);
+    t.confirmHitFeel(false, false);
+    const double bodyPitch = t.camFeelState().pitch.x;
+    t.confirmHitFeel(true, true);
+    CHECK(t.camFeelState().hitPulse.kill && t.camFeelState().hitPulse.head);
+    CHECK(t.camFeelState().pitch.x > bodyPitch);
+
+    // Incoming directional damage records world bearing without altering player aim when hitFlinch = 0.
+    GameTest d;
+    d.setMap({});
+    d.placePlayer(1000, 1800, 0.2);
+    d.setHitFlinch(0.0);
+    d.hurt(25.0, 1.4, true);
+    CHECK(d.camFeelState().activeDamageCount() == 1);
+    CHECK(std::fabs(d.camFeelState().damageDirs[0].worldBearing - 1.4) < 1e-12);
+    CHECK(d.player().angle == 0.2);
+
+    // Walking triggers footstep-synced head bob strictly on view camera, NOT eyeFrac().
+    GameTest w;
+    w.setMap({});
+    w.placePlayer(1000, 1800, 0.0);
+    w.setComfortMotion(1.0, 1.0);
+    InputState fwd;
+    fwd.forward = true;
+    double maxLat = 0.0, maxUp = 0.0;
+    const double standEye = w.eyeFrac();
+    w.run(0.7, fwd, [&] {
+        const camfeel::CameraOffset o = w.cameraFeelNow();
+        maxLat = std::max(maxLat, std::fabs(o.roll));
+        // Only roll and screen shift are shown (shared by both backends and every overlay): the eye never moves.
+        maxUp = std::max({maxUp, std::fabs(o.right), std::fabs(o.up), std::fabs(o.pitch), std::fabs(o.yaw)});
+    });
+    CHECK(maxLat > 1e-4 && maxUp == 0.0);
+    CHECK(std::fabs(w.eyeFrac() - standEye) < 1e-9);
+    w.setComfortMotion(1.0, 0.0);
+    const camfeel::CameraOffset bobOff = w.cameraFeelNow();
+    CHECK(std::fabs(bobOff.roll) < 1e-12);
+
+    // Non-damaging drop landing adds subtle camera shake without altering aim.
+    GameTest l;
+    l.setMap({});
+    l.placePlayer(1000, 1800, 0.0);
+    l.setHitFlinch(0.0);
+    l.dropFrom(0.9);
+    double peakLandTrauma = 0.0;
+    l.run(1.0, {}, [&] { peakLandTrauma = std::max(peakLandTrauma, l.shakeNow()); });
+    CHECK(peakLandTrauma > 0.0);
+    CHECK(l.player().angle == 0.0 && l.player().pitch == 0.0);
+}
+
 // The gun has weight (#164): it drifts a little at rest, trails a sharp turn and springs back, and tilts with a
 // sidestep.
 TEST(the_held_gun_drifts_at_rest_trails_a_turn_and_tilts_with_a_sidestep) {

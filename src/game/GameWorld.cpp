@@ -1617,32 +1617,50 @@ double Game::viewFov() const {
     return hip + (wdef().adsFov * scopeFovMul() - hip) * ads01;
 }
 
+camfeel::CameraOffset Game::cameraFeelOffset() const {
+    camfeel::CameraOffset o = camFeel_.sample(settings_.cameraShake, settings_.viewBob, suppressionLevel, ads01);
+    // Both backends and every overlay (worldToScreen markers, hints, viewmodel depth) share only the roll and the
+    // screen shift, so the small pitch/yaw jolts become their equivalent screen shift and the eye never moves.
+    const double f = focal();
+    o.shiftX -= f * std::tan(o.yaw);
+    o.shiftY += f * std::tan(o.pitch);
+    o.right = o.up = o.pitch = o.yaw = 0.0;
+    return o;
+}
+
 // Camera roll in radians. Leaning left tilts the head left, which rotates
 // the world clockwise on screen.
 double Game::leanRoll() const {
     const double shakeR = trauma > 0 ? shakeRoll() : 0.0;   // a jolt rolls the camera too (#148)
+    const double feelR = cameraFeelOffset().roll;           // presentational jolts, suppression tremor, head-bob sway
+    const double totalR = shakeR + feelR;
     if (std::fabs(player.lean) < 0.004) {
-        return shakeR;
+        return totalR;
     }
-    return -player.lean * LEAN_ROLL_MAX + shakeR;
+    return -player.lean * LEAN_ROLL_MAX + totalR;
 }
 
 // Smallest zoom that keeps the rolled picture covering the whole screen (no black corners).
 Vec2 Game::shakeOffset() const {
     const double amount = shownShake();
-    if (amount == 0) return {};
-    return {(std::sin(timeNow * 17.1) * 0.6 + std::sin(timeNow * 31.7 + 0.9) * 0.4) * amount,
-            (std::sin(timeNow * 14.3 + 2.1) * 0.6 + std::sin(timeNow * 27.1 + 0.4) * 0.4) * amount * 0.8};
+    const camfeel::CameraOffset feel = cameraFeelOffset();
+    Vec2 off{feel.shiftX, feel.shiftY};
+    if (amount != 0) {
+        off.x += (std::sin(timeNow * 17.1) * 0.6 + std::sin(timeNow * 31.7 + 0.9) * 0.4) * amount;
+        off.y += (std::sin(timeNow * 14.3 + 2.1) * 0.6 + std::sin(timeNow * 27.1 + 0.4) * 0.4) * amount * 0.8;
+    }
+    return off;
 }
 
 double Game::leanZoom() const {
     double r = std::fabs(leanRoll());
-    if (r == 0 && shownShake() == 0) {
+    const double shiftMag = shownShake() + cameraFeelOffset().shiftMag();
+    if (r == 0 && shiftMag == 0) {
         return 1.0;
     }
     const double longSide = std::max(WIDTH, HEIGHT);
     const double shortSide = std::min(WIDTH, HEIGHT);
-    return std::cos(r) + std::sin(r) * (longSide / shortSide) + 3 * shownShake() / shortSide;
+    return std::cos(r) + std::sin(r) * (longSide / shortSide) + 3 * shiftMag / shortSide;
 }
 
 

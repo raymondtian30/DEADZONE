@@ -279,6 +279,9 @@ struct GameTest {
     double shakeNow() const { return game.trauma; }
     void blastEffect(double x, double y, double size) { game.addBlastEffect(x, y, size); }
     double shownShake() const { return game.shownShake(); }
+    camfeel::CameraOffset cameraFeelNow() const { return game.cameraFeelOffset(); }
+    const camfeel::State& camFeelState() const { return game.camFeel_; }
+    void confirmHitFeel(bool head, bool kill) { game.camFeel_.confirmHit(head, kill); }
     double& suppressionLevel() { return game.suppressionLevel; }
     double suppressionSpread() const { return suppression::spreadScale(game.suppressionLevel); }
     lens::Params lensParams() const { return game.lensParams(); }

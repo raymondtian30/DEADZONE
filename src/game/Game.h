@@ -23,6 +23,7 @@
 #include "core/ShotSpace.h"
 #include "core/AmbientBeds.h"
 #include "core/Balance.h"
+#include "core/CameraFeel.h"
 #include "core/Config.h"
 #include "core/MagWords.h"
 #include "core/Environment.h"
@@ -1157,6 +1158,10 @@ private:
     double leanRoll() const;
     Vec2 shakeOffset() const;
     double leanZoom() const;
+    // Purely presentational camera feel offsets (head bob, directional jolts, suppression tremor, hit kick).
+    camfeel::CameraOffset cameraFeelOffset() const;
+    void drawDamageIndicators(Canvas& g, bool classic) const;
+    void drawSuppressionEdge(Canvas& g) const;
     // How far the picture is shaken: the shake, scaled by the Camera shake comfort setting (cosmetic only: aim
     // punch and recoil are untouched).
     // How far the picture is shaken (pixels) and rolled (radians) now: smooth noise scaled by the square of the trauma
@@ -2051,6 +2056,7 @@ private:
     injury::LensDrops lensDrops;
     double hurtPulse = 0;   // 1 right after a hit, decaying
     double suppressionLevel = 0;   // 0..1, raised by enemy rounds cracking past you, fading over seconds (core/Suppression.h)
+    camfeel::State camFeel_;       // purely presentational shake/jolt/head-bob/damage-dir/hit-pulse state
     double strain = 0;      // how hard and how recently you were hurt, decaying over seconds
     double exertion = 0;    // 0..1, builds while sprinting
     double sweatT = 0;      // seconds to the next bead of sweat
