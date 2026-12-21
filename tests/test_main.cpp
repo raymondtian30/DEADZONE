@@ -3953,6 +3953,22 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     CHECK(sparks && !dust);
 }
 
+// A blast throws clods of the floor itself that arc down, and indoors it shakes plaster dust off the ceiling.
+TEST(a_blast_throws_floor_debris_and_indoors_ceiling_dust) {
+    GameTest t(0, 1);
+    const Vec2 p = t.playerSpot();
+    const bool inside = !outdoor(t.zoneAt(p.x, p.y));
+    t.particles().clear();
+    t.explodeAt(p.x, p.y);
+    int clods = 0, dust = 0;
+    for (const Particle& q : t.particles()) {
+        clods += q.fragment != Fragment::None && q.gravity > 0 && !q.blood;
+        dust += q.dust ? 1 : 0;
+    }
+    CHECK_MSG(clods >= 12, "%d clods thrown", clods);
+    CHECK_MSG(inside ? dust >= 10 : dust == 0, "%d dust puffs (indoors %d)", dust, int(inside));
+}
+
 TEST(enemy_rounds_that_stop_in_a_wall_leave_a_hole_and_chips) {
     GameTest t;
     t.setMap({{1500, 600, 60, 800}});

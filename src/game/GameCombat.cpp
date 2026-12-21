@@ -2825,6 +2825,65 @@ void Game::explode(double x, double y, const char* cause) {
         p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
         particles.push_back(p);
     }
+    // What the ground itself throws up: clods and grit coloured by the floor, arcing down under gravity.
+    // Cosmetic only, so it draws from fxRand and leaves the gameplay stream and the loop above untouched.
+    if (particles.size() <= 700) {
+        const Surface surface = surfaceAt(x, y);
+        RGBA debris(150, 146, 136);
+        Fragment frag = Fragment::Stone;
+        int count = 12 + fxRand.nextInt(7);
+        switch (surface) {
+            case Surface::Grass:
+            case Surface::Gravel:
+                debris = RGBA(104 + fxRand.nextInt(24), 92 + fxRand.nextInt(22), 58 + fxRand.nextInt(18));
+                break;
+            case Surface::Wood:
+                debris = RGBA(158 + fxRand.nextInt(34), 116 + fxRand.nextInt(26), 70 + fxRand.nextInt(20));
+                frag = Fragment::Splinter;
+                break;
+            case Surface::Carpet:
+                debris = RGBA(120 + fxRand.nextInt(30), 116 + fxRand.nextInt(26), 108 + fxRand.nextInt(24));
+                frag = Fragment::Fibre;
+                break;
+            case Surface::Puddle:
+                debris = RGBA(205 + fxRand.nextInt(25), 222 + fxRand.nextInt(20), 238, 200);
+                frag = Fragment::Water;
+                count += 6;   // water sprays more and smaller
+                break;
+            case Surface::Metal:
+                debris = RGBA(150 + fxRand.nextInt(30), 150 + fxRand.nextInt(28), 148 + fxRand.nextInt(26));
+                break;
+            default:   // concrete, tile: grey grit
+                debris = RGBA(150 + fxRand.nextInt(30), 148 + fxRand.nextInt(28), 138 + fxRand.nextInt(26));
+                break;
+        }
+        const double base = 0.05 + offFloorRise();
+        for (int i = 0; i < count; i++) {
+            const double a = fxRand.nextDouble() * kPi * 2;
+            const double sp = 150 + fxRand.nextDouble() * 230;
+            const int size = frag == Fragment::Water ? 1 + fxRand.nextInt(2) : 2 + fxRand.nextInt(3);
+            Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.8 + fxRand.nextDouble() * 0.6, debris, size);
+            p.fragment = frag;
+            p.gravity = 2.5;
+            p.vz = 0.8 + fxRand.nextDouble();
+            p.height01 = base;
+            particles.push_back(p);
+        }
+        // Indoors the ceiling lets go a little: fine plaster dust sifts down round the blast for a few seconds.
+        if (!outdoor(zoneAt(x, y))) {
+            const int puffs = 10 + fxRand.nextInt(5);
+            for (int i = 0; i < puffs; i++) {
+                const double a = fxRand.nextDouble() * kPi * 2;
+                const double r = 250 * std::sqrt(fxRand.nextDouble());
+                Particle p(x + std::cos(a) * r, y + std::sin(a) * r, 6 - fxRand.nextDouble() * 12, 6 - fxRand.nextDouble() * 12,
+                           2.5 + fxRand.nextDouble() * 1.5, RGBA(200, 195, 185, 70), 4 + fxRand.nextInt(5));
+                p.vz = -0.05 - fxRand.nextDouble() * 0.07;
+                p.height01 = 0.95 + offFloorRise();
+                p.dust = true;
+                particles.push_back(p);
+            }
+        }
+    }
     blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, cause);
     const double pd = std::hypot(player.x - x, player.y - y);
     recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
