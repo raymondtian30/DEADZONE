@@ -42,6 +42,6 @@
     float4 dzWet; // wet, rain, lamp count, fog glow
     float4 dzLampPos[32]; // game xyz, reach (negative: a room light)
     float4 dzLampCol[32]; // rgb
-    float4 dzLook; // exposure, tone knee, zw spare
+    float4 dzLook; // exposure, tone knee, HDR target, spare
 @end
 @end

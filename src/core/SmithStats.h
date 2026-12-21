@@ -18,7 +18,7 @@ namespace smith {
 inline loadout::WeaponDef handled(int weapon, const attach::Fit& fit) {
     loadout::WeaponDef w = attach::effective(weapon, fit);
     if (attach::suppressorFitted(weapon, fit) && w.suppressedDb > 0) {
-        w.damage *= bal::SUPPRESSOR_DAMAGE;
+        w.damage = std::round(w.damage * bal::SUPPRESSOR_DAMAGE);
         w.spread *= bal::SUPPRESSOR_SPREAD;
         w.recoil *= bal::SUPPRESSOR_RECOIL;
         w.recoilPitch *= bal::SUPPRESSOR_RECOIL;

@@ -19,7 +19,7 @@ struct Awareness {
     double sinceStimulus = 0;   // seconds since anything noteworthy
     double sinceSeen = 1e9;     // seconds since the player was last in view
     double edge = 0;            // 0..1 lingering nerves after an alert
-    bool fought = false;        // has been in a firefight: he never calms down fully, and stays alert longer (#129)
+    bool fought = false;        // has been in a firefight: stays on edge longer, and wary for good (#129, #858)
     AwareState floor = AwareState::Unaware;   // the lowest he may calm down to (set by the game: a raid keeps Alert)
 
     // A sound marginDb above this enemy's threshold. Returns true if the

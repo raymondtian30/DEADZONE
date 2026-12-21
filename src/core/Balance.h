@@ -71,6 +71,8 @@ inline constexpr double STEP_STOP_MIN_STRIDES = 0.5;
 // Spread bloom (#124): each round of a burst widens the next by BLOOM_PER_SHOT of the gun's base spread, up to
 // BLOOM_MAX of it; once the trigger rests for BLOOM_HOLD seconds it closes again at BLOOM_DECAY per second.
 inline constexpr double BLOOM_PER_SHOT = 0.15;
+inline constexpr double BLOOM_PER_SHOT_PISTOL = 0.35;     // #853: handguns open up quicker (loadout::bloomPerShot)
+inline constexpr double BLOOM_PER_SHOT_REVOLVER = 0.45;
 inline constexpr double BLOOM_MAX = 1.5;
 inline constexpr double BLOOM_HOLD = 0.12;
 inline constexpr double BLOOM_DECAY = 6.0;
@@ -189,7 +191,10 @@ inline constexpr double SUSPICION_DECAY_SUSPICIOUS = 2.2;
 inline constexpr double SUSPICIOUS_HOLD = 14;  // s without stimulus before calming down
 inline constexpr double ALERT_HOLD = 34;       // s alert before dropping to suspicious
 inline constexpr double ALERT_HOLD_AFTER_FIGHT = 90;   // s, after a firefight: he stays alert longer (#129)
+inline constexpr double SUSPICIOUS_HOLD_AFTER_FIGHT = 30;   // then this long on edge before he goes back to his post (#858)
+inline constexpr double WARY_HEARING_BONUS_DB = 4;          // ...where, having fought, he still listens harder (#858)
 inline constexpr double COMBAT_LOSE_SIGHT = 3.4;
+inline constexpr double ENGAGEMENT_QUIET = 30;    // s with nobody fighting you before being spotted counts again (#859)
 inline constexpr double EDGE_DECAY = 1.0 / 90.0;
 
 // ---- vision ----
@@ -344,7 +349,11 @@ inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sampl
 // ---- suppressor (a muzzle attachment) ----
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
-inline constexpr double SUPPRESSOR_DAMAGE = 0.85;   // a slower round hits a little softer
+inline constexpr double SUPPRESSOR_DAMAGE = 0.95;   // a slower round hits a little softer
+
+// ---- melee against a soldier who sees it coming (#846) ----
+inline constexpr double MELEE_BEHIND_ANGLE = 1.75;   // rad off his facing: from further round than this is from behind
+inline constexpr double MELEE_STAGGER = 0.35;        // seconds a frontal hit he survives stops him
 
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you
@@ -837,7 +846,13 @@ inline constexpr int XP_GHOST = 750;            // mission complete and the raid
 inline constexpr int XP_OBJECTIVE = 400;        // an optional stage objective completed
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
 // ---- optional stage objectives (core/Objectives.h) ----
-inline constexpr int OBJ_INTEL_REWARD = 300, OBJ_CACHE_REWARD = 400;   // money, paid once
+inline constexpr int OBJ_INTEL_REWARD = 125, OBJ_CACHE_REWARD = 150;   // money, paid once; never more than a section pays (#868)
+inline constexpr int STAGE_PAY = 150;                                  // times the section's number
+inline constexpr int STAGE_HVT_BONUS = 200, STAGE_DATA_BONUS = 250, STAGE_RELAY_BONUS = 300;   // on top, for the section's own goal
+inline constexpr int CONTRACT_REWARD = 200;              // money, paid once with the last section (#871)
+inline constexpr int CONTRACT_PAR_PER_SECTION = 240;     // seconds: the SWIFT contract's time for each section
+inline constexpr double RETRY_MIN_HEALTH = 60;       // a checkpoint retry never starts below these (#842)
+inline constexpr int RETRY_MIN_MEDKITS = 1, RETRY_MIN_MAGS = 2;
 inline constexpr double OBJ_REACH = 90;           // how close you stand to the briefcase or the cache
 inline constexpr double OBJ_PLANT_TIME = 3.0;     // seconds holding interact to plant the charge
 inline constexpr double OBJ_FUSE = 6.0;           // seconds from planting to the blast

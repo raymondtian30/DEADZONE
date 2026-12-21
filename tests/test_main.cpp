@@ -10,6 +10,7 @@
 #include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
+#include "core/EyeAdapt.h"
 #include "core/ToneMap.h"
 #include <iterator>
 #include <regex>
@@ -75,6 +76,8 @@
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
 #include "platform/ogre/MaterialCache.h"
+#include "platform/ogre/FrozenScene.h"
+#include "platform/GpuTiming.h"
 #include "platform/ogre/ModelDetail.h"
 #include "platform/ogre/FirstPerson.h"
 #include "core/DustMotes.h"
@@ -89,6 +92,7 @@
 #include "platform/ogre/ColourRamp.h"
 #include "platform/ogre/LensReference.h"
 #include "platform/ogre/ShadowPlan.h"
+#include "platform/ogre/EnvCube.h"
 #include "gfx/Model3D.h"
 #include "game/RayMath.h"
 #include "gfx/WorldModel.h"
@@ -364,7 +368,8 @@ TEST(awareness_sight_identifies_then_decays_gradually) {
         a.update(0.1);
         t += 0.1;
     }
-    CHECK(a.state == AwareState::Suspicious);   // and never goes back to a calm patrol
+    CHECK(a.state == AwareState::Unaware && a.fought);   // in the end he goes back to his post, still wary (#858)
+    CHECK(t > bal::ALERT_HOLD_AFTER_FIGHT + bal::SUSPICIOUS_HOLD_AFTER_FIGHT && t < 140);
 }
 
 // Taking cover behind a free-standing wall: the spot is on the far side of the wall from the player, at its edge,
@@ -1466,6 +1471,105 @@ TEST(a_far_shot_through_a_wall_is_placed_only_roughly) {
     CHECK_MSG(close < 40, "a shot 200 units off in the open placed %.0f units out on average", close);
 }
 
+// Only a heavy hit stuns, and not twice in half a second: light automatic fire does not stun-lock (#839).
+TEST(light_hits_do_not_stun_and_heavy_hits_stun_once_per_cooldown) {
+    GameTest t;
+    t.setMap({});
+    Enemy& e = t.addEnemy(1000, 1800, 0, bal::Personality::Cautious);
+    e.health = e.maxHealth = 1000;
+    t.damage(e, 25);
+    CHECK(e.stun <= 0);
+    CHECK(e.flash > 0);
+    t.damage(e, 30);
+    CHECK(std::fabs(e.stun - 0.05) < 1e-9);
+    t.damage(e, 150);
+    CHECK(std::fabs(e.stun - 0.05) < 1e-9);   // still cooling down
+    e.stun = 0;
+    e.stunCd = 0;
+    t.damage(e, 150);
+    CHECK(std::fabs(e.stun - 0.25) < 1e-9);
+}
+
+// A soldier who only heard you keeps his ambush route out of sight of that spot, and one with nothing to go on takes
+// the plain way: never a sighting he does not have (#857).
+TEST(an_ambush_route_with_no_sighting_avoids_only_what_was_heard) {
+    auto south = [](bool heard) {
+        GameTest t;
+        t.setMap({{1200, 1900, 800, 30}});
+        t.placePlayer(3200, 3200, 0);
+        Enemy& e = t.addEnemy(1100, 1800, 0, bal::Personality::Cautious);
+        e.tactic = Tactic::Ambush;
+        e.hasHeard = heard;
+        e.heardPos = {1600, 1300};
+        double y = 0;
+        for (const Vec2& p : t.plannedPath(0, {2100, 1800})) {
+            y = std::max(y, p.y);
+        }
+        return y;
+    };
+    CHECK_MSG(south(true) > 1930, "heard: path went no further south than %.0f", south(true));
+    CHECK_MSG(south(false) < 1900, "nothing known: path still detoured to %.0f", south(false));
+}
+
+// A radio call does not overwrite fresher knowledge, and skips a soldier already fighting (#856).
+TEST(a_radio_call_never_replaces_fresher_knowledge) {
+    auto deliver = [](double lkpAge, bool fighting) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(3200, 3200, 0);
+        t.addEnemy(2000, 2500, 0, bal::Personality::Cautious);
+        t.radioAbout({2500, 2500});
+        Enemy& e = t.enemy(0);
+        e.hasLkp = true;
+        e.lkp = {500, 500};
+        e.lkpAge = lkpAge;
+        if (fighting) {
+            e.aw.see(1.0, 10);
+        }
+        t.deliverRadio();
+        return e.lkp.x;
+    };
+    CHECK(deliver(30, false) > 1500);    // stale: the call wins
+    CHECK(deliver(0, false) == 500);     // fresher than the call: kept
+    CHECK(deliver(30, true) == 500);     // in a firefight: not heard
+}
+
+// The camera's own beep is not the player's noise: no HEARD warning, no sighting at the camera (#863).
+TEST(a_camera_beep_is_not_heard_as_the_player) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(3200, 3200, 0);
+    t.addEnemy(1100, 1000, cfg::kPi, bal::Personality::Cautious);
+    t.addCam(1000, 1000, 0);
+    t.camAlarm(0);
+    t.deliverSounds();
+    CHECK(t.heardT() <= 0);
+    CHECK(!t.enemy(0).hasLkp);
+    CHECK(t.enemy(0).hasHeard);   // still worth a look
+}
+
+// Five guards spotting you once is one detection, and so is losing them for a moment; a quiet spell ends it (#859).
+TEST(one_engagement_counts_one_detection) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    for (int i = 0; i < 5; ++i) {
+        t.addEnemy(1500, 1700 + 50 * i, cfg::kPi, bal::Personality::Cautious);
+    }
+    auto seenBy = [&t](size_t i) {
+        t.enemy(i).aw.see(1.0, 2.0);
+        t.raised(i, AwareState::Alert);
+    };
+    for (size_t i = 0; i < 5; ++i) seenBy(i);
+    CHECK(t.detections() == 1);
+    t.passTime(bal::ENGAGEMENT_QUIET - 5);
+    seenBy(0);
+    CHECK(t.detections() == 1);
+    t.passTime(bal::ENGAGEMENT_QUIET + 1);
+    seenBy(1);
+    CHECK(t.detections() == 2);
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {
@@ -1493,6 +1597,19 @@ TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     const AwareState calm = after(false), raid = after(true);
     CHECK_MSG(calm >= AwareState::Suspicious, "after a fight he calmed to %s", awareName(calm));
     CHECK_MSG(raid >= AwareState::Alert, "in a raid he calmed to %s", awareName(raid));
+    // Left in peace long enough he does go back to his post, still wary (#858); a raid never lets him.
+    Awareness f;
+    f.see(1.0, 1.0);
+    auto pass = [&f](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 20); ++i) {
+            f.notSeeing(0.05);
+            f.update(0.05);
+        }
+    };
+    pass(110);
+    CHECK(f.state >= AwareState::Suspicious);
+    pass(25);
+    CHECK(f.state == AwareState::Unaware && f.fought);
     // A mere noise still lets him calm down in the end.
     Awareness a;
     a.hear(20, false);
@@ -2719,6 +2836,81 @@ TEST(suppressor_only_on_guns_that_allow_it) {
 // ============================================================
 // 3D GUN MODELS
 // ============================================================
+
+// Issue 838: through every kind of reload the support hand stays on what it carries (magazine, belt box, shell,
+// revolver round), moves without jumps, and a magazine is swapped for the fresh one only below the screen.
+TEST(reload_hand_carries_the_magazine_shell_or_round_all_the_way) {
+    using namespace loadout;
+    auto gap = [](const gunmodel::Result& r) {   // palm centre to the carried thing's bounds, metres
+        const m3::V3 h = r.supportHand;
+        const double x = std::max({r.heldLo.x - h.x, 0.0, h.x - r.heldHi.x});
+        const double y = std::max({r.heldLo.y - h.y, 0.0, h.y - r.heldHi.y});
+        const double z = std::max({r.heldLo.z - h.z, 0.0, h.z - r.heldHi.z});
+        return std::sqrt(x * x + y * y + z * z);
+    };
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        const bool revolver = def(w).style == GunStyle::Revolver, shells = revolver || traits(w).shellFed;
+        gunmodel::Params p;
+        p.weapon = w;
+        ShellPlan sp{};
+        if (shells) {
+            sp = revolver ? revolverPlan(def(w).reloadTime, 1, def(w).magSize, 99)
+                          : shellPlan(def(w).reloadTime, 1, def(w).magSize, 99);
+            const double tot = sp.total();
+            p.shells = sp.shells;
+            p.liveRounds = revolver ? 1 : 0;
+            p.shellFrom = sp.start / tot;
+            p.shellTo = sp.shellsDone() / tot;
+            p.shellBack = (sp.racks ? sp.rack * 0.4 : sp.end * 0.6) / tot;
+        }
+        constexpr int kSteps = 400;
+        double worstGap = 0, worstJump = 0, at = 0;
+        int carried = 0;
+        bool alwaysThere = true;
+        m3::V3 last{};
+        for (int i = 0; i < kSteps; i++) {
+            const double t = i / static_cast<double>(kSteps);
+            p.reload = t;
+            const gunmodel::Result r = gunmodel::build(p);
+            if (i > 0) {
+                worstJump = std::max(worstJump, m3::length(r.supportHand - last));
+            }
+            last = r.supportHand;
+            const bool working = shells ? r.held && t >= p.shellFrom && t <= p.shellTo : t >= 0.18 && t <= 0.84;
+            if (!shells) {
+                alwaysThere = alwaysThere && r.held;
+            }
+            if (working && r.held) {
+                carried++;
+                if (gap(r) > worstGap) {
+                    worstGap = gap(r);
+                    at = t;
+                }
+            }
+        }
+        CHECK_MSG(carried > kSteps / 8, "%s: carries something in only %d of %d samples", def(w).name, carried, kSteps);
+        CHECK_MSG(worstGap < 0.05, "%s: hand %.3f m off what it carries at %.3f", def(w).name, worstGap, at);
+        CHECK_MSG(worstJump < 0.04, "%s: hand jumps %.3f m between samples", def(w).name, worstJump);
+        CHECK_MSG(alwaysThere, "%s: the magazine disappears mid-reload", def(w).name);
+        if (!shells) {
+            p.reload = 0.5;   // the swap: all of the magazine is below the bottom of the screen
+            const gunmodel::Result r = gunmodel::build(p);
+            const gunmodel::Pose hp = gunmodel::hipPose(w);
+            const m3::Xform xf = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, gunmodel::reloadTilt(w, 1.0));
+            double top = 1e9;
+            for (int c = 0; c < 8; c++) {
+                const m3::V3 v = xf.apply({c & 1 ? r.heldHi.x : r.heldLo.x, c & 2 ? r.heldHi.y : r.heldLo.y,
+                                           c & 4 ? r.heldHi.z : r.heldLo.z});
+                if (v.z > cam.nearZ) {
+                    top = std::min(top, m3::project(v, cam).y);
+                }
+            }
+            CHECK_MSG(top > 800, "%s: the magazines are swapped on screen (top at y %.0f)", def(w).name, top);
+        }
+    }
+}
 
 TEST(rounded_viewmodel_parts_keep_their_hand_layer) {
     m3::Model model;
@@ -4020,6 +4212,50 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     CHECK(sparks && !dust);
 }
 
+// Solid debris is ballistic: it arcs down, bounces once on the floor and comes to rest there; sparks die on landing.
+TEST(a_solid_chip_falls_bounces_once_and_rests) {
+    Particle p(0, 0, 60, 0, 2.0, RGBA(170, 165, 150), 2);
+    p.solid = true;
+    p.vz = 1.0;
+    p.gravity = 2.8;
+    p.height01 = 0.5;
+    const double ground = 0.0, dt = 1.0 / 240;
+    bool landed = false, lifted = false;
+    double minH = p.height01;
+    for (int i = 0; i < 480 && !p.rested; i++) {
+        p.age += dt;
+        p.vz -= p.gravity * dt;
+        p.height01 += p.vz * dt;
+        landSolid(p, ground);
+        lifted = lifted || (p.bounced && p.vz > 0);
+        landed = landed || p.height01 <= ground + 0.01;
+        minH = std::min(minH, p.height01);
+    }
+    CHECK(landed);
+    CHECK(lifted);
+    CHECK(p.rested);
+    CHECK(p.age < p.life);
+    CHECK(p.height01 >= ground && minH >= ground);
+    CHECK(p.vz == 0 && p.vx == 0 && p.vy == 0 && p.gravity == 0);
+    CHECK(!landSolid(p, ground));   // already at rest: no further bounce or life extension
+}
+
+TEST(a_solid_spark_dies_when_it_lands) {
+    Particle p(0, 0, 80, 0, 0.5, RGBA(255, 240, 170), 2);
+    p.solid = true;
+    p.spark = true;
+    p.vz = 0.6;
+    p.gravity = 2.8;
+    p.height01 = 0.4;
+    CHECK(!landSolid(p, 0.0));   // still in the air
+    CHECK(p.age < p.life);
+    p.height01 = 0.005;
+    p.vz = -0.3;
+    CHECK(!landSolid(p, 0.0));
+    CHECK(p.age == p.life);
+    CHECK(p.height01 == 0.0);
+}
+
 // A blast throws clods of the floor itself that arc down, and indoors it shakes plaster dust off the ceiling.
 TEST(a_blast_throws_floor_debris_and_indoors_ceiling_dust) {
     GameTest t(0, 1);
@@ -5089,6 +5325,34 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     seen.hintsSeen() = hints::allBits();
     seen.run(bal::HINT_FIRST_AT + 0.5);
     CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
+}
+
+// ---- #876: REPLAY TIPS clears the seen-tips bits so the first-run tips come back ----
+TEST(replay_tips_clears_the_seen_bits_and_tips_show_again) {
+    GameTest t(0, 1, false);
+    t.setHints(true);
+    t.hintsSeen() = hints::allBits();
+    t.run(bal::HINT_FIRST_AT + 0.5);
+    CHECK(t.hintNow() < 0 && t.hintsQueued() == 0);
+    // What the settings screen's REPLAY TIPS row calls.
+    t.profile().replayTips();
+    CHECK(t.profile().hintsSeen == 0);
+    t.run(0.5);
+    CHECK(t.hintNow() == hints::START);
+
+    // The cleared state is saved and loads back with the tips still unseen.
+    GameTest saved(0, 1, false);
+    saved.hintsSeen() = hints::allBits();
+    const std::string path = "build/test_profile_replay_tips.txt";
+    CHECK(saved.profile().save(path));
+    Profile profile;
+    CHECK(profile.load(path) && profile.hintsSeen == hints::allBits());
+    profile.replayTips();
+    CHECK(profile.hintsSeen == 0);
+    CHECK(profile.save(path));
+    Profile back;
+    CHECK(back.load(path) && back.hintsSeen == 0);
+    std::remove(path.c_str());
 }
 
 TEST(profile_version_and_checksum_reject_damage_before_mutating_progress) {
@@ -8729,9 +8993,9 @@ TEST(melee_weapons_are_defined_sensibly) {
     CHECK(melee(KNIFE).noiseDb < melee(CROWBAR).noiseDb);   // the knife is the quiet one
 }
 
-// Every melee hit that lands kills, whichever weapon, from the front or behind, aware or not.
-TEST(every_melee_hit_kills_outright) {
-    auto swing = [](bool fromBehind, bool aware, int kind, double health) {
+// #846: a hit kills an unwary soldier or one taken from behind; an alert one facing you takes the weapon's damage.
+TEST(melee_kills_the_unwary_and_from_behind_but_only_wounds_an_alert_man_facing_you) {
+    auto swing = [](bool fromBehind, bool aware, int kind, double health, double* left = nullptr) {
         GameTest t;
         t.setMap({});
         t.setMelee(kind);
@@ -8743,15 +9007,73 @@ TEST(every_melee_hit_kills_outright) {
             e.aw.state = AwareState::Alert;
         }
         t.melee();
-        t.run(1.0);
+        for (int i = 0; i < 60; i++) {   // (held facing: left alone, an alert man turns round during the swing)
+            t.enemy(0).facing = fromBehind ? 0.0 : cfg::kPi;
+            t.run(1.0 / 60);
+        }
+        if (left != nullptr) {
+            *left = t.enemy(0).health;
+        }
         return t.enemy(0).dead;
     };
     for (int kind = 0; kind < loadout::MELEE_COUNT; kind++) {
-        for (int k = 0; k < 4; k++) {
-            CHECK_MSG(swing(k & 1, k & 2, kind, 60), "melee %d, case %d", kind, k);
-        }
-        CHECK_MSG(swing(false, true, kind, 1000), "melee %d against a very tough soldier", kind);
+        CHECK_MSG(swing(false, false, kind, 1000), "melee %d on an unaware man from the front", kind);
+        CHECK_MSG(swing(true, false, kind, 1000), "melee %d on an unaware man from behind", kind);
+        CHECK_MSG(swing(true, true, kind, 1000), "melee %d from behind an alert man", kind);
+        double left = 0;
+        CHECK_MSG(!swing(false, true, kind, 160, &left), "melee %d killed a tough alert man head on", kind);
+        CHECK(std::fabs(left - (160 - loadout::melee(kind).damage)) < 1e-9);
     }
+}
+
+// #847: a shotgun's pattern is round, and aiming tightens it the same amount both ways.
+TEST(shotgun_pattern_is_round_hip_and_aimed) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::SHOTGUN;
+    t.applyKit(k);
+    t.select(0);
+    t.placePlayer(1000, 1800, 0);
+    t.seedRand(5);
+    double wide = 0, tall = 0, mean = 0;
+    std::vector<double> angles;
+    for (int i = 0; i < 200; i++) {
+        t.me().mag[0] = 6;
+        t.bullets().clear();
+        t.shoot();
+        for (const Bullet& b : t.bullets()) {
+            angles.push_back(b.angle);
+            tall = std::max(tall, std::fabs(b.verticalSpread));
+        }
+    }
+    CHECK(angles.size() == 1800);
+    for (double a : angles) mean += a / angles.size();
+    for (double a : angles) wide = std::max(wide, std::fabs(a - mean));
+    CHECK_MSG(tall > wide * 0.9 && tall < wide * 1.1, "wide %.4f, tall %.4f", wide, tall);
+}
+
+// #848, #849, #853, #854
+TEST(gun_balance_pump_suppressor_pistol_and_recoil_spring) {
+    using namespace loadout;
+    CHECK(def(SHOTGUN).damage * def(SHOTGUN).pellets > def(M1014).damage * def(M1014).pellets * 1.5);
+    CHECK(std::round(def(M9).damage * bal::SUPPRESSOR_DAMAGE) * 2 >= 60);   // still two rounds for a rifleman
+    CHECK(std::round(def(SMG).damage * bal::SUPPRESSOR_DAMAGE) * 4 >= 60);
+    for (int w : {M9, REVOLVER, DEAGLE, FIVESEVEN, USP}) {
+        CHECK(def(w).spread >= cfg::toRadians(0.25) && def(w).spread <= cfg::toRadians(0.5));
+        CHECK(bloomPerShot(w) > bloomPerShot(M4));
+    }
+    // Seconds for the same kick to fall under a twentieth: the heavier the class, the longer.
+    auto settle = [](int w) {
+        double x = 10, v = 0, s = 0;
+        for (; x > 0.5 && s < 3; s += 1.0 / 120) recoilSpring(w).step(x, v, 1.0 / 120);
+        CHECK(x >= 0);
+        return s;
+    };
+    CHECK(settle(SMG) < settle(M4));
+    CHECK(settle(M4) < settle(SHOTGUN));
+    CHECK(settle(SHOTGUN) < settle(SNIPER) + 0.2);
+    CHECK(settle(SNIPER) < 1.0);
 }
 
 TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
@@ -8769,7 +9091,7 @@ TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
     t.run(1.2);
     CHECK(t.enemy(0).health == 60);                                   // missed: too far
     CHECK(t.swingT() == 0);
-    // Close enough: it kills, and the whole neighbourhood hears the clang.
+    // Close enough: it hits, and the whole neighbourhood hears the clang. (Alert and facing you, he survives: #846.)
     GameTest u;
     u.setMap({});
     u.setMelee(loadout::CROWBAR);
@@ -8779,7 +9101,7 @@ TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
     u.sounds().clear();
     u.melee();
     u.run(0.6);
-    CHECK(u.enemy(0).dead);
+    CHECK(!u.enemy(0).dead && u.enemy(0).health == 60 - loadout::melee(loadout::CROWBAR).damage);
     double loudest = 0;
     for (const SoundEvent& e : u.sounds()) {
         loudest = std::max(loudest, e.db);
@@ -9269,14 +9591,14 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
         Operation() { GameTest::freeRoamDefault = false; }
         ~Operation() { GameTest::freeRoamDefault = true; }
     } on;
-    const char* const titles[] = {"CLEAR THE COMPOUND", "SECURE THE WAREHOUSE", "CLEAR THE OFFICE BLOCK", "SWEEP THE TOWN"};
+    const char* const places[] = {"COMPOUND", "WAREHOUSE", "OFFICE BLOCK", "TOWN"};
     for (int layout = 0; layout < 4; ++layout) {
         GameTest t(layout, 3, true);
         CHECK_MSG(t.stageCount() == 1, "layout %d: %zu stages", layout, t.stageCount());
         if (t.stageCount() != 1) continue;
         CHECK(t.stageOf(t.player().x, t.player().y) == 0);
         const std::string line = t.objectiveLine();
-        CHECK_MSG(line.find(titles[layout]) == 0 && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
+        CHECK_MSG(line.find(std::string("IN THE ") + places[layout]) != std::string::npos && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
         CHECK(t.stageLeft(0) > 0 && !t.stageDone(0));
         // The extraction is where the player came in (snapped to open floor).
         const Vec2 ex = t.extraction();
@@ -9298,7 +9620,7 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     }
     // COMPLEX (layout 8) is a standard map too; the large maps keep their three sections.
     GameTest complex(8, 3, false);
-    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("CLEAR THE COMPLEX") == 0);
+    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("IN THE COMPLEX") != std::string::npos);
     GameTest harbor(4, 3, false);
     CHECK(harbor.stageCount() == 3);
     // In real play the helicopter is called in: its LZ is open ground outdoors on every standard map.
@@ -9398,10 +9720,11 @@ static bool findGoal(objective::Goal g, int& layout, uint64_t& seed, int& stage)
 TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     CHECK(objective::pickGoals(9, 3) == objective::pickGoals(9, 3));
     CHECK(objective::pickGoals(9, 0).empty());
-    CHECK(objective::pickGoals(9, 1) == std::vector<objective::Goal>{objective::Goal::Clear});
+    CHECK(objective::pickGoals(9, 1)[0] != objective::Goal::Clear);   // a lone section always has a goal (#864)
     for (uint64_t k = 0; k < 200; k++) {
         const auto g = objective::pickGoals(k, 3);
         CHECK(g[0] == objective::Goal::Clear);   // the way in is always a clear
+        CHECK(g[2] == objective::Goal::Clear || g[2] != g[1]);   // never the same job twice running (#871)
         CHECK(g[1] != objective::Goal::Clear || g[2] != objective::Goal::Clear);
     }
     CHECK(objective::placeOf("CLEAR THE WAREHOUSES") == "WAREHOUSES");
@@ -9439,6 +9762,69 @@ TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     CHECK(seen[1] && seen[2] && seen[3]);   // every kind turns up somewhere
 }
 
+// #764: placed after the nests are built and the landing zone has moved, so neither lands on a job.
+TEST(objectives_are_clear_of_the_nests_and_the_moved_landing_zone) {
+    GameTest::calledDefault = true;
+    for (int layout = 4; layout <= 7; layout++) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            GameTest t(layout, seed, false);
+            for (const Objective& o : t.objectivesList()) {
+                const Vec2 ex = t.extraction();
+                CHECK_MSG(t.isFree(o.x, o.y, 30) && std::hypot(o.x - ex.x, o.y - ex.y) > 600, "layout %d seed %llu: %.0f,%.0f",
+                          layout, static_cast<unsigned long long>(seed), o.x, o.y);
+            }
+        }
+    }
+    GameTest::calledDefault = false;
+}
+
+// #864: the one-section maps have a goal and an optional job too, the same every time for a seed.
+TEST(one_section_maps_have_a_seeded_goal_and_an_optional_job) {
+    bool seen[4] = {};
+    GameTest::freeRoamDefault = false;
+    for (const int layout : {0, 1, 2, 3, 8}) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            GameTest t(layout, seed, true), u(layout, seed, true);
+            CHECK(t.stageCount() == 1);
+            if (t.stageCount() != 1) continue;
+            CHECK(t.stageGoal(0) == u.stageGoal(0));
+            seen[t.stageGoal(0)] = true;
+            const auto& list = t.objectivesList();
+            CHECK_MSG(std::any_of(list.begin(), list.end(), [](const Objective& o) { return !o.primary; }),
+                      "layout %d seed %llu", layout, static_cast<unsigned long long>(seed));
+            CHECK(list.size() == u.objectivesList().size());
+            for (size_t i = 0; i < list.size() && i < u.objectivesList().size(); i++) {
+                CHECK(list[i].x == u.objectivesList()[i].x && list[i].y == u.objectivesList()[i].y);
+                CHECK(t.objectiveReachable(i));
+            }
+        }
+    }
+    GameTest::freeRoamDefault = true;
+    CHECK(seen[1] && seen[2] && seen[3]);
+}
+
+// #871: a seeded contract pays once with the last section, only while it holds.
+TEST(a_contract_is_seeded_and_pays_only_while_it_holds) {
+    bool seen[3] = {};
+    for (uint64_t k = 0; k < 60; k++) seen[static_cast<int>(objective::pickContract(k))] = true;
+    CHECK(seen[0] && seen[1] && seen[2]);
+    for (const bool hold : {true, false}) {
+        GameTest t(7, 2, true);
+        t.setContract(objective::Contract::Swift);
+        CHECK(t.objectiveLine().find("CONTRACT: CLEAR IN 12:00 +$200") != std::string::npos);
+        if (!hold) t.setAliveTime(13 * 60);
+        CHECK((t.objectiveLine().find("CONTRACT") != std::string::npos) == hold);
+        t.killStage(0);
+        t.killStage(1);
+        t.run(0.2);
+        const int before = t.objectiveMoney();
+        t.killStage(2);
+        t.run(0.2);
+        CHECK(t.stageDone(2));
+        CHECK(t.objectiveMoney() - before == (hold ? bal::CONTRACT_REWARD : 0));
+    }
+}
+
 TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
     int layout = 0, stage = 0;
     uint64_t seed = 0;
@@ -9468,6 +9854,8 @@ TEST(a_data_section_opens_when_its_download_finishes_and_progress_is_kept) {
     CHECK(i < t.objectivesList().size());
     if (i == t.objectivesList().size()) return;
     // (its garrison stays: a later section's soldiers are dormant until the sections before it are done)
+    for (int k = 0; k < stage; k++) t.killStage(k);   // sections complete in order (#869)
+    t.run(0.2);
     t.placeAtObjective(i);
     InputState hold;
     hold.interact = true;
@@ -9494,15 +9882,36 @@ TEST(a_relay_section_opens_when_its_charge_goes_off) {
     while (i < t.objectivesList().size() && !t.objectivesList()[i].primary) i++;
     CHECK(i < t.objectivesList().size());
     if (i == t.objectivesList().size()) return;
+    for (int k = 0; k < stage; k++) t.killStage(k);   // sections complete in order (#869)
+    t.run(0.2);
     t.placeAtObjective(i);
     InputState hold;
     hold.interact = true;
     t.run(bal::OBJ_PLANT_TIME + 0.2, hold);
     CHECK(t.objectivesList()[i].fuse >= 0 && !t.stageGoalMet(stage));
+    const int before = t.money() + t.pot();
     t.placePlayer(t.objectivesList()[i].x + 1500, t.objectivesList()[i].y, 0);
     t.run(bal::OBJ_FUSE + 0.5);
     CHECK(t.objectivesList()[i].done && t.stageGoalMet(stage) && t.stageDone(static_cast<size_t>(stage)));
+    // #868: a goal section pays its number plus the goal's bonus.
+    CHECK(t.money() + t.pot() - before >= bal::STAGE_PAY * (stage + 1) + bal::STAGE_RELAY_BONUS);
     CHECK(t.objectiveMoney() == 0);
+}
+
+// #869: a later section emptied early (a blast over the wall) does not complete, or pay, before the ones before it.
+TEST(sections_complete_in_order_only) {
+    GameTest t(7, 2, true);
+    const int money = t.money() + t.pot();
+    t.killStage(2);
+    t.run(0.2);
+    CHECK(!t.stageDone(0) && !t.stageDone(1) && !t.stageDone(2));
+    CHECK(t.money() + t.pot() == money);
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.stageDone(0) && !t.stageDone(1) && !t.stageDone(2));
+    t.killStage(1);
+    t.run(0.2);
+    CHECK(t.stageDone(1) && t.stageDone(2));
 }
 
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
@@ -9510,17 +9919,18 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     CHECK(t.stageCount() == 3);
     const int money0 = t.money();
     const int G = bal::STAGE_GHOST_BONUS;   // (nobody saw you: each section pays the GHOST bonus on top, #99)
+    const int h0 = t.killBonus(0), h01 = h0 + t.killBonus(1), h = h01 + t.killBonus(2);
     t.killStage(0);
     t.run(0.2);
     CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));      // the gate is open
     CHECK(!t.stageDone(1) && t.gateSealed(1));                          // the next one is not
-    CHECK(t.money() + t.pot() == money0 + 150 + G);
+    CHECK(t.money() + t.pot() == money0 + 150 + G + h0);
     t.run(3.0);
     CHECK(t.stageDone(0) && t.stageLeft(1) > 0);
     t.killStage(1);
     t.run(0.2);
     CHECK(t.stageDone(1) && !t.gateSealed(1));
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G + h01);
     CHECK(!t.missionDone());
     // Soldiers upstairs and downstairs count: the last section is not clear while any are left.
     t.run(0.2);
@@ -9535,9 +9945,9 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus + h + t.objectiveMoney());
     t.run(1.0);
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);                 // paid once
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus + h + t.objectiveMoney());                 // paid once
 }
 
 // How a section was passed pays (#99): GHOST unseen, SILENT without the alarm, LOUD nothing. And the gate can be
@@ -9647,6 +10057,34 @@ TEST(a_death_after_a_cleared_section_retries_from_the_checkpoint_past_its_gate) 
     // A new map has no checkpoint.
     t.game.replayLayout(7);
     CHECK(t.game.checkpointStage() == 0);
+}
+
+// #842: a checkpoint taken nearly dead and dry still retries with something to fight with, every time.
+TEST(a_checkpoint_retry_never_starts_below_the_supply_floor) {
+    GameTest t(7, 2, true);
+    const IRect gate0 = t.gateRect(0);
+    t.killStage(0);
+    t.run(0.2);
+    const double cx = gate0.x + gate0.width / 2.0, cy = gate0.y + gate0.height / 2.0;
+    const bool thinX = gate0.width < gate0.height;
+    for (int side : {-1, 1}) {
+        const double px = thinX ? cx + side * 80 : cx, py = thinX ? cy : cy + side * 80;
+        if (t.stageOf(px, py) == 1 && t.freeAt(px, py, 10)) t.placePlayer(px, py, 0);
+    }
+    t.player().health = 12;
+    t.player().medkits = 0;
+    for (int s = 0; s < 2; s++) t.player().reserve[s] = t.player().magsHeld[s] = 0;
+    t.run(1.0 / 60);
+    CHECK(t.game.checkpointStage() == 1);
+    for (int again = 0; again < 2; again++) {
+        t.player().health = 0;
+        t.run(0.2);
+        CHECK(t.game.retryFromCheckpoint());
+        CHECK(t.player().health == bal::RETRY_MIN_HEALTH && t.player().medkits == bal::RETRY_MIN_MEDKITS);
+        for (int s = 0; s < 2; s++) {
+            CHECK(t.player().magsHeld[s] == bal::RETRY_MIN_MAGS && t.player().reserve[s] > 0);
+        }
+    }
 }
 
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
@@ -9965,6 +10403,30 @@ TEST(no_footsteps_are_heard_in_mid_air) {
 
 // Up against a prop too tall to jump onto, the jump key climbs it: a moment's mantle, then standing on top; with
 // nothing in reach it is a plain, lower jump (#147).
+// Recruit is slower to make you out and sees less far than Realism; Regular is as tuned (#841).
+TEST(difficulty_scales_how_fast_and_how_far_soldiers_see_you) {
+    auto seconds = [](int level, double dist) {
+        GameTest t;
+        t.setMap({});
+        t.game.setDifficulty(level);
+        t.addEnemy(1000 + dist, 1800, cfg::kPi, bal::Personality::Cautious);
+        t.placePlayer(1000, 1800, 0);
+        double s = 0;
+        while (s < 6 && t.enemy(0).aw.state != AwareState::Combat) {
+            t.run(1.0 / 60);
+            s += 1.0 / 60;
+        }
+        return s;
+    };
+    const double recruit = seconds(difficulty::RECRUIT, 600), regular = seconds(difficulty::REGULAR, 600),
+                 realism = seconds(difficulty::REALISM, 600);
+    CHECK_MSG(realism < regular && regular < recruit && recruit < 6, "%.2f %.2f %.2f", realism, regular, recruit);
+    CHECK(difficulty::scales(difficulty::REGULAR).detect == 1.0 && difficulty::scales(difficulty::REGULAR).sightRange == 1.0);
+    const double far = bal::VIEW_RANGE_UNAWARE * 0.92;
+    CHECK(seconds(difficulty::RECRUIT, far) >= 6);
+    CHECK(seconds(difficulty::REGULAR, far) < 6);
+}
+
 TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     GameTest regular(0, 711, true), veteran(0, 711, true);
     veteran.game.setDifficulty(difficulty::VETERAN);
@@ -12022,6 +12484,40 @@ TEST(cars_have_rounded_bodywork_and_wheel_arches) {
     CHECK(archMin > wheelR * 1.5f && archMin < 1e8f);   // over the wheels the body is cut up into an arch
     CHECK(endMaxY > 0 && endMaxY < W - 5);           // the corners are rounded off in plan
     CHECK(tris < 2400);                              // and it stays cheap
+}
+
+// #194: saloons, hatchbacks and estates, each with a curved roof, and the glass kept inside the cabin footprint that
+// cover and hit tests use.
+TEST(cars_come_in_three_body_styles_with_curved_roofs_inside_the_same_footprint) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    const float L = static_cast<float>(bal::CAR_LEN / 2), len = static_cast<float>(bal::CAR_LEN);
+    const float top = static_cast<float>(cfg::WALL_WORLD_HEIGHT * 0.36);
+    float tail[3] = {};
+    for (int style = 0; style < 3; ++style) {
+        t.carRef(ci).paint = static_cast<uint8_t>(style);
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh);
+        const Car& c = t.car(ci);
+        float rear = 1e9f, lo = 1e9f, hi = -1e9f, centre = 0, edge = 0;
+        for (const w3d::Vert& v : mesh.v) {
+            const float x = v.x - static_cast<float>(c.x), y = v.y - static_cast<float>(c.y);   // heading 0
+            if (std::fabs(x) > L + 6 || std::fabs(y) > bal::CAR_WID) continue;
+            if (v.mat == static_cast<float>(w3d::kGlass) && v.r == 0x24) {
+                lo = std::min(lo, x);
+                hi = std::max(hi, x);
+            }
+            if (v.mat == static_cast<float>(w3d::kCarPaint) && v.z > top - 4) {
+                if (std::fabs(y) < 1) rear = std::min(rear, x), centre = std::max(centre, v.z);
+                else if (std::fabs(y) > 20) edge = std::max(edge, v.z);
+            }
+        }
+        tail[style] = rear;
+        CHECK(lo >= -L + len * 0.18f - 0.1f && hi <= L - len * 0.22f + 0.1f);
+        CHECK(centre > edge + 0.5f && centre <= top + 0.1f);
+    }
+    CHECK(tail[2] < tail[1] - 3 && tail[1] < tail[0] - 3);   // estate roof longest, then hatchback, then saloon
 }
 
 TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
@@ -14659,16 +15155,22 @@ TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops big;
     big.splash(0, 2.0);
     CHECK(big.drops().size() > d.drops().size());
-    // The heavy ones run down and leave a streak; all of them dry up within ten seconds.
+    // Blood stays where it struck, no streaks (#852); water still runs; all of them dry up within ten seconds.
+    for (const injury::Drop& p : big.drops()) CHECK(p.r < 0.05f);
+    injury::LensDrops water;
+    for (int i = 0; i < 40; i++) water.rainDrop();
+    bool ran = false;
+    for (int i = 0; i < 45; i++) {
+        water.update(1.0 / 30);
+        for (const injury::Drop& p : water.drops()) ran = ran || p.trail > 0.01f;
+    }
+    CHECK(ran);
     std::vector<float> startY;
     for (const injury::Drop& p : big.drops()) startY.push_back(p.y);
     for (int i = 0; i < 60; i++) big.update(1.0 / 30);
-    bool ran = false;
     for (size_t i = 0; i < big.drops().size(); i++) {
-        CHECK(big.drops()[i].y >= startY[i]);
-        ran = ran || big.drops()[i].trail > 0.01f;
+        CHECK(big.drops()[i].y == startY[i] && big.drops()[i].trail == 0.0f);
     }
-    CHECK(ran);
     for (int i = 0; i < 300; i++) big.update(1.0 / 30);
     CHECK(big.drops().empty());
     // Never more than the shader takes.
@@ -14679,6 +15181,21 @@ TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops s;
     s.sweatBead();
     CHECK(s.drops().size() == 1 && s.drops()[0].kind == injury::SWEAT && s.drops()[0].y < -0.85f);
+}
+
+// #852: the edge glow lands on the side the hit came from and fades out at both ends.
+TEST(hurt_cue_sits_on_the_edge_toward_the_shooter) {
+    double x, y;
+    hurtcue::edgePoint(0, 1600, 900, 0, x, y);
+    CHECK(std::fabs(x - 800) < 1e-6 && std::fabs(y) < 1e-6);          // ahead: top
+    hurtcue::edgePoint(cfg::kPi / 2, 1600, 900, 0, x, y);
+    CHECK(std::fabs(x - 1600) < 1e-6 && std::fabs(y - 450) < 1e-6);   // right
+    hurtcue::edgePoint(-cfg::kPi / 2, 1600, 900, 100, x, y);
+    CHECK(std::fabs(x - 100) < 1e-6);                                 // left, pulled in
+    hurtcue::edgePoint(cfg::kPi, 1600, 900, 0, x, y);
+    CHECK(std::fabs(y - 900) < 1e-6);                                 // behind: bottom
+    CHECK(hurtcue::fade(0) == 1.0 && hurtcue::fade(1) < 1e-12 && hurtcue::fade(-1) < 1e-12);
+    CHECK(hurtcue::fade(0.3) > hurtcue::fade(0.7));
 }
 
 TEST(injury_look_heart_and_breath_grow_as_health_falls) {
@@ -16693,7 +17210,8 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         // #1136 mesh manifest: wall 4 is the plastic variant. Body and two rim boxes replace
         // the 92-triangle plank frame and its raised cap. The rims end flush at z=170.
         {WallMat::Crate, 32, {1999, 2161, 1999, 2061, 0, 170}, bit(kPlastic)},
-        {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
+        // #194: crowned bonnet and boot, and a curved glasshouse in place of the glass and roof slabs (2016 -> 2120).
+        {WallMat::Car, 2120, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         // Lane props: an even planter holds a ribbed columnar cactus (kPlastic vertex colour) instead of leaf balls.
@@ -18901,6 +19419,26 @@ TEST(a_blast_on_another_floor_or_indoors_does_not_reach_the_heli) {
     CHECK(h.health < bal::HELI_HEALTH);
 }
 
+// The load follows the difficulty, and one not yet flown in is announced rather than counted in "N LEFT" (#867).
+TEST(heli_cargo_scales_with_difficulty_and_is_announced_while_it_waits) {
+    int load[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        GameTest t(7, 2, true);
+        t.game.setDifficulty(k == 0 ? difficulty::RECRUIT : difficulty::REALISM);
+        const std::string before = t.objectiveLine();
+        CHECK(!before.empty() && before.find("INBOUND") == std::string::npos);
+        t.game.callHeli(true);
+        load[k] = t.heli().cargo;
+        const std::string line = t.objectiveLine();
+        const size_t open = before.find('('), end = before.find(" LEFT)");
+        CHECK(open != std::string::npos && end != std::string::npos);
+        CHECK_MSG(line.find(before.substr(open, end - open) + " LEFT)") != std::string::npos, "\"%s\" then \"%s\"",
+                  before.c_str(), line.c_str());
+        CHECK(line.find("REINFORCEMENTS INBOUND") != std::string::npos);
+    }
+    CHECK_MSG(load[0] < bal::heliCargo(0) && load[1] > bal::heliCargo(0), "%d %d", load[0], load[1]);
+}
+
 TEST(a_heli_with_nowhere_to_hover_keeps_looking_then_frees_its_stage) {
     GameTest t;
     t.setMap({}, {}, ZoneType::Interior);   // all indoors: no hover spot anywhere
@@ -19156,8 +19694,8 @@ TEST(the_heli_lands_on_a_helipad_away_from_the_player_and_its_soldiers_step_out)
     CHECK(t.heli().dropped == 3);
 }
 
-// C08d: on the OGRE path the soldiers on the fast ropes are in the dynamic mesh, at their places on the ropes, hands up
-// above their heads (the legacy CPU model's rope pose), and gone when nobody is on a rope.
+// C08d, #211: on the OGRE path the soldiers on the fast ropes are skinned actors (hands up) at their places on the ropes.
+// Without the skinned body they fall back to the procedural figure in the dynamic mesh.
 TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
     GameTest t;
     t.setMap({});
@@ -19176,6 +19714,16 @@ TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
     CHECK(!m.v.empty() && m.idx.size() % 3 == 0);
     const size_t each = m.v.size() / t.heli().ropers.size();
     CHECK(each * t.heli().ropers.size() == m.v.size());
+    std::vector<w3d::SkinActor> skinned;
+    w3d::MeshData extra;
+    t.appendRopers(skinned, extra);
+    CHECK(skinned.size() == t.heli().ropers.size() && extra.v.empty());
+    for (size_t i = 0; i < skinned.size(); ++i) {
+        Vec2 at;
+        double feetZ = 0;
+        t.roperAt(i, at, feetZ);
+        CHECK(std::fabs(skinned[i].x - at.x) < 0.01 && std::fabs(skinned[i].y - at.y) < 0.01 && std::fabs(skinned[i].z - feetZ) < 0.01);
+    }
     for (size_t i = 0; i < t.heli().ropers.size(); ++i) {
         Vec2 at;
         double feetZ = 0;
@@ -20325,6 +20873,24 @@ TEST(ogre_cluster_lamps_use_game_positions_positive_reach_and_separate_room_and_
     CHECK(worldlighting::kMaxLamps == 32);
 }
 
+TEST(eye_adaptation_is_clamped_and_quicker_to_bright_than_to_dark) {
+    CHECK(eyeadapt::target(0.12f) == 1.0f);                  // an ordinary scene is left alone
+    CHECK(eyeadapt::target(0.0f) == eyeadapt::kMaxGain);     // a black room is lifted only this far
+    CHECK(eyeadapt::target(100.0f) == eyeadapt::kMinGain);
+    CHECK(eyeadapt::target(std::nanf("")) == 1.0f);          // no reading yet
+    CHECK(eyeadapt::target(0.03f) > 1.0f);
+    CHECK(eyeadapt::target(0.4f) < 1.0f);
+    CHECK(eyeadapt::step(1.0f, 1.2f, 0.0f) == 1.0f);         // paused
+    CHECK(eyeadapt::step(1.0f, 1.2f, 5.0f) == eyeadapt::step(1.0f, 1.2f, 0.1f));   // a hitch does not jump
+    float dark = 1.0f, bright = 1.0f;
+    for (int i = 0; i < 60; ++i) {   // one second
+        dark = eyeadapt::step(dark, 1.25f, 1.0f / 60);
+        bright = eyeadapt::step(bright, 0.8f, 1.0f / 60);
+    }
+    CHECK(dark > 1.0f && dark < 1.12f);
+    CHECK(bright < 0.82f && bright >= 0.8f);
+}
+
 TEST(the_tone_curve_rolls_off_highlights_instead_of_clipping) {
     const float knee = static_cast<float>(bal::TONE_KNEE);
     CHECK(tonemap::apply(0.0f) == 0.0f);
@@ -21021,6 +21587,48 @@ TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(9).splits == 4);
 }
 
+TEST(ogre_sun_shadow_splits_give_the_near_map_a_useful_range) {
+    const float near = float(w3d::View().nearZ);
+    CHECK(shadowplan::splitPoint(0, 3, near) == near);
+    CHECK(shadowplan::splitPoint(3, 3, near) == shadowplan::kFarDistance);
+    const float first = shadowplan::splitPoint(1, 3, near), second = shadowplan::splitPoint(2, 3, near);
+    CHECK_MSG(first > 130 && first < 220, "first split ends at %.0f", first);   // about 3 to 5 m
+    CHECK_MSG(second > 380 && second < 550, "second split ends at %.0f", second);
+    CHECK(shadowplan::stableSplits(0) == 0 && shadowplan::stableSplits(1) == 0 && shadowplan::stableSplits(3) == 3);
+}
+
+// The small sky cube metal mirrors (platform/ogre/EnvCube.h).
+TEST(ogre_environment_cube_follows_the_sky) {
+    // The six face centres cover the six axes; OGRE looks the cube up with world z flipped.
+    bool seen[6] = {};
+    for (int face = 0; face < 6; ++face) {
+        const ogrespace::V3 d = envcube::direction(face, 0.5f, 0.5f);
+        CHECK(std::abs(d.x * d.x + d.y * d.y + d.z * d.z - 1) < 1e-5);
+        const int axis = d.y > 0.9 ? 0 : d.y < -0.9 ? 1 : d.x > 0.9 ? 2 : d.x < -0.9 ? 3 : d.z > 0.9 ? 4 : 5;
+        CHECK(!seen[axis]);
+        seen[axis] = true;
+    }
+    CHECK(envcube::direction(0, .5f, .5f).x > .9 && envcube::direction(2, .5f, .5f).y > .9);
+    CHECK(envcube::direction(4, .5f, .5f).z < -.9);
+
+    w3d::View day;
+    day.clouds = 0;
+    w3d::View night = day;
+    for (int c = 0; c < 3; ++c) night.skyTop[c] *= 0.05f, night.skyHorizon[c] *= 0.05f, night.ambOut[c] *= 0.1f;
+    const auto a = envcube::build(day), b = envcube::build(night);
+    CHECK(a.size() == envcube::bytes() && b.size() == a.size());
+    auto red = [](const std::vector<uint8_t>& cube, int face) {   // the middle texel of a face, mip 0
+        const int n = envcube::kSize;
+        return int(cube[size_t((face * n + n / 2) * n + n / 2) * 4]);
+    };
+    CHECK(red(a, 2) > red(a, 3));       // sky above, darker ground below
+    CHECK(red(b, 2) < red(a, 2) / 2);   // night reflects a dark sky
+    CHECK(envcube::key(day) != envcube::key(night));
+    w3d::View later = day;
+    later.time = day.time + 5;
+    CHECK(envcube::key(day) == envcube::key(later));   // time alone does not rebuild it
+}
+
 TEST(material_cache_rejects_changed_inputs_revisions_and_corrupt_outputs) {
     const std::string path = "build/material-test-" + std::to_string(::getpid());
     std::ofstream(path) << "encoded";
@@ -21035,6 +21643,33 @@ TEST(material_cache_rejects_changed_inputs_revisions_and_corrupt_outputs) {
     std::filesystem::remove(path);
     CHECK(!materialcache::hit(path, "v1-source"));
     std::filesystem::remove(path + ".stamp");
+}
+
+TEST(a_paused_scene_is_redrawn_only_when_something_visible_changes) {
+    FrozenScene f;
+    auto settle = [&](int screen, unsigned w, unsigned h, uint64_t rev) {
+        for (int i = 0; i <= FrozenScene::kSettle; ++i) CHECK(!f.hold(true, screen, w, h, rev, false));
+        CHECK(f.hold(true, screen, w, h, rev, false));
+    };
+    for (int i = 0; i < 10; ++i) CHECK(!f.hold(false, 1, 800, 600, 0, false));   // playing
+    settle(2, 800, 600, 0);
+    settle(2, 1024, 600, 0);   // resized
+    settle(2, 1024, 768, 0);
+    settle(2, 1024, 768, 1);   // gear or settings
+    settle(3, 1024, 768, 1);   // pause to backpack
+    CHECK(!f.hold(true, 3, 1024, 768, 1, true));   // textures still streaming
+    CHECK(!f.hold(true, 3, 1024, 768, 1, false));
+    CHECK(!f.hold(false, 1, 1024, 768, 1, false));   // resume
+}
+
+TEST(capture_gpu_samples_are_told_apart_by_frame) {
+    std::vector<gputiming::Sample> s;
+    for (size_t i = 0; i < 240; ++i)
+        if (i != 100) s.push_back({i, i == 239 ? 50.0 : double(240 - i)});
+    const auto r = gputiming::classify(s, 30, 240);
+    CHECK(r.warmup == 30 && r.ordinary.size() == 208 && r.missing == 1 && r.exported == 50.0);
+    CHECK(std::is_sorted(r.ordinary.begin(), r.ordinary.end()));
+    CHECK(gputiming::classify({}, 0, 1).missing == 0 && gputiming::classify({}, 0, 1).exported < 0);
 }
 
 TEST(prop_detail_is_stable_through_jitter_and_cell_crossings) {
@@ -21416,6 +22051,42 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     CHECK(effects().empty());
 }
 
+// #851: a hot core and a glare inside the first moments, dirt thrown up that comes back down, and nothing left over.
+TEST(a_blast_has_a_hot_core_and_throws_dirt_that_falls_back) {
+    std::vector<blastfx::Puff> at;
+    auto earth = [&](double t) {   // the highest dirt clod at time t
+        blastfx::puffs(1, t, 7, at);
+        double z = 0;
+        for (const auto& p : at)
+            if (p.airborneDebris && p.radius < 10 && p.color.r > p.color.b + 15) z = std::max(z, p.z);
+        return z;
+    };
+    CHECK(earth(0.3) > 100 && earth(0.3) > earth(0.05) && earth(1.0) < earth(0.3));
+    CHECK(earth(blastfx::DIRT_TIME) == 0);
+    auto biggestFire = [&](double t) {   // widest emissive puff
+        blastfx::puffs(1, t, 7, at);
+        double r = 0;
+        for (const auto& p : at)
+            if (!p.airborneDebris) r = std::max(r, p.radius);
+        return r;
+    };
+    CHECK(biggestFire(0.05) > cfg::WALL_WORLD_HEIGHT * 1.4);   // the glare of the flash
+    blastfx::puffs(1, 0.15, 7, at);
+    CHECK(std::any_of(at.begin(), at.end(), [](const auto& p) {
+        return !p.airborneDebris && p.dx == 0 && p.dy == 0 && p.alpha > 0.5;   // the core, past the flash
+    }));
+}
+
+// The grit and sparks of a blast land and are all cleared away again.
+TEST(blast_debris_is_bounded_and_cleared) {
+    GameTest t(0, 1);
+    const size_t before = t.particles().size();
+    t.explodeAt(t.playerSpot().x + 200, t.playerSpot().y);
+    CHECK(t.particles().size() - before < 100);
+    for (int i = 0; i < 300; i++) t.stepEffects(1.0 / 30);
+    CHECK(t.particles().empty());
+}
+
 TEST(blast_smoke_lingers_thin_and_does_not_block_sight) {
     SmokeCloud c = smoke::blastSmoke(500, 500, 0, 1.0);
     std::vector<SmokeCloud> clouds{c};
@@ -21719,6 +22390,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     CHECK(t.stageCount() == 3);
     const int money0 = t.money(), xp0 = t.profile().xp;
     t.damage(0, 1000);   // one paid kill
+    const int h = t.killBonus(0) + t.killBonus(1) + t.killBonus(2);
     for (int s = 0; s < 3; s++) {
         t.killStage(s);
         t.run(0.2);
@@ -21730,7 +22402,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     const prog::MissionStats& m = t.game.missionStats();
     CHECK_MSG(m.moneyTotal() == t.money() - money0, "counted %d, profile gained %d", m.moneyTotal(), t.money() - money0);
     // (each section's pay, plus its stealth bonus: GHOST, SILENT or none, #99)
-    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + 3 * bal::STAGE_GHOST_BONUS
+    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 + h && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + h + 3 * bal::STAGE_GHOST_BONUS
           && m.money[prog::MONEY_EXTRACT] == 500 && m.money[prog::MONEY_KILLS] > 0);
     CHECK_MSG(m.xp == t.profile().xp - xp0, "counted %d, profile gained %d", m.xp, t.profile().xp - xp0);
     CHECK(m.xp >= bal::XP_KILL + bal::XP_STAGE * 6 + bal::XP_EXTRACT);
@@ -22954,6 +23626,8 @@ TEST(a_surrendered_soldier_left_unwatched_gets_up_and_falls_back) {
     t.run(1.5);
     CHECK(!t.enemy(0).surrendered);
     CHECK(t.enemy(0).aw.atLeast(AwareState::Alert));
+    // He knows where he last saw you (1000), not where you went since (#862).
+    CHECK(t.enemy(0).hasLkp && std::fabs(t.enemy(0).lkp.x - 1000) < 1);
     CHECK_MSG(t.enemy(0).tactic == Tactic::Retreat, "tactic %d morale %.3f aw %d", static_cast<int>(t.enemy(0).tactic), t.enemy(0).morale, static_cast<int>(t.enemy(0).aw.state));
     SoldierPose kneel;
     kneel.armed = false;

@@ -125,10 +125,11 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
                         longPathBudget--;
                         enemy.longWait = 0;
                     }
-                    if (enemy.tactic == Tactic::Flank || enemy.tactic == Tactic::Ambush) {
+                    // (#857) Only a threat he knows of: where he last saw you, else where he heard you, else none.
+                    if ((enemy.tactic == Tactic::Flank || enemy.tactic == Tactic::Ambush) && (enemy.hasLkp || enemy.hasHeard)) {
                         // Keep out of the player's sight on the way: cells the
                         // last known position can see cost extra.
-                        const Vec2 threat = enemy.lkp;
+                        const Vec2 threat = enemy.hasLkp ? enemy.lkp : enemy.heardPos;
                         std::vector<int8_t> memo(static_cast<size_t>(nav.cells()), -1);
                         ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path,
                                           [&](int cx, int cy) -> double {

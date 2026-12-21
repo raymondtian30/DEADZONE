@@ -422,6 +422,13 @@ struct GameTest {
     double shoutCooldown() const { return game.shoutCd_; }
     int arrestTarget() const { return game.arrestTarget(); }
     double arrestProgress() const { return game.arrestProgress(); }
+    void radioAbout(Vec2 around) { game.radioCall({around.x, around.y}, around, -1, nullptr); }
+    void deliverRadio() {
+        for (auto& m : game.radioQueue) {
+            m.delay = 0;
+        }
+        game.updateRadio(1.0 / 60);
+    }
     bool radioQueued(int to) const {
         for (const Game::RadioMsg& m : game.radioQueue) {
             if (m.to == to) return true;
@@ -722,6 +729,8 @@ struct GameTest {
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
     std::vector<Objective>& objectivesMut() { return game.objectives_; }
+    void setContract(objective::Contract c) { game.contract_ = static_cast<uint8_t>(c); }
+    void setAliveTime(double s) { game.aliveTime = s; }
     int objectiveNear() const { return game.objectiveInReach(); }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
     bool objectiveReachable(size_t i) const { return game.nav.componentAt(game.objectives_[i].x, game.objectives_[i].y) == game.nav.largestComponent(); }
@@ -732,6 +741,7 @@ struct GameTest {
     // ---- section goals (#97) ----
     int stageGoal(size_t i) const { return game.stages[i].goal; }
     bool stageGoalMet(int s) const { return game.stageGoalMet(s); }
+    int killBonus(size_t i) const { return game.stages[i].goal == 1 ? bal::STAGE_HVT_BONUS : 0; }   // killStage kills the officer too (#868)
     std::string stageLine(int s) const { return game.stageLine(s); }
     const Enemy* officer(int s) const { return game.stageOfficer(s); }
     int officerCount(int s) const {
@@ -1287,11 +1297,15 @@ struct GameTest {
         return game.cams.back();
     }
     std::vector<Game::SecurityCam>& cams() { return game.cams; }
+    void camAlarm(size_t i) { game.camAlarm(game.cams[i]); }
+    void deliverSounds() { game.processSoundEvents(1.0 / 60); }
     bool camSees(size_t i, double* rate = nullptr) { return game.camSees(game.cams[i], rate); }
     bool shootCams(double x0, double y0, double x1, double y1, double h) { return game.shootCamerasAlong(x0, y0, x1, y1, h); }
     void blastCams(double x, double y, double r) { game.breakCamerasNear(x, y, r); }
     void buildCams() { game.buildCameras(); }
     int detections() { return game.mission_.detections; }
+    void raised(size_t i, AwareState from) { game.onEnemyStateRaised(game.enemies[i], from); }
+    void passTime(double s) { game.timeNow += s; }
     bool freeAt(double x, double y, double m) { return game.isFree(x, y, m); }
     using Cam = Game::SecurityCam;
     void hearGunshotAt(size_t i, double x, double y, double margin) {
@@ -1428,7 +1442,8 @@ struct GameTest {
     void buildPads() { game.buildHeliPads(); }
     const std::vector<Vec2>& pads() { return game.heliPads(); }
     void roperAt(size_t i, Vec2& at, double& feetZ) { game.roperPlace(game.heli_.ropers[i], at, feetZ); }
-    void appendRopers(w3d::MeshData& m) const { game.appendRopers(m); }
+    void appendRopers(w3d::MeshData& m) const { std::vector<w3d::SkinActor> a; game.appendRopers(a, m, false); }   // fallback
+    void appendRopers(std::vector<w3d::SkinActor>& a, w3d::MeshData& m) const { game.appendRopers(a, m); }
     int roperHit(double x0, double y0, double z0, double x1, double y1, double z1) {
         double along = 0, z = 0;
         return game.roperHitAlong(x0, y0, z0, x1, y1, z1, along, z);

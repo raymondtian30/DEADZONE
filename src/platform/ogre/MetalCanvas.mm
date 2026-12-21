@@ -204,20 +204,21 @@ void MetalCanvasPass::rethrowPending() {
     if (auto error = std::exchange(pending_, nullptr)) std::rethrow_exception(error);
 }
 
-std::vector<double> MetalCanvasPass::takeGpuFrameMs() {
+std::vector<gputiming::Sample> MetalCanvasPass::takeGpuFrames() {
     std::lock_guard<std::mutex> guard(gpuTimes_->lock);
-    return std::exchange(gpuTimes_->ms, {});
+    return std::exchange(gpuTimes_->samples, {});
 }
 
 void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
     Ogre::MetalDevice* device = nullptr;
     window_.getCustomAttribute("MetalDevice", &device);
-    if (device && device->mCurrentCommandBuffer) {
+    const std::size_t frame = submitted_++;
+    if (timing_ && device && device->mCurrentCommandBuffer) {
         std::shared_ptr<GpuTimes> times = gpuTimes_;
         [device->mCurrentCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
             const double ms = (buffer.GPUEndTime - buffer.GPUStartTime) * 1000.0;
             std::lock_guard<std::mutex> guard(times->lock);
-            if (times->ms.size() < 100000) times->ms.push_back(ms);
+            if (times->samples.size() < 100000) times->samples.push_back({frame, ms});
         }];
     }
     try {
@@ -237,6 +238,7 @@ void MetalCanvasPass::setLens(LensFrame frame, LensParams params) {
 }
 
 void MetalCanvasPass::passPreExecute(Ogre::CompositorPass* pass) {
+    if (pass->getType() == Ogre::PASS_SCENE) sceneDrawn_ = true;
     if (pending_ || !focus_ || !lensFrame_ || width_ <= 0 || height_ <= 0) return;
     if (pass->getType() != Ogre::PASS_SCENE) return;
     const auto* def = static_cast<const Ogre::CompositorPassSceneDef*>(pass->getDefinition());
@@ -276,7 +278,8 @@ void MetalCanvasPass::drawLens() {
     Ogre::MetalDevice* device = nullptr;
     window_.getCustomAttribute("MetalDevice", &device);
     Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
-    const lens::Params params = lensParams_ ? lensParams_() : lens::Params{};
+    lens::Params params = lensParams_ ? lensParams_() : lens::Params{};
+    params.holdAdapt = !std::exchange(sceneDrawn_, false);
     static_cast<platform::MetalLens*>(lens_.get())->draw((__bridge void*)device->mDevice,
         (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)source, (__bridge void*)target, params, width_,
         height_, smooth_);

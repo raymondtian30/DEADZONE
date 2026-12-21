@@ -413,13 +413,11 @@ void Game::shootOne() {
             * hipK * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel) * marksmanK;
     // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
     if (wd.pellets <= 1) {
-        bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
+        bloom = std::min(bal::BLOOM_MAX, bloom + loadout::bloomPerShot(gun));   // (a share of the gun's spread: a switch keeps it in scale)
     }
-    // Single rounds cluster toward the middle of the cone (the sum of two draws), with the odd flier at its edge;
-    // pellets fill their pattern evenly.
-    auto jitter = [&]() {
-        return wd.pellets > 1 ? rand.nextDouble() * 2.0 - 1.0 : rand.nextDouble() + rand.nextDouble() - 1.0;
-    };
+    // Single rounds cluster toward the middle of the cone (the sum of two draws), with the odd flier at its edge.
+    // Pellets fill a round pattern evenly (#847): one draw for how far out, one for which way round.
+    auto jitter = [&]() { return rand.nextDouble() + rand.nextDouble() - 1.0; };
 
     // Converging fire: spawn at the barrel tip but aim at whatever is under
     // the crosshair, so rounds leave the (offset) muzzle and fly toward the
@@ -461,13 +459,14 @@ void Game::shootOne() {
     auto feedback = wd.pellets > 1 ? std::make_shared<Bullet::Feedback>() : nullptr;
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
         // Pellets scatter in a cone; single rounds jitter inside the spread.
-        double angle = baseAim + jitter() * shotSpread;
+        const double out = wd.pellets > 1 ? std::sqrt(rand.nextDouble()) * shotSpread : 0.0;
+        const double angle = wd.pellets > 1 ? baseAim : baseAim + jitter() * shotSpread;
         // From the muzzle itself: barrelWorld() keeps it clear of what the gun is pressed against, and the first step is
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
         Bullet bullet(bx0, by0, angle);
         bullet.feedback = feedback;
-        bullet.damage = wd.damage * (suppressedNow() ? bal::SUPPRESSOR_DAMAGE : 1.0);
+        bullet.damage = suppressedNow() ? std::round(wd.damage * bal::SUPPRESSOR_DAMAGE) : wd.damage;   // whole hit points (#849)
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {
@@ -488,10 +487,17 @@ void Game::shootOne() {
         // crouched round 0.17 of a storey over the crosshair (#21).
         bullet.vConv = (eyeFrac() + 0.02 + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
-        const double vert = wd.pellets > 1 ? shotSpread : vertSingle;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
         // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
-        bullet.verticalSpread = jitter() * vert * adsTighten * (300.0 / focal());
+        // A pellet's second draw is read here, after the smoke's: the stream order is as before. shotSpread already
+        // carries the aiming-down-sights tightening, and the pattern is as tall as it is wide.
+        if (wd.pellets > 1) {
+            const double round = rand.nextDouble() * 2.0 * kPi;
+            bullet.angle = baseAim + out * std::cos(round);
+            bullet.verticalSpread = out * std::sin(round);
+        } else {
+            bullet.verticalSpread = jitter() * vertSingle * adsTighten * (300.0 / focal());
+        }
         bullet.vVel += bullet.verticalSpread / cfg::WALL_WORLD_HEIGHT * bullet.speed;
         // The one trail a shot leaves is the streak behind this round (drawTracers), from the muzzle on.
         bullet.oh = bullet.height01;
@@ -515,7 +521,7 @@ void Game::shootOne() {
     sinceShot = 0;
     const double stance = (player.crouched ? 0.8 : 1.0) * (1.0 - ads01 * 0.25);
     const double ramp = 1.0 + std::min(0.7, (burstShots - 1) * 0.06);
-    recoil = std::min(22.0, recoil + wd.recoil * kick * stance * ramp);
+    recoil = std::min(40.0, recoil + wd.recoil * kick * stance * ramp);   // the class spring brings it back
     // The gun's own pattern, round by round through the burst (#118), with a little noise on top.
     {
         const loadout::RecoilPattern& pat = loadout::recoilPattern(player.slotWeapon[player.weapon]);
@@ -610,10 +616,14 @@ void Game::strikeMelee() {
     if (best != nullptr) {
         Enemy& e = *best;
         const double ex = e.x, ey = e.y;
-        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524. #746: so there is no
-        // "survived the hit" case: the stun-and-stop-firing branch that followed could never run, and MeleeDef::stun
-        // is gone with it. md.damage still breaks props and doors.)
-        const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
+        // #846: an unwary soldier, one taken from behind or one who has given up dies to any hit; one who is alert and
+        // facing you takes the weapon's damage. (`e` is not read after a kill, #524.)
+        const bool unwary = e.surrendered || e.aw.state == AwareState::Unaware || e.aw.state == AwareState::Suspicious;
+        const bool behind = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing)) > bal::MELEE_BEHIND_ANGLE;
+        const bool killed = damageEnemy(e, unwary || behind ? std::max(md.damage, e.health + 1.0) : md.damage, player.x, player.y, false);
+        if (!killed) {
+            e.stun = std::max(e.stun, bal::MELEE_STAGGER);
+        }
         hitMarkerT = 0.22;
         hitMarkerKill = killed;
         camFeel_.confirmHit(false, killed);
@@ -2664,7 +2674,9 @@ void Game::particlesFlash(double x, double y) {
 void Game::addBlastEffect(double x, double y, double size) {
     // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
     blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
-    fireballs.push_back({x, y, 0.0, size, blastSeed_, offFloorRise(), outdoor(zoneAt(x, y))});
+    // (on this floor it stands on the ground where it went off, hill or not)
+    const double rise = offFloorSim ? offFloorRise() : slopeHeightAt(x, y);
+    fireballs.push_back({x, y, 0.0, size, blastSeed_, rise, outdoor(zoneAt(x, y))});
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
@@ -2828,7 +2840,11 @@ void Game::explode(double x, double y, const char* cause) {
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.35 + rand.nextDouble() * 0.5,
                    i < 14 ? RGBA(255, 190 + rand.nextInt(50), 90) : RGBA(90, 86, 80, 200), 3 + rand.nextInt(5));
         p.vz = 0.4 + rand.nextDouble() * 1.6;
-        p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
+        // (gone off on another floor: drawn at its height from yours, and not landing on your ground)
+        p.height01 = 0.12 + (offFloorSim ? offFloorRise() : slopeHeightAt(x, y));
+        p.solid = !offFloorSim;   // sparks and grit arc down and land, not fly off upward for ever
+        p.spark = i < 14;
+        p.gravity = p.solid ? 2.8 : 0.0;
         particles.push_back(p);
     }
     // What the ground itself throws up: clods and grit coloured by the floor, arcing down under gravity.
@@ -2863,7 +2879,7 @@ void Game::explode(double x, double y, const char* cause) {
                 debris = RGBA(150 + fxRand.nextInt(30), 148 + fxRand.nextInt(28), 138 + fxRand.nextInt(26));
                 break;
         }
-        const double base = 0.05 + offFloorRise();
+        const double base = 0.05 + (offFloorSim ? offFloorRise() : slopeHeightAt(x, y));
         for (int i = 0; i < count; i++) {
             const double a = fxRand.nextDouble() * kPi * 2;
             const double sp = 150 + fxRand.nextDouble() * 230;
@@ -2871,6 +2887,7 @@ void Game::explode(double x, double y, const char* cause) {
             Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.8 + fxRand.nextDouble() * 0.6, debris, size);
             p.fragment = frag;
             p.gravity = 2.5;
+            p.solid = !offFloorSim && frag != Fragment::Water;
             p.vz = 0.8 + fxRand.nextDouble();
             p.height01 = base;
             particles.push_back(p);
@@ -4057,6 +4074,8 @@ void Game::updateEffects(double dt) {
                                RGBA(190 + rand.nextInt(50), 222 + rand.nextInt(30), 240, 210), 2 + rand.nextInt(3));
                     p.vz = -0.4 - rand.nextDouble() * 0.6;
                     p.height01 = windows::kHigh - rand.nextDouble() * (windows::kHigh - windows::kLow);
+                    p.solid = true;
+                    p.gravity = 2.8;
                     particles.push_back(p);
                 }
                 if (std::hypot(px - player.x, py - player.y) < 1500) {
@@ -4096,17 +4115,32 @@ void Game::updateEffects(double dt) {
         const double hNow = std::max(0.02, std::min(0.98, p.height01));
         const double step = std::hypot(p.x - ox, p.y - oy);
         const double reach = step > 1e-9 ? std::max(step, 2.0) / step : 0.0;
-        if (p.blood && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
-            p.x = ox;
-            p.y = oy;
-            p.vx = p.vy = 0;
+        if ((p.blood || p.solid) && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
+            if (p.blood) {
+                p.x = ox;
+                p.y = oy;
+                p.vx = p.vy = 0;
+            } else {
+                // solid debris bounces off the wall: work out which axis ran into it and reflect that one
+                const bool hitX = !los(ox, oy, ox + (p.x - ox) * reach, oy, hNow);
+                const bool hitY = !los(ox, oy, ox, oy + (p.y - oy) * reach, hNow);
+                p.x = ox;
+                p.y = oy;
+                if (hitX || !hitY) p.vx = -p.vx * 0.3;
+                if (hitY || !hitX) p.vy = -p.vy * 0.3;
+            }
         }
         p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
-        if (p.blood && p.height01 <= (p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt) + 0.03) {
-            p.age = p.life;   // landed: gone as a droplet, left as a stain
-            if (p.floorAt == 0) {
-                stainBlood(p.x, p.y, 2);
+        if (p.blood || p.solid) {
+            const double ground = p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt;
+            if (p.blood && p.height01 <= ground + 0.03) {
+                p.age = p.life;   // landed: gone as a droplet, left as a stain
+                if (p.floorAt == 0) {
+                    stainBlood(p.x, p.y, 2);
+                }
+            } else if (p.solid && p.height01 > ground - 0.25 && landSolid(p, ground) && particles.size() <= 600) {
+                p.life = std::max(p.life, p.age + 0.7);   // rests on the floor a moment before it fades
             }
         }
     }
@@ -4268,7 +4302,7 @@ void Game::updateViewmodel(double dt) {
         }
     }
     throwT = std::max(0.0, throwT - dt);
-    recoil = std::max(0.0, recoil - dt * 34);
+    loadout::recoilSpring(player.slotWeapon[player.weapon]).step(recoil, recoilV, dt);
     recoilPitch *= std::max(0.0, 1 - dt * 7);
     // Recoil kicks the view up briefly, then settles.
     player.pitch += recoilPitch * dt * 2.0;
@@ -4387,6 +4421,8 @@ void Game::createGroundSpray(double x, double y, double ground, double back) {
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
         p.fragment = fragment;
         p.gravity = gravity;
+        p.solid = fragment != Fragment::Water;
+        p.spark = fragment == Fragment::Spark;
         p.vz = vzLo + fxRand.nextDouble() * (vzHi - vzLo);
         p.height01 = h;
         particles.push_back(p);
@@ -4491,7 +4527,9 @@ void Game::createWallDebris(double x, double y, double height01, int wall, doubl
         const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
         p.fragment = fragments[kind];
-        p.gravity = kind == SOFT ? 1.8 : 3.6;
+        p.solid = kind != WATER;
+        p.spark = kind == METAL;
+        p.gravity = kind == SOFT ? 1.8 : kind == WATER ? 3.6 : 2.8;
         p.vz = vz * (0.5 + fxRand.nextDouble());
         p.height01 = height01;
         particles.push_back(p);
@@ -4602,6 +4640,8 @@ void Game::glassShards(double x, double y, const double* height) {
                    RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
         p.vz = -0.2 + rand.nextDouble() * 1.4;
         p.height01 = height ? *height : windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
+        p.solid = true;
+        p.gravity = 2.8;
         particles.push_back(p);
     }
 }

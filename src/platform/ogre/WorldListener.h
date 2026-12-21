@@ -34,6 +34,8 @@ public:
     // F01: the game's height fog. Off unless set: fixtures that compare colours were recorded without it; the game
     // (main.mm) turns it on, and W08 times frames both ways.
     void setFog(bool enabled) { fogOn_ = enabled; }
+    // The target is linear half float: the shaders leave tone mapping to the lens pass (MetalLens.mm).
+    void setHdr(bool enabled) { hdr_ = enabled; }
     // F06: the macOS GL3Plus harness only (GLSL 3.30 there): strip `const` (dz_glsl_no_const).
     void setGlslNoConst(bool enabled) { glslNoConst_ = enabled; }
 
@@ -67,7 +69,7 @@ private:
     worldsky::Params sky_{};
     float eye_[3]{};   // game space (F02c)
     float wet_[worldwet::kFloats]{};   // F02d/e
-    bool fogOn_ = false, glslNoConst_ = false;
+    bool fogOn_ = false, glslNoConst_ = false, hdr_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
 };
 } // namespace platform

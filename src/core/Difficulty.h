@@ -15,14 +15,16 @@ struct Scales {
     double hearingDb;     // + to soldiers' hearing threshold (positive: they hear less)
     double garrison;
     double reward;        // x the money a mission pays
+    double detect;        // x how long a soldier takes to make you out (#841)
+    double sightRange;    // x how far he sees
 };
 
 inline const Scales& scales(int level) {
     static const Scales k[LEVEL_COUNT] = {
-        {0.6, 1.4, 1.4, 6.0, 0.75, 0.75},    // RECRUIT: forgiving
-        {1.0, 1.0, 1.0, 0.0, 1.0, 1.0},     // REGULAR: the game as tuned
-        {1.3, 0.8, 0.85, -3.0, 1.25, 1.5},  // VETERAN
-        {1.6, 0.65, 0.7, -6.0, 1.5, 2.0},   // REALISM: two or three rounds kill
+        {0.6, 1.4, 1.4, 6.0, 0.75, 0.75, 1.35, 0.85},   // RECRUIT: forgiving
+        {1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0},       // REGULAR: the game as tuned
+        {1.3, 0.8, 0.85, -3.0, 1.25, 1.5, 0.85, 1.05},  // VETERAN
+        {1.6, 0.65, 0.7, -6.0, 1.5, 2.0, 0.7, 1.1},     // REALISM: two or three rounds kill
     };
     return k[level < 0 || level >= LEVEL_COUNT ? REGULAR : level];
 }

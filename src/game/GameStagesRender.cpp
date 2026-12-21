@@ -79,7 +79,7 @@ void Game::drawObjectiveProps(Canvas& g) const {
         }
         if (static_cast<int>(i) == near) {
             g.setFont(15, true);
-            const std::string hint = objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT]));
+            const std::string hint = objectiveHint(o, promptName(settings_, settings::ACT_INTERACT));
             const int hw = g.stringWidth(hint);
             const int y = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
             hudPill(g, sx - hw / 2 - 14, y, hw + 28, 28, 14);
@@ -95,7 +95,7 @@ void Game::drawHint(Canvas& g) const {
         return;
     }
     const std::string text = hints::text(static_cast<hints::Hint>(hintNow_),
-                                         [&](int action) { return keyName(settings_.keys[action]); });
+                                         [&](int action) { return promptName(settings_, action); });
     const double a = std::min({1.0, hintT_ / 0.6, (bal::HINT_TIME - hintT_) / 0.3 + 0.2});
     g.setFont(14, true);
     std::vector<std::string> lines{text};

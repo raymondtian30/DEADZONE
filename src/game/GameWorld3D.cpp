@@ -213,7 +213,7 @@ void ribbedCactus(w3d::MeshData& m, float cx, float cy, float z0, float radius, 
 // A car's lower body as one rounded, smoothly shaded shell (#194): cross-sections along its length with rounded
 // shoulders and a slight tumblehome, the corners rounded in plan, the bonnet sloping to a rounded nose and the boot
 // deck to a rounded tail, the cabin's waist flat between c0 and c1, and the sill rising over each axle into a wheel
-// arch. About 500 triangles.
+// arch; the bonnet and boot lid are crowned across. About 550 triangles.
 void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float c0, float c1, float wheelR,
               const float (&axles)[2], float archR, uint32_t paint) {
     using namespace w3d;
@@ -261,7 +261,7 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
     }
     if (st.back() < L) st.back() = L;
     // The ring round each station (y, z), counter-clockwise seen from the front: bottom chamfers, sides, shoulders.
-    constexpr int kRing = 10;
+    constexpr int kRing = 11;   // five a side and the crown on the centre line
     const size_t ns = st.size();
     std::vector<std::array<float, 3>> p(ns * kRing);
     std::vector<float> midZ(ns);
@@ -273,6 +273,8 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
             p[k * kRing + i] = {x, half[i][0], half[i][1]};
             p[k * kRing + kRing - 1 - i] = {x, -half[i][0], half[i][1]};
         }
+        const float crown = x < c0 || x > c1 ? std::min(1.8f, h * 0.15f) : 0.0f;   // bonnet and boot lid curve across
+        p[k * kRing + 5] = {x, 0.0f, zt + crown};
         midZ[k] = (zb + zt) * 0.5f;
     }
     // Smooth normals from the neighbours along and round, turned outward.
@@ -324,7 +326,85 @@ void carShell(w3d::MeshData& m, float L, float W, float sill, float belt, float 
     }
 }
 
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut, bool hatchback,
+// The glasshouse (#194): side windows leaning in to the roof, and one curved skin over the top running from the rear
+// window over the roof to the windscreen, bowed across the car. a: half width at the waist, b: at the roof; rear and
+// front are where the roof starts and ends between the pillar feet c0 and c1.
+void carGreenhouse(w3d::MeshData& m, float c0, float rear, float front, float c1, float a, float b, float base, float roof,
+                   float crown, uint32_t paint, bool glassOut) {
+    using namespace w3d;
+    constexpr int kAlong = 7, kAcross = 5;
+    const float rb = (rear - c0) * 0.5f, fb = (c1 - front) * 0.5f;
+    // Along the car: x, height of the edge, half width of the edge, crown. The window middles bulge a touch.
+    const float st[kAlong][4] = {{c0, base, a, 0.8f},
+                                 {c0 + rb, (base + roof) * 0.5f + 0.5f, (a + b) * 0.5f, crown * 0.8f},
+                                 {rear, roof, b, crown},
+                                 {(rear + front) * 0.5f, roof, b, crown},
+                                 {front, roof, b, crown},
+                                 {c1 - fb, (base + roof) * 0.5f + 0.5f, (a + b) * 0.5f, crown * 0.8f},
+                                 {c1, base, a, 0.8f}};
+    const uint32_t pane = glassOut ? 0x0c0d0fu : 0x24303cu;
+    const Mat paneMat = glassOut ? kPlastic : kGlass;
+    auto at = [&](int k, int j) {
+        const float u = 1.0f - 2.0f * static_cast<float>(j) / (kAcross - 1);   // +1 one side .. -1 the other
+        return std::array<float, 3>{st[k][0], st[k][2] * u, st[k][1] + st[k][3] * (1 - u * u)};
+    };
+    auto push = [&](const std::array<float, 3>& q, const std::array<float, 3>& n, uint32_t rgb, Mat mat) {
+        Vert v;
+        v.x = q[0];
+        v.y = q[1];
+        v.z = q[2];
+        v.nx = n[0];
+        v.ny = n[1];
+        v.nz = n[2];
+        v.r = static_cast<uint8_t>((rgb >> 16) & 255);
+        v.g = static_cast<uint8_t>((rgb >> 8) & 255);
+        v.b = static_cast<uint8_t>(rgb & 255);
+        v.a = 255;
+        v.mat = static_cast<float>(mat);
+        v.glow = 0;
+        m.v.push_back(v);
+    };
+    auto normalAt = [&](int k, int j) {
+        const auto a0 = at(std::max(0, k - 1), j), a1 = at(std::min(kAlong - 1, k + 1), j);
+        const auto r0 = at(k, std::max(0, j - 1)), r1 = at(k, std::min(kAcross - 1, j + 1));
+        const float ta[3] = {a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]}, tr[3] = {r1[0] - r0[0], r1[1] - r0[1], r1[2] - r0[2]};
+        std::array<float, 3> n = {ta[1] * tr[2] - ta[2] * tr[1], ta[2] * tr[0] - ta[0] * tr[2], ta[0] * tr[1] - ta[1] * tr[0]};
+        const float l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        for (float& c : n) c = l < 1e-6f ? 0.0f : c / (n[2] < 0 ? -l : l);
+        return n;
+    };
+    for (int k = 0; k + 1 < kAlong; k++) {
+        const bool roofed = k >= 2 && k < 4;
+        for (int j = 0; j + 1 < kAcross; j++) {
+            const uint32_t i = static_cast<uint32_t>(m.v.size()), rgb = roofed ? paint : pane;
+            const Mat mat = roofed ? kCarPaint : paneMat;
+            push(at(k, j), normalAt(k, j), rgb, mat);
+            push(at(k + 1, j), normalAt(k + 1, j), rgb, mat);
+            push(at(k + 1, j + 1), normalAt(k + 1, j + 1), rgb, mat);
+            push(at(k, j + 1), normalAt(k, j + 1), rgb, mat);
+            m.idx.insert(m.idx.end(), {i, i + 1, i + 2, i, i + 2, i + 3});
+        }
+        // The side windows under this stretch of the skin.
+        for (float sy : {1.0f, -1.0f}) {
+            const float lean = std::sqrt((roof - base) * (roof - base) + (a - b) * (a - b));
+            const std::array<float, 3> n = {0, sy * (roof - base) / lean, (a - b) / lean};
+            const std::array<float, 3> low0 = {st[k][0], sy * a, base}, low1 = {st[k + 1][0], sy * a, base};
+            const std::array<float, 3> up0 = {st[k][0], sy * st[k][2], st[k][1]}, up1 = {st[k + 1][0], sy * st[k + 1][2], st[k + 1][1]};
+            const uint32_t i = static_cast<uint32_t>(m.v.size());
+            push(low0, n, pane, paneMat);
+            push(low1, n, pane, paneMat);
+            push(up1, n, pane, paneMat);
+            push(up0, n, pane, paneMat);
+            auto tri = [&](uint32_t x, uint32_t y, uint32_t z) {   // wound to face out on both sides
+                m.idx.insert(m.idx.end(), {i + x, i + (sy > 0 ? y : z), i + (sy > 0 ? z : y)});
+            };
+            if (k + 2 < kAlong) tri(0, 2, 1);   // (at the two ends one corner has no height: one triangle)
+            if (k > 0) tri(0, 3, 2);
+        }
+    }
+}
+
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut, int style,
              bool wrecked) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
@@ -352,42 +432,30 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
               wrecked ? 0x391f1e : 0xd02020, wrecked ? kPlastic : kGlass, wrecked ? 0.0f : 0.4f, false);
     }
     // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
-    const float inset = wid * 0.07f, roof = top - 3;
+    const float inset = wid * 0.07f, roof = top - 2.5f;
     const float rake = len * 0.12f;
-    // Both styles keep the cabin footprint. The hatch has a steeper back and a longer roof.
-    const float rear = c0 + rake * (hatchback ? 0.16f : 0.7f);
+    // Every style keeps the cabin footprint (cover and hit tests use it). Style 0 is a saloon, 1 a hatchback with a
+    // steeper back, 2 an estate whose roof runs almost to the tail.
+    const float rear = c0 + rake * (style == 1 ? 0.35f : style == 2 ? 0.1f : 0.7f);
     // The shell ends at belt - 1. A recessed rubber gasket bridges it to
     // the panes so the glass bottom never shares the paint's depth plane.
     const float glassBase = belt + 0.5f;
     const float trim = W - inset + 0.9f;
     m.box(c0 - 0.6f, -trim, belt - 2, c1 + 0.6f, trim, glassBase + 0.45f, 0x191d20, kRubber, 0, false);
-    const float glass[8][3] = {{c0, -W + inset, glassBase}, {c1, -W + inset, glassBase}, {c1, W - inset, glassBase}, {c0, W - inset, glassBase},
-                               {rear, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
-                               {c1 - rake, W - inset - 4, roof}, {rear, W - inset - 4, roof}};
+    carGreenhouse(m, c0, rear, c1 - rake, c1, W - inset, W - inset - 4, glassBase, roof, top - roof, paint, glassOut);
     if (glassOut) {
-        // Shot out: no pane, just the dark inside of the cabin showing through the frame.
-        const float in = 3.0f;
-        const float cab[8][3] = {{c0 + in, -W + inset + in, belt}, {c1 - in, -W + inset + in, belt}, {c1 - in, W - inset - in, belt},
-                                 {c0 + in, W - inset - in, belt}, {rear + in, -W + inset + 4 + in, roof - 1},
-                                 {c1 - rake - in, -W + inset + 4 + in, roof - 1}, {c1 - rake - in, W - inset - 4 - in, roof - 1},
-                                 {rear + in, W - inset - 4 - in, roof - 1}};
-        hexa(m, cab, 0x0c0d0f, kPlastic);
         // Glass left in the corners of the frame.
         m.box(rear, -W + inset + 3, roof - 4, rear + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
-    } else {
-        hexa(m, glass, 0x24303c, kGlass);
     }
-    // Roof: a painted panel over the glass with its edges rounded off (chamfered toward the crown), not a flat slab.
-    {
-        const float r0 = rear - 1, r1 = c1 - rake + 1, ry = W - inset - 3, e = 2.5f;
-        const float roofC[8][3] = {{r0, -ry, roof}, {r1, -ry, roof}, {r1, ry, roof}, {r0, ry, roof},
-                                   {r0 + e, -ry + e, top}, {r1 - e, -ry + e, top}, {r1 - e, ry - e, top}, {r0 + e, ry - e, top}};
-        hexa(m, roofC, paint, kCarPaint);
-    }
-    if (hatchback) {
+    if (style == 1) {
         // A shallow spoiler over the rear glass with a high-mounted stop lamp.
-        m.box(rear - 4, -W + inset + 4, roof, rear + 3, W - inset - 4, top, paint, kCarPaint, 0, false);
-        m.box(rear - 4.3f, -8, roof + 0.5f, rear - 4, 8, top - 0.5f, 0x922222, kGlass, 0, false);
+        m.box(rear - 4, -W + inset + 4, roof - 1, rear + 3, W - inset - 4, roof + 0.8f, paint, kCarPaint, 0, false);
+        m.box(rear - 4.3f, -8, roof - 0.7f, rear - 4, 8, roof + 0.5f, 0x922222, kGlass, 0, false);
+    } else if (style == 2) {
+        for (float sy : {-1.0f, 1.0f}) {   // roof rails
+            const float y = sy * (W - inset - 8);
+            m.box(rear + 2, y - 0.8f, roof, c1 - rake - 2, y + 0.8f, top + 1.2f, 0x1e1f22, kPlastic, 0, false);
+        }
     }
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
@@ -1465,12 +1533,12 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
     static std::map<uint32_t, w3d::MeshData> bodies;
     for (const Car& c : cars) {
         const uint32_t rgb = c.wrecked ? 0x1c1b1au : kCarPaints[c.paint % 5];
-        const bool hatchback = (c.paint % 5) % 2 != 0;
-        const uint32_t key = (rgb << 2) | (hatchback ? 2u : 0u) | (c.glassOut ? 1u : 0u);
+        const int style = (c.paint % 5) % 3;
+        const uint32_t key = (rgb << 3) | (static_cast<uint32_t>(style) << 1) | (c.glassOut ? 1u : 0u);
         auto it = bodies.find(key);
         if (it == bodies.end()) {
             w3d::MeshData car;
-            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut, hatchback,
+            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut, style,
                     c.wrecked);
             it = bodies.emplace(key, std::move(car)).first;
         }
@@ -2029,9 +2097,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
 }
 
 // C08d: the soldiers sliding down the fast ropes (legacy drawRopes), for the OGRE sink only (the legacy renderers draw
-// them in drawRopes). Both hands up on the rope is a pose of the CPU soldier model only (SoldierModel handsUp), so they
-// come as that mesh in the dynamic geometry.
-void Game::appendRopers(w3d::MeshData& dynamic) const {
+// them in drawRopes). Skinned like every other soldier, both hands up on the rope (#211); the procedural figure is
+// only the fallback when there is no skinned body.
+void Game::appendRopers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins) const {
     if (curLevel == 0 && heli_.phase == Heli::Phase::Hover && !heli_.landed() && !heli_.friendly) {
         const SoldierLook look = roperLook();
         for (const Heli::Roper& r : heli_.ropers) {
@@ -2043,10 +2111,14 @@ void Game::appendRopers(w3d::MeshData& dynamic) const {
             pose.handsUp = true;
             pose.armed = false;
             pose.idle = timeNow;
-            soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1), static_cast<float>(at.x),
-                               static_cast<float>(at.y), static_cast<float>(feetZ),
-                               static_cast<float>(heli_.heading + r.side * kPi / 2),
-                               static_cast<float>(0.52 * WALL_WORLD_HEIGHT));
+            const float x = static_cast<float>(at.x), y = static_cast<float>(at.y), z = static_cast<float>(feetZ);
+            const float facing = static_cast<float>(heli_.heading + r.side * kPi / 2);
+            const float height = static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
+            if (skins) {
+                actors.push_back(soldiergpu::actor(pose, look, x, y, z, facing, height));
+            } else {
+                soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1), x, y, z, facing, height);
+            }
         }
     }
 }
@@ -2096,6 +2168,8 @@ std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
     for (const LevelData& level : levels)
         for (const Enemy& enemy : level.enemies) add(enemy);
     if (options.reinforcements) {
+        const SoldierLook roper = roperLook();   // the helicopter's soldiers on the ropes (appendRopers)
+        out.push_back({soldiergpu::colors(roper), soldiergpu::style(roper)});
         Rng spare(1);
         Enemy probe(0, 0, spare);
         for (int type = 0; type <= static_cast<int>(EnemyType::Heavy); ++type)
@@ -2169,7 +2243,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
         gpuSoldierActors.clear();
         skinScratch_.clear();
         appendSoldiers(skinScratch_, gpuDynamic, true, VIEW_DIST, true);   // no CPU sprites to fall back to
-        appendRopers(gpuDynamic);
+        appendRopers(skinScratch_, gpuDynamic);
         sink.setSoldiers(skinScratch_);
     }
     sink.setDynamic(gpuDynamic);

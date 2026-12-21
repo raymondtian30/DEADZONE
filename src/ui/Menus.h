@@ -21,6 +21,11 @@ uiease::HoverSet& menuHover();
 
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
+// The player is on a controller (#874): the last input came from it.
+bool padPrompts();
+// What a prompt calls `action`: its pad button while the player is on a controller, otherwise its key (keyName, or
+// keyShort with `brief`). Movement on a pad is the left stick.
+std::string promptName(const settings::Settings& s, int action, bool brief = false);
 // A loadout stat bar compared with the equipped gun (#88): base is the bar drawn in the stat's colour (the equipped
 // value when comparing), gain / loss the green / red part on top, points the shown value 0..100, delta its difference.
 // ref < 0: no comparison.
@@ -254,13 +259,17 @@ public:
     // only returned once it is confirmed. While the prompt is open Esc cancels it instead of resuming.
     MenuAction step(const MenuInput& in);
     const ConfirmPrompt& prompt() const { return prompt_; }
-    // `footer`: lines under the panel (the conditions and the key bindings, #127).
-    void draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer = {}) const;
+    // `footer`: lines under the panel (the conditions and the key bindings, #127). `bindings`: what CONTROLS lists.
+    void draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer = {},
+              const settings::Settings* bindings = nullptr) const;
+    bool controlsOpen() const { return controls_; }   // the CONTROLS reference (#879)
     static void itemCentre(int i, double& x, double& y);   // for hit tests
 
 private:
     int itemAt(double mx, double my) const;
     int hover_ = 0;
+    bool controls_ = false;
+    void drawControls(Canvas& g, const settings::Settings& s) const;
     ConfirmPrompt prompt_;
     MenuAction pending_ = MenuAction::None;
 };
@@ -269,19 +278,23 @@ private:
 void drawLoadingOverlay(Canvas& g, const std::string& mapName);
 
 // After-action report: opens when a mission is won or the player dies (Game::debriefReady). Shows the result, the
-// mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). CONTINUE goes
+// mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). MAIN MENU goes
 // to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap). Killed with a
 // checkpoint to go back to (#77), it offers CHECKPOINT (RetryCheckpoint, picked by default) and RESTART as well.
+// After a loss no single key leaves the run (#843): RETRY / CHECKPOINT has the focus and Esc / pad B do nothing.
 class DebriefMenu {
 public:
     // `instant`: the experience bar starts full and input is taken at once (a capture opening on the debrief).
-    // `checkpoint`: there is a checkpoint to retry from.
-    void open(bool instant = false, bool checkpoint = false) {
+    // `checkpoint`: there is a checkpoint to retry from. `lost`: the mission was not completed.
+    void open(bool instant = false, bool checkpoint = false, bool lost = false) {
         checkpoint_ = checkpoint;
-        hover_ = checkpoint ? 1 : 0;
+        lost_ = lost || checkpoint;
+        hover_ = lost_ ? 1 : 0;
+        pointerSeen_ = pointerMoved_ = false;
         t_ = instant ? kBarTime : 0;
     }
     MenuAction update(double dt);
+    int focus() const { return hover_; }
     double barFraction() const { return std::min(1.0, t_ / kBarTime); }
     static constexpr double kBarTime = 1.6;    // seconds for the experience bar to fill
     static constexpr double kInputGrace = 0.4; // a key still held from the fight does not skip the report
@@ -293,6 +306,11 @@ public:
 
 private:
     bool checkpoint_ = false;
+    bool lost_ = false;
+    // The pointer takes the focus only once it moves, and after a loss clicks only then: a fire click with the pointer
+    // left lying on a button does nothing.
+    bool pointerSeen_ = false, pointerMoved_ = false;
+    double lastMx_ = 0, lastMy_ = 0;
     int hover_ = 0;
     double t_ = 0;   // seconds open: the experience bar fills over the first moments
 };
@@ -303,7 +321,7 @@ private:
 // reports SettingsChanged while it moves, Back when the player leaves.
 class SettingsMenu {
 public:
-    MenuAction update(settings::Settings& s);
+    MenuAction update(settings::Settings& s, Profile* profile = nullptr);
     void draw(Canvas& g, const settings::Settings& s) const;
     static bool keyLayoutFits();
     static int pageCount();        // the settings come on pages picked by tabs (#98)

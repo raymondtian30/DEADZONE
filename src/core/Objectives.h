@@ -14,7 +14,8 @@ inline std::string sectionCount(size_t n) { return std::to_string(n) + (n == 1 ?
 // Intel and Cache are the optional jobs; Data and a primary Cache are a section's own goal (Goal::Data, Goal::Destroy).
 enum class Kind : uint8_t { None = 0, Intel, Cache, Data };
 
-// What opens a section's gate besides wiping out its garrison (#97). The first section is always Clear (the way in).
+// What opens a section's gate besides wiping out its garrison (#97). The first section of several is always Clear (the
+// way in); a map of one section always has a goal (#864), so it need not be a matter of killing everyone.
 enum class Goal : uint8_t { Clear = 0, Hvt, Data, Destroy };
 
 inline uint64_t mix(uint64_t x) {
@@ -43,13 +44,19 @@ inline const char* name(Kind k) {
     return k == Kind::Intel ? "INTEL" : k == Kind::Cache ? "WEAPONS CACHE" : k == Kind::Data ? "DATA" : "";
 }
 
-// One goal per section, from the same kind of key: the first section is always Clear; of the others, at least one
-// has a goal of its own when there are any.
+// One goal per section, from the same kind of key: the first of several is always Clear; of the others, at least one
+// has a goal of its own. A lone section always has one.
 inline std::vector<Goal> pickGoals(uint64_t key, int stages) {
     std::vector<Goal> out(static_cast<size_t>(stages < 0 ? 0 : stages), Goal::Clear);
+    if (out.size() == 1) {
+        out[0] = static_cast<Goal>(1 + mix(key * 131 + 7) % 3);
+    }
     bool any = false;
     for (size_t i = 1; i < out.size(); i++) {
         out[i] = static_cast<Goal>(mix(key * 131 + i + 7) % 4);
+        if (out[i] != Goal::Clear && out[i] == out[i - 1]) {
+            out[i] = static_cast<Goal>(1 + static_cast<int>(out[i]) % 3);   // never the same job twice running (#871)
+        }
         any = any || out[i] != Goal::Clear;
     }
     if (!any && out.size() > 1) {
@@ -57,6 +64,10 @@ inline std::vector<Goal> pickGoals(uint64_t key, int stages) {
     }
     return out;
 }
+
+// A seeded extra on some maps (#871): more money for finishing the last section fast, or without ever being seen.
+enum class Contract : uint8_t { None = 0, Swift, Quiet };
+inline Contract pickContract(uint64_t key) { return static_cast<Contract>(mix(key ^ 0xc047ac7ull) % 3); }
 
 // The place a section title names: "CLEAR THE WAREHOUSES" -> "WAREHOUSES" (the whole title when it has no "THE").
 inline std::string placeOf(const std::string& title) {

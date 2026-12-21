@@ -100,8 +100,9 @@ void Awareness::update(double dt) {
             break;
         case AwareState::Suspicious:
             suspicion = std::max(0.0, suspicion - bal::SUSPICION_DECAY_SUSPICIOUS * dt);
-            if (sinceStimulus > bal::SUSPICIOUS_HOLD && suspicion < bal::SUSPICIOUS_AT && floor < AwareState::Suspicious
-                    && !fought) {
+            // (#858) After a fight it takes longer, but he does go back to his post in the end.
+            if (sinceStimulus > (fought ? bal::SUSPICIOUS_HOLD_AFTER_FIGHT : bal::SUSPICIOUS_HOLD)
+                    && suspicion < bal::SUSPICIOUS_AT && floor < AwareState::Suspicious) {
                 state = AwareState::Unaware;
             }
             break;

@@ -32,6 +32,8 @@ struct Profile {
     int money = 0;
     int xp = 0;                   // experience: every point scored adds to it (never below zero)
     uint32_t hintsSeen = 0;       // first-run tips already shown, a bit per hints::Hint (#94)
+    // Forget the tips already shown, so they come back in the next mission (#876: REPLAY TIPS).
+    void replayTips() { hintsSeen = 0; }
     int uniform = 0;
     int helmet = 0;
     int nvg = 0;                  // equipped night vision (0 = none)

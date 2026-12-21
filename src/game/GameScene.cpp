@@ -1353,16 +1353,16 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
     const Door& door = doors[idx];
     hintY = std::max(70, std::min(HEIGHT - 190, hintY));
     g.setFont(15, true);
-    const std::string kick = keyName(settings_.keys[settings::ACT_KICK]) + "  KICK  (LOUD)";
+    const std::string kick = promptName(settings_, settings::ACT_KICK) + "  KICK  (LOUD)";
     std::string hint;
     if (door.sealed && curLevel == 0 && gateStage(idx) >= 0 && !raid_) {
-        hint = keyName(settings_.keys[settings::ACT_INTERACT]) + "  OVERRIDE THE GATE LOCK  (QUIET)   OR CLEAR THE AREA";
+        hint = promptName(settings_, settings::ACT_INTERACT) + "  OVERRIDE THE GATE LOCK  (QUIET)   OR CLEAR THE AREA";
     } else if (door.sealed) {
         hint = gateStage(idx) >= 0 && raid_ ? "LOCKED DOWN BY THE ALARM  -  CLEAR THE AREA" : "SEALED  -  CLEAR THE AREA";
     } else if (door.barricaded) {
         hint = "BARRICADED     " + kick;
     } else {
-        hint = keyName(settings_.keys[settings::ACT_INTERACT]) +
+        hint = promptName(settings_, settings::ACT_INTERACT) +
                (door.locked ? "  PICK LOCK  (QUIET)     " : "  OPEN  (QUIET)     ") + kick;
     }
     int hw = g.stringWidth(hint);
@@ -1414,7 +1414,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             fillWorldCamera(v);
             double sx, sy;
             if (los(v.ex, v.ey, o.x, o.y, 0.02) && w3d::project(v, o.x, o.y, 9, sx, sy) && sx >= 0 && sx < WIDTH && sy >= 0 && sy < HEIGHT) {
-                objectiveHintBox(g, objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT])), int(sx), int(sy) - 34);
+                objectiveHintBox(g, objectiveHint(o, promptName(settings_, settings::ACT_INTERACT)), int(sx), int(sy) - 34);
             }
         }
     }
@@ -1432,7 +1432,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
         const Enemy& e = enemies[static_cast<size_t>(arrest)];
         if (w3d::project(view, e.x, e.y, 9, x, y) && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) {
             g.setFont(15, true);
-            const std::string hint = "HOLD " + keyName(settings_.keys[settings::ACT_INTERACT]) + "  RESTRAIN";
+            const std::string hint = "HOLD " + promptName(settings_, settings::ACT_INTERACT) + "  RESTRAIN";
             const int hw = g.stringWidth(hint);
             const int hx = int(x), hy = int(y) - 34;
             hudPill(g, hx - hw / 2 - 14, hy, hw + 28, 28, 14);
@@ -1452,7 +1452,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
         const ItemDrop& it = itemDrops[drop];
         if (los(view.ex, view.ey, it.x, it.y, 0.02) && w3d::project(view, it.x, it.y, 9, x, y)
             && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT)
-            pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), int(x), int(y) - 34);
+            pickupHint(g, promptName(settings_, settings::ACT_INTERACT), itemDropName(it), int(x), int(y) - 34);
     }
 }
 
@@ -1514,7 +1514,7 @@ void Game::drawItemDrops(Canvas& g) const {
             }
         }
         if (static_cast<int>(i) == near) {
-            pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
+            pickupHint(g, promptName(settings_, settings::ACT_INTERACT), itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
         }
     }
 }

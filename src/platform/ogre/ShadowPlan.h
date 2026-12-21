@@ -7,12 +7,21 @@
 // C++ so the headless suite checks the layout.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace shadowplan {
 
 constexpr float kFarDistance = 1900;   // legacy kShadowHalf
-constexpr float kLambda = 0.95f;      // S12
+// 0.95 (S12) with the game's near plane of 2 put the 2048 map on the first 50 units (about 1.2 m) and left
+// everything past 250 to one 1024 map. 0.75 gives about 0..173 (2048), 173..462 and 462..1900 (1024 each).
+constexpr float kLambda = 0.75f;
+constexpr float kSplitPadding = 1.0f, kSplitBlend = 0.125f;   // OGRE's defaults
+// The last split fades to lit over its far end (OGRE's default), so shadows do not stop at a hard line.
+constexpr float kSplitFade = 0.313f;
+// Every PSSM split uses OGRE's concentric camera: sized by the view slice's sphere and snapped to whole texels,
+// so shadow edges do not crawl as the player turns or walks. It trades some texels for that.
+constexpr int stableSplits(int splits) { return splits < 2 ? 0 : splits; }
 constexpr float kConstantBiasScale = 3;   // x OGRE's per-material shadow bias: no acne on flat ground (W09)
 
 struct Plan {
@@ -20,6 +29,14 @@ struct Plan {
     uint32_t start[4][2] = {}, size[4] = {};
     uint32_t atlasWidth = 0, atlasHeight = 0;
 };
+
+// Where split i of n begins (i == n: the far distance), as OGRE's PSSMShadowCameraSetup places it.
+inline float splitPoint(int i, int n, float nearDist, float farDist = kFarDistance, float lambda = kLambda) {
+    if (i <= 0) return nearDist;
+    if (i >= n) return farDist;
+    const float f = float(i) / float(n);
+    return lambda * nearDist * std::pow(farDist / nearDist, f) + (1 - lambda) * (nearDist + f * (farDist - nearDist));
+}
 
 inline Plan plan(int splits) {
     Plan p;

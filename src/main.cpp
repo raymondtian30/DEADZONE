@@ -371,7 +371,7 @@ int main(int argc, char** argv) {
         if (screen == Screen::Playing) {
             enterPlay();
         } else if (screen == Screen::Debrief) {
-            debriefMenu.open(true);   // a capture of the report: the bar already full
+            debriefMenu.open(true, false, !game.debrief().won);   // a capture of the report: the bar already full
         }
 
         int frame = 0;
@@ -522,7 +522,7 @@ int main(int argc, char** argv) {
                     }
                     if (!scripted && game.debriefReady()) {
                         game.requestProfileSave();
-                        debriefMenu.open(false, game.canRetryCheckpoint());
+                        debriefMenu.open(false, game.canRetryCheckpoint(), !game.debrief().won);
                         enterMenu(Screen::Debrief);
                     }
                     break;
@@ -593,8 +593,10 @@ int main(int argc, char** argv) {
                 }
                 case Screen::Settings: {
                     settings::Settings edited = game.settings();
-                    MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited);
-                    if (a == MenuAction::SettingsChanged) {
+                    MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited, &game.profile());
+                    if (a == MenuAction::ProfileChanged) {
+                        game.requestProfileSave();
+                    } else if (a == MenuAction::SettingsChanged) {
                         volumePreview.observe(game.settings(), edited);
                         if (settingsFrom == Screen::Paused && platform::settingsChangePicture(game.settings(), edited)) {
                             dropStill();   // the paused picture is drawn again with the new look
@@ -678,7 +680,7 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (screen == Screen::Paused) {
-                    pauseMenu.draw(canvas, game.currentMapName(), {game.conditionsText(), game.keyHintText()});
+                    pauseMenu.draw(canvas, game.currentMapName(), {game.conditionsText(), game.keyHintText()}, &game.settings());
                 } else if (screen == Screen::Inventory) {
                     inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {

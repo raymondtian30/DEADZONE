@@ -405,6 +405,7 @@ public:
     const std::vector<Vec2>& heliPads() const { return heliPads_; }
     // Soldiers aboard (or on a rope) who will join `stage`: they count toward the soldiers left there.
     int heliPending(int stage) const;
+    int heliLoad(int stage) const;   // soldiers aboard when called, by difficulty (#867)
     // Calls the heli now for the stage in play (normally a raid does it); the delay is skipped when `now`.
     void callHeli(bool now = false);
     // Damage to the heli (shots, blasts). Past zero it falls, killing everyone aboard. True if it was hit.
@@ -983,7 +984,7 @@ private:
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
     helimesh::State heliMeshState() const;   // where and how it is drawn this frame (GameHeli.cpp; C08c)
     SoldierLook roperLook() const;           // the soldiers sliding down the fast ropes (GameHeli.cpp)
-    void appendRopers(w3d::MeshData& dynamic) const;   // C08d: them, for the OGRE sink (GameWorld3D.cpp)
+    void appendRopers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins = true) const;   // C08d: them, for the OGRE sink (GameWorld3D.cpp)
     w3d::MeshData gpuVehicles_;   // C08e: the helicopter for the OGRE sink, every frame (setVehicles)
     void drawHeli(Canvas& g) const;    // GameHeliRender.cpp
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
@@ -1304,6 +1305,7 @@ private:
     void radioReport(Enemy& reporter);
     void radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude);
     void updateRadio(double dt);
+    void countDetection();
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     static void flinchEnemy(Enemy& e, double damage, double dx, double dy);
     // True when this damage killed him. Callers use that rather than reading `enemy` again afterwards (#524): the
@@ -1846,6 +1848,7 @@ private:
     // The flash's triangles in the viewmodel's view space (empty when no flash shows this frame).
     void muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const;
     double recoil = 0;
+    double recoilV = 0;   // its speed on the class spring (loadout::recoilSpring)
     double recoilPitch = 0;
     double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst
     double climbed = 0;         // how far the muzzle has climbed since the burst began (partly pulled back after)
@@ -2196,6 +2199,7 @@ private:
         Vec2 pos;
         Voice line;
         int duty = 0;   // 0 check the report, 1 hold position
+        double age = 0; // seconds since the call was made: how old its news is (#856)
     };
     std::vector<RadioMsg> radioQueue;
 
@@ -2325,6 +2329,9 @@ private:
     void queueHint(int hint);      // once ever: skipped when the profile has seen it (marked seen once shown)
     void updateHints(double dt);
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
+    uint8_t contract_ = 0;                // objective::Contract of this map (#871)
+    int contractPar() const { return bal::CONTRACT_PAR_PER_SECTION * static_cast<int>(stages.size()); }   // seconds
+    bool contractOpen() const;            // there is one and it has not been failed
     struct Checkpoint {
         int stage = 0;               // the section it is in (0: none)
         Player player;               // where you stood, your health and your kit

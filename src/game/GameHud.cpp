@@ -105,7 +105,7 @@ std::string Game::keyHintText() const {
     // Follows the player's keybinds (Settings > KEYBINDS). Key, then what it does in capitals, as every HUD prompt (#1152).
     using namespace settings;
     const Settings& s = settings_;
-    auto k = [&](Action a) { return keyName(s.keys[a]); };
+    auto k = [&](Action a) { return promptName(s, a); };
     return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " WEAPON  " + k(ACT_MELEE) + " MELEE  " + k(ACT_UTIL1) + " UTILITY  "
             + k(ACT_MEDKIT) + " MEDKIT  " + k(ACT_INVENTORY) + " BACKPACK  " + k(ACT_FIRE_MODE) + " FIRE MODE  " + k(ACT_RELOAD)
             + " RELOAD  " + k(ACT_INTERACT) + " DOOR  " + k(ACT_LASER) + " LASER  " + k(ACT_FLASHLIGHT) + " LIGHT  " + k(ACT_JUMP)
@@ -351,7 +351,8 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
             hudText(g, "HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
         } else {
             hudPill(g, cxp - 100, HEIGHT / 2 + 52, 200, 44, 17);
-            hudText(g, "CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
+            const std::string use = padPrompts() ? promptName(settings_, settings::ACT_FIRE) + "  TO USE" : std::string("CLICK TO USE");
+            hudText(g, use, cxp - g.stringWidth(use) / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
             // With the kit in hand you look yourself over: a rough word, not a number.
             const char* w = injury::woundWord(player.health);
             hudText(g, w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84, RGBA(255, 255, 255, 220));
@@ -515,7 +516,7 @@ void Game::drawStatusCard(Canvas& g) {
     } else if (magNow == 0) {
         hudFont(g);
         g.setColor(pal::Yellow);
-        const std::string prompt = "PRESS " + keyName(settings_.keys[settings::ACT_RELOAD]);
+        const std::string prompt = "PRESS " + promptName(settings_, settings::ACT_RELOAD);
         if (g.stringWidth(prompt) > cardW - 28) smallFont(g);
         g.drawString(prompt, cardX + (cardW - g.stringWidth(prompt)) / 2, cardY + cardH - 11);
     }
@@ -574,7 +575,7 @@ void Game::drawStatusCard(Canvas& g) {
             g.drawRoundRect(x, y0, boxW, boxH, 8, 8);
             g.setFont(12, true);
             g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 245)));
-            g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
+            g.drawString(promptName(settings_, kKeys[i]), x + 7, y0 + 15);
             g.setFont(11, false);
             g.setColor(fade(RGBA(255, 255, 255, empty ? 110 : 240)));
             name = textfit::fit(name, boxW - 14, [&](const std::string& s) { return g.stringWidth(s); });
@@ -702,7 +703,7 @@ void Game::drawMinimap(Canvas& g) const {
 
     g.setColor(RGBA(255, 255, 255, 120));
     g.setFont(11, false);
-    const std::string mapKey = keyShort(settings_.keys[settings::ACT_BIG_MAP]);
+    const std::string mapKey = promptName(settings_, settings::ACT_BIG_MAP, true);
     g.drawString(mapKey, mapX + mapWidth - 6 - g.stringWidth(mapKey), mapY + 14);
 
     // Player.
@@ -816,7 +817,7 @@ void Game::drawBigMap(Canvas& g) const {
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
-    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + "  CLOSE MAP", x + 14, y + h - 12);
+    g.drawString(promptName(settings_, settings::ACT_BIG_MAP) + "  CLOSE MAP", x + 14, y + h - 12);
     const std::string name = "MAP: " + mapName + (levelKind != 0 ? "  -  " + levelName : std::string());
     g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
 }
@@ -957,7 +958,7 @@ void Game::drawScopeReadouts(Canvas& g) const {
         g.setColor((breathHeld ? RGBA(120, 220, 140) : RGBA(255, 255, 255)).withAlpha(static_cast<int>(180 * k)));
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75 * std::max(0.0, breathLeft / 3.0), 5, 3, 3);
         g.setFont(11, false);
-        hudText(g, keyName(settings_.keys[settings::ACT_SPRINT]) + "  STEADY", cx + 178, cy + 38,
+        hudText(g, promptName(settings_, settings::ACT_SPRINT) + "  STEADY", cx + 178, cy + 38,
                 RGBA(255, 255, 255, static_cast<int>(190 * k)));
     }
 }
@@ -1011,25 +1012,32 @@ void Game::drawDamageIndicators(Canvas& g, bool classic) const {
             g.fillPolygon(tx, ty, 3);
             g.setStroke(1);
         } else {
-            // Realistic HUD: subtle soft peripheral pulse on the outer edge (no ring, arrow, or UI chrome).
-            const double rx = WIDTH * 0.44;
-            const double ry = HEIGHT * 0.44;
-            const double halfSpan = 0.45 + 0.25 * d.intensity;
-            const int segs = 12;
-            const int edgeA = static_cast<int>(90 * alpha);
-            g.setColor(base.withAlpha(edgeA));
-            for (int i = 0; i < segs; ++i) {
-                const double t0 = -1.0 + 2.0 * i / segs;
-                const double t1 = -1.0 + 2.0 * (i + 1) / segs;
-                const double a0 = rel + t0 * halfSpan;
-                const double a1 = rel + t1 * halfSpan;
-                const double fade = 1.0 - std::fabs((t0 + t1) * 0.5);
-                g.setColor(base.withAlpha(static_cast<int>(edgeA * fade)));
-                g.setStroke(16.0 * (0.4 + 0.6 * fade), Cap::Round);
-                g.drawLine(cx + std::sin(a0) * rx, cy - std::cos(a0) * ry,
-                           cx + std::sin(a1) * rx, cy - std::cos(a1) * ry);
+            // Realistic HUD: a soft glow on the edge of the picture toward the shooter (no ring, arrow or chrome),
+            // feathered inward and at both ends, so it has no hard rim and no beads (#852).
+            const double halfSpan = 0.42 + 0.22 * d.intensity;
+            const double depth = HEIGHT * (0.13 + 0.09 * d.intensity);
+            const double peak = std::min(205.0, 235.0 * alpha);
+            constexpr int kSteps = 24;
+            const double insets[3] = {0.0, depth * 0.4, depth};
+            const double strength[3] = {1.0, 0.45, 0.0};
+            g.beginTriangles();
+            for (int i = 0; i < kSteps; ++i) {
+                const double t0 = -1.0 + 2.0 * i / kSteps, t1 = -1.0 + 2.0 * (i + 1) / kSteps;
+                for (int band = 0; band < 2; ++band) {
+                    auto corner = [&](double t, int ring) {
+                        double x, y;
+                        hurtcue::edgePoint(rel + t * halfSpan, WIDTH, HEIGHT, insets[ring], x, y);
+                        g.vertex(x, y, base.withAlpha(static_cast<int>(peak * strength[ring] * hurtcue::fade(t))));
+                    };
+                    corner(t0, band + 1);
+                    corner(t0, band);
+                    corner(t1, band);
+                    corner(t0, band + 1);
+                    corner(t1, band);
+                    corner(t1, band + 1);
+                }
             }
-            g.setStroke(1);
+            g.endTriangles();
         }
     }
 }

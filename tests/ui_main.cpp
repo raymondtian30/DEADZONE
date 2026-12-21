@@ -2,6 +2,7 @@
 #include "TestRunner.h"
 #include "ui/Menus.h"
 #include "ui/InventoryScreen.h"
+#include "core/Gamepad.h"
 #include "platform/GameLaunch.h"
 #include "core/GameVersion.h"
 #include "core/SmithStats.h"
@@ -31,6 +32,21 @@ TEST(key_hint_names_follow_the_bindings) {
     CHECK(keyName(s.keys[settings::ACT_MELEE]) == "3");
     s.rebind(settings::ACT_MEDKIT, 'K');
     CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "K");
+}
+
+// #874: on a controller a prompt names the pad button, and goes back to the key when the keyboard is used.
+TEST(prompts_name_the_pad_button_after_pad_input) {
+    settings::Settings s;
+    CHECK(promptName(s, settings::ACT_RELOAD) == "R");
+    pad::State state;
+    state.connected = true;
+    state.button[pad::FACE_A] = true;
+    pad::reader().next(state, 0.016);
+    CHECK(promptName(s, settings::ACT_RELOAD) == "X");
+    CHECK(promptName(s, settings::ACT_FORWARD) == "LEFT STICK");
+    pad::reader().keyboardMouseUsed();
+    CHECK(promptName(s, settings::ACT_RELOAD) == "R");
+    pad::reader() = pad::Reader();
 }
 
 // Both front ends pick the music from the screen (#558).
@@ -542,6 +558,17 @@ TEST(the_debrief_offers_the_checkpoint_after_a_death_that_has_one) {
     CHECK(d.actionAt(4) == MenuAction::None);
 }
 
+// #843: after a loss the report opens on the button that keeps the run, checkpoint or not.
+TEST(the_debrief_focuses_retry_after_a_loss) {
+    DebriefMenu d;
+    d.open(true, false, true);
+    CHECK(d.actionAt(d.focus()) == MenuAction::Restart);
+    d.open(true, true);
+    CHECK(d.actionAt(d.focus()) == MenuAction::RetryCheckpoint);
+    d.open(true);   // a win: the run is banked, MAIN MENU is fine
+    CHECK(d.actionAt(d.focus()) == MenuAction::MainMenu);
+}
+
 TEST(the_debrief_skips_its_animation_when_opened_for_a_capture) {
     DebriefMenu d;
     d.open();
@@ -675,8 +702,8 @@ TEST(esc_on_the_main_menu_asks_before_quitting) {
 
 TEST(pause_quit_main_menu_and_restart_ask_first) {
     const struct { int item; MenuAction act; } cases[] = {
-        {1, MenuAction::Restart}, {2, MenuAction::NewMap}, {3, MenuAction::Loadout}, {5, MenuAction::MainMenu},
-        {6, MenuAction::Quit}};
+        {1, MenuAction::Restart}, {2, MenuAction::NewMap}, {3, MenuAction::Loadout}, {6, MenuAction::MainMenu},
+        {7, MenuAction::Quit}};
     for (const auto& c : cases) {
         PauseMenu p;
         pauseChoose(p, c.item);
@@ -711,6 +738,16 @@ TEST(pause_resume_and_settings_need_no_confirmation) {
         p.step(key(&MenuInput::down));
     }
     CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Settings && !p.prompt().isOpen());
+}
+
+// #879: CONTROLS opens a reference on the pause menu; Esc (or Enter, or a click) closes it without resuming.
+TEST(pause_controls_opens_and_closes_without_resuming) {
+    PauseMenu p;
+    pauseChoose(p, 5);
+    CHECK(p.controlsOpen() && !p.prompt().isOpen());
+    CHECK(p.step(key(&MenuInput::down)) == MenuAction::None && p.controlsOpen());
+    CHECK(p.step(key(&MenuInput::esc)) == MenuAction::None && !p.controlsOpen());
+    CHECK(p.step(key(&MenuInput::enter)) == MenuAction::None && p.controlsOpen());   // still on that item
 }
 
 // ---- backpack screen (#145) ----

@@ -22,6 +22,10 @@ public:
     bool showsGameView() const {
         return screen_ != Screen::Menu && (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused);
     }
+    // #1147: the world cannot change under these, except as sceneRevision() counts (FrozenScene.h).
+    bool sceneFreezable() const { return screen_ == Screen::Paused || screen_ == Screen::Inventory; }
+    int screenId() const { return static_cast<int>(screen_); }
+    uint64_t sceneRevision() const { return sceneRevision_; }
     const settings::Settings& bindings() const { return game_.settings(); }
 
 private:
@@ -34,6 +38,8 @@ private:
     Screen screen_, settingsFrom_ = Screen::Menu;
     PauseMenu pause_;
     DebriefMenu debrief_;
+    void drivePadPointer(InputFrame& frame);
+    float pointerX_ = 0, pointerY_ = 0;   // the controller's menu pointer (#873)
     BackdropPreview preview_;                    // a change of map waits until browsing stops (#202)
     MenuLoad pendingLoad_ = MenuLoad::None;      // built next frame, after a LOADING frame
     bool loadingShot_ = false;                   // --loading capture
@@ -41,5 +47,6 @@ private:
     InventoryScreen inventory_;
     inv::Bag bag_;
     double time_ = 0;
+    uint64_t sceneRevision_ = 0;   // bumped when a screen changes what the world shows
 };
 } // namespace platform
