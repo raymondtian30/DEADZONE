@@ -21691,6 +21691,38 @@ TEST(the_called_extraction_lz_is_open_ground_outdoors_on_every_staged_layout) {
     CHECK(staged > 0);
 }
 
+TEST(extraction_and_lz_are_reachable_on_the_main_walkable_area_across_seeds) {
+    struct Operation {
+        Operation() {
+            GameTest::freeRoamDefault = false;
+            GameTest::calledDefault = true;
+        }
+        ~Operation() {
+            GameTest::freeRoamDefault = true;
+            GameTest::calledDefault = false;
+        }
+    } operation;
+    int checked = 0;
+    for (const bool called : {false, true}) {
+        GameTest::calledDefault = called;
+        for (int layout = 0; layout < 9; layout++) {
+            for (uint64_t seed = 1; seed <= 4; seed++) {
+                GameTest t(layout, seed, false);
+                const Vec2 ex = t.extraction();
+                CHECK_MSG(t.onMainFloorArea(ex.x, ex.y),
+                          "layout %d seed %d called %d: extraction %.0f,%.0f is off the main walkable area",
+                          layout, static_cast<int>(seed), called ? 1 : 0, ex.x, ex.y);
+                if (called) {
+                    CHECK_MSG(t.lzOutdoor(), "layout %d seed %d: the LZ is indoors or cramped %s", layout,
+                              static_cast<int>(seed), t.lzDebug().c_str());
+                }
+                checked++;
+            }
+        }
+    }
+    CHECK(checked > 0);
+}
+
 // ---- morale, falling back, surrender and arrest (GameMorale.cpp, core/Morale.h) ----
 
 TEST(morale_drops_by_personality_recovers_slowly_and_clamps) {
