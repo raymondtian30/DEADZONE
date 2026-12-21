@@ -2,11 +2,11 @@
  "name": "deagle",
  "kind": "gun",
  "parts": {
-  "frame": 1628,
-  "slide": 432,
-  "rear_sight": 28,
+  "frame": 4092,
+  "slide": 616,
+  "rear_sight": 68,
   "trigger": 24,
-  "mag": 152,
-  "mag_extended": 152
+  "mag": 340,
+  "mag_extended": 352
  }
 }

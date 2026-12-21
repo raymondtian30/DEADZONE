@@ -2,10 +2,10 @@
  "name": "sw686",
  "kind": "gun",
  "parts": {
-  "frame": 1584,
-  "rear_sight": 28,
-  "cylinder": 1512,
-  "hammer": 20,
+  "frame": 3420,
+  "rear_sight": 68,
+  "cylinder": 2508,
+  "hammer": 160,
   "trigger": 24
  }
 }

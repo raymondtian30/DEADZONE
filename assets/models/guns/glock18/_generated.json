@@ -2,11 +2,11 @@
  "name": "glock18",
  "kind": "gun",
  "parts": {
-  "frame": 552,
-  "slide": 460,
-  "rear_sight": 28,
+  "frame": 2172,
+  "slide": 680,
+  "rear_sight": 68,
   "trigger": 24,
-  "mag": 152,
-  "mag_extended": 152
+  "mag": 328,
+  "mag_extended": 364
  }
 }
