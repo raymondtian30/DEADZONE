@@ -1336,6 +1336,30 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     e.ammo--;
     e.muzzleT = 0.08;
     enemyShotSound(e);
+    // A grey puff at the muzzle and a spent case thrown out to his right, so a firing position reads from a distance.
+    // Only on the floor you are on and near enough to see; cosmetic randomness comes from fxRand, never rand.
+    if (!offFloorSim && std::hypot(e.x - player.x, e.y - player.y) < 2500 && particles.size() <= 600u) {
+        const double mx = peek.x + std::cos(angle) * 25, my = peek.y + std::sin(angle) * 25;
+        const double drift = angle + (fxRand.nextDouble() - 0.5) * 1.2;
+        const double driftSpeed = 6 + fxRand.nextDouble() * 8;
+        Particle puff(mx, my, std::cos(drift) * driftSpeed, std::sin(drift) * driftSpeed,
+                      0.8 + fxRand.nextDouble() * 0.4, RGBA(150, 150, 155, 60), 5 + fxRand.nextInt(3));
+        puff.vz = 0.05 + fxRand.nextDouble() * 0.1;
+        puff.height01 = b.height01;
+        puff.dust = true;
+        particles.push_back(puff);
+        const double throwA = angle + kPi * 0.5 + (fxRand.nextDouble() - 0.5) * 0.5;
+        const double throwSpeed = 60 + fxRand.nextDouble() * 50;
+        Particle casing(mx, my, std::cos(throwA) * throwSpeed, std::sin(throwA) * throwSpeed, 1.0,
+                        RGBA(196, 148, 58), 1 + fxRand.nextInt(2));
+        casing.vz = 0.6 + fxRand.nextDouble() * 0.3;
+        casing.gravity = 3.0;
+        casing.height01 = b.height01;
+        // Lives just long enough to drop the height of his muzzle to the floor under him.
+        const double drop = std::max(0.0, b.height01 - standZ(e));
+        casing.life = (casing.vz + std::sqrt(casing.vz * casing.vz + 2 * casing.gravity * drop)) / casing.gravity;
+        particles.push_back(casing);
+    }
     emitSound(e.x, e.y, bal::NOISE_ENEMY_GUNFIRE, sound::Category::Gunfire, e.id, 0.6);
     pings.emplace_back(e.x, e.y);
 }

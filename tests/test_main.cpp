@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/Doppler.h"
 #include "core/WaitRing.h"
 #include "core/Hints.h"
 #include "core/Objectives.h"
@@ -42,6 +43,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/SoundTravel.h"
 #include "core/Morale.h"
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
@@ -1915,6 +1917,18 @@ TEST(a_shot_gets_the_environment_tail_of_the_space_round_you) {
     // A 2000 x 1600 hall.
     shoot({{1000, 1200, 2000, 10}, {1000, 2800, 2000, 10}, {1000, 1200, 10, 1600}, {3000, 1200, 10, 1600}}, ZoneType::Warehouse, q, d, sp);
     CHECK(sp == Space::Hall && q == 1 && std::fabs(d - tail(Space::Hall).delay) < 1e-9);
+}
+
+// Distant fire is heard late and loses its highs (#02): 343 m/s at 43 world units per metre.
+TEST(distant_sound_arrives_late_and_loses_its_highs) {
+    using namespace soundtravel;
+    CHECK(delaySeconds(0) == 0);
+    CHECK(delaySeconds(20 * kUnitsPerMetre) == 0);                    // close fire is never late
+    CHECK(std::fabs(delaySeconds(300 * kUnitsPerMetre) - 0.875) < 0.01);   // ~0.87 s from 300 m
+    CHECK(delaySeconds(100 * kUnitsPerMetre) < delaySeconds(200 * kUnitsPerMetre));
+    CHECK(delaySeconds(200 * kUnitsPerMetre) < delaySeconds(400 * kUnitsPerMetre));
+    CHECK(!airMuffled(50 * kUnitsPerMetre));
+    CHECK(airMuffled(200 * kUnitsPerMetre));
 }
 
 TEST(no_shooting_through_walls) {
@@ -4310,6 +4324,56 @@ TEST(a_car_stopped_for_someone_in_the_road_turns_round_after_a_while) {
     CHECK(t.me().health == 100);
 }
 
+TEST(doppler_pitch_factor_rises_toward_and_falls_away_from_the_listener) {
+    const double c = doppler::kSpeedOfSound;
+    const double v = 420.0;
+    CHECK(std::fabs(c - 343.0 * 43.0) < 1e-9);
+    CHECK(doppler::factor(0, 0, 0, 0, 300, 400) == 1.0);                       // parked
+    CHECK(std::fabs(doppler::factor(0, 0, 0, v, 300, 0) - 1.0) < 1e-12);       // broadside
+    const double toward = doppler::factor(0, 0, v, 0, 300, 0);
+    const double away = doppler::factor(0, 0, -v, 0, 300, 0);
+    CHECK(toward > 1.0 && away < 1.0);
+    CHECK(std::fabs(toward - c / (c - v)) < 1e-12);
+    CHECK(std::fabs(away - c / (c + v)) < 1e-12);
+    // Only the part of the velocity along the line of hearing counts.
+    CHECK(std::fabs(doppler::factor(0, 0, v * 0.6, v * 0.8, 600, 800) - toward) < 1e-12);
+    const double glancing = doppler::factor(0, 0, v, 0, 300, 400);
+    CHECK(glancing > 1.0 && glancing < toward);
+    // Symmetric: coming in from either side gives the same factor...
+    CHECK(std::fabs(doppler::factor(600, 0, -v, 0, 300, 0) - toward) < 1e-12);
+    // ...and the rise and fall at one speed mirror each other about 1 (to within (v/c)^2).
+    CHECK(std::fabs((toward - 1.0) - (1.0 - away)) < 3.0 * (v / c) * (v / c));
+    // Clamped to 0.8 .. 1.25, even at absurd speeds (and at sound's own limit).
+    CHECK(doppler::factor(0, 0, 0.3 * c, 0, 300, 0) == doppler::kMaxFactor);
+    CHECK(doppler::factor(0, 0, -0.3 * c, 0, 300, 0) == doppler::kMinFactor);
+    CHECK(doppler::factor(0, 0, 2.0 * c, 0, 300, 0) == doppler::kMaxFactor);
+    CHECK(doppler::factor(0, 0, v, 0, 0, 0) == 1.0);                           // on top of the listener
+}
+
+TEST(a_close_fast_car_replays_its_engine_more_often_for_the_pitch_sweep) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, bal::CAR_SPEED);
+    const Car& c0 = t.car(ci);
+    t.placePlayer(c0.x, c0.y + 300, cfg::kPi);                  // close by, off its lane
+    t.carRef(ci).engineT = 0.0;
+    t.run(0.02);   // one frame at 60 Hz
+    const Car& near = t.car(ci);
+    CHECK_MSG(near.engineT > 0.63 && near.engineT < 0.66, "near fast car replay in %.3f s", near.engineT);
+    // Far away the engine keeps its 1.28 s replay: no extra voices for a car you can hardly hear.
+    t.placePlayer(near.x + 600, near.y + 800, cfg::kPi);
+    t.carRef(ci).engineT = 0.0;
+    t.run(0.02);
+    const Car& far = t.car(ci);
+    CHECK_MSG(far.engineT > 1.27 && far.engineT < 1.30, "far car replay in %.3f s", far.engineT);
+    // Near but crawling (under half speed): the old interval too.
+    t.placePlayer(far.x, far.y + 300, cfg::kPi);
+    t.carRef(ci).speed = bal::CAR_SPEED * 0.4;
+    t.carRef(ci).engineT = 0.0;
+    t.run(0.02);
+    CHECK_MSG(t.car(ci).engineT > 1.27 && t.car(ci).engineT < 1.30, "slow car replay in %.3f s", t.car(ci).engineT);
+}
+
 // #770: a standing car or a wreck is solid for a soldier as it is for you: one standing in its body is put out of it.
 TEST(a_wreck_pushes_a_soldier_out_of_its_body) {
     GameTest t;
@@ -4934,7 +4998,7 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(veteran.load(path) && veteran.hintsSeen == hints::allBits());
     std::remove(path.c_str());
 
-    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is marked seen.
+    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is seen after a moment.
     GameTest off(0, 1, false);
     off.run(bal::HINT_FIRST_AT + 0.5);
     CHECK(off.hintNow() < 0 && off.hintsSeen() == 0);
@@ -4943,9 +5007,14 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     t.run(bal::HINT_FIRST_AT - 1.0);
     CHECK(t.hintNow() < 0);
     t.run(1.5);
-    CHECK(t.hintNow() == hints::START && (t.hintsSeen() & hints::bit(hints::START)));
+    CHECK(t.hintNow() == hints::START && !(t.hintsSeen() & hints::bit(hints::START)));
+    // Shown but not yet seen: quitting now would bring it back (#876).
+    t.run(bal::HINT_SEEN_AFTER - 0.6);
+    CHECK(t.hintNow() == hints::START && !(t.hintsSeen() & hints::bit(hints::START)));
+    t.run(0.5);
+    CHECK(t.hintsSeen() & hints::bit(hints::START));
     CHECK(t.hintsQueued() >= 1);   // the GPS tip waits its turn
-    t.run(bal::HINT_TIME + 0.2);
+    t.run(bal::HINT_TIME - bal::HINT_SEEN_AFTER + 0.2);
     CHECK(t.hintNow() == hints::GPS);
     // A profile that has seen them all shows none.
     GameTest seen(0, 1, false);
@@ -10158,6 +10227,25 @@ TEST(a_body_on_another_floor_stays_out_of_that_floors_walls) {
     }
 }
 
+TEST(other_floor_wall_hits_come_from_the_floors_wall_grid) {
+    GameTest t;
+    t.setMap({});
+    const auto open = t.mapCopy();                               // the floor being played: only its border
+    t.setMap({{1030, 900, 200, 200}, {1150, 900, 200, 200}});    // floor 1: two walls, the first at x 1030
+    const auto walled = t.mapCopy();
+    t.setLevelData(0, open);
+    t.setLevelData(1, walled);
+    t.playMap(open);
+    const double nearHit = t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 0.5);
+    CHECK_MSG(std::fabs(nearHit - 30) < 0.01, "near %.2f", nearHit);   // the first wall, not the one behind it
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1020, 1000, 0.5) < 0);    // stops short of it
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 1.0) < 0);    // over both (a storey tall)
+    auto stepped = walled;
+    stepped.wallTint[4] = kTintStep;   // a stair tread: never stops a round
+    t.setLevelData(1, stepped);
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 0.5) > 0);    // ...but the wall behind it does
+}
+
 TEST(destroying_the_cover_under_a_body_wakes_it) {
     GameTest t;
     t.setMap({{960, 940, 120, 120}}, {}, ZoneType::Street, {0.235f});
@@ -14099,6 +14187,15 @@ TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
 }
 
+TEST(shutdown_cancels_pending_music_synthesis) {
+    // #886: synthesis jobs run on worker threads; quitting must cancel and drop them rather than wait them out.
+    Audio audio;
+    audio.startMusicJobsForTest();
+    CHECK(audio.pendingMusicJobs() == music::LAYER_COUNT + music::STING_COUNT);
+    audio.shutdown();
+    CHECK(audio.pendingMusicJobs() == 0);
+}
+
 TEST(display_settings_clamp_and_roundtrip) {
     using namespace settings;
     Settings display;
@@ -15534,6 +15631,34 @@ TEST(a_multi_kill_writes_the_profile_once_next_frame) {
     CHECK(!t.game.profileDirty());  // one write at the start of the next frame
 }
 
+TEST(profile_save_failure_keeps_dirty_and_retries) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "fpsgame_profile_retry_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "profile.txt").string();
+    Audio audio;
+    GameOptions opts;
+    opts.profilePath = path;
+    opts.layout = 0;
+    opts.seed = 1;
+    Game game(audio, "assets", opts);
+    game.profile().xp = 42;
+    CHECK(!game.saveProfile());        // the folder is not there: the write fails
+    CHECK(game.profileDirty());        // and the progress is still owed
+    CHECK(game.profileSaveFailed());   // so the HUD can say PROGRESS NOT SAVED
+    CHECK(!fs::exists(path));
+    game.flushProfile();               // still failing: the flag stays up for the next try
+    CHECK(game.profileDirty() && game.profileSaveFailed());
+    fs::create_directories(dir, ec);   // the disk problem is put right
+    game.flushProfile();               // the next flush retries and gets through
+    CHECK(!game.profileDirty());
+    CHECK(!game.profileSaveFailed());
+    Profile disk;
+    CHECK(disk.load(path) && disk.xp == 42);
+    fs::remove_all(dir, ec);
+}
+
 TEST(fps_models_dir_is_honoured_for_melee_grenades_and_attachments) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "fps_models_test";
@@ -16765,6 +16890,60 @@ TEST(scanned_world_models_load_with_uvs_and_lod) {
     bool trunkSolid = !trunk.v.empty();
     for (const auto& v : trunk.v) trunkSolid &= v.modelTex >= 0;
     CHECK(trunkSolid);
+}
+
+TEST(a_missing_lod_model_falls_back_to_the_full_model) {
+    const auto writeModel = [](const std::string& p, bool trailingByte) {
+        std::ofstream f(p, std::ios::binary);
+        auto put = [&](const void* data, std::size_t n) {
+            f.write(static_cast<const char*>(data), static_cast<std::streamsize>(n));
+        };
+        const char magic[4] = {'F', 'P', 'S', 'M'};
+        const uint32_t version = 1, count = 1, nv = 3, ni = 3;
+        const float size[3] = {10, 10, 10};
+        const uint8_t flags[4] = {0, 0, 0, 0};
+        const float verts[3][8] = {
+            {0, 0, 0, 0, 0, 1, 0, 0},
+            {10, 0, 0, 0, 0, 1, 1, 0},
+            {0, 10, 0, 0, 0, 1, 0, 1},
+        };
+        const uint32_t idx[3] = {0, 1, 2};
+        put(magic, 4);
+        put(&version, 4);
+        put(&count, 4);
+        put(size, 12);
+        put(flags, 4);
+        put(&nv, 4);
+        put(&ni, 4);
+        put(verts, sizeof verts);
+        put(idx, sizeof idx);
+        if (trailingByte) {
+            const char extra = 0;
+            put(&extra, 1);
+        }
+    };
+    const std::string path = "build/test_model_no_lod.mdl";
+    const std::string trailing = "build/test_model_trailing.mdl";
+    std::remove("build/test_model_no_lod_lod.mdl");
+    writeModel(path, false);
+    writeModel(trailing, true);
+    w3d::MeshData full, far;
+    float got[3] = {};
+    CHECK(worldmodel::modelSize(path, got));
+    CHECK(got[0] == 10 && got[1] == 10 && got[2] == 10);
+    CHECK(worldmodel::append(full, path, 0, 0, 0, 10, 10, 10));
+    // No _lod.mdl beside it: a far placement keeps the full model instead of vanishing.
+    CHECK(worldmodel::append(far, path, 0, 0, 0, 10, 10, 10, true));
+    CHECK(!full.idx.empty() && far.idx.size() == full.idx.size());
+    // A file that cannot be read is refused each time.
+    CHECK(!worldmodel::append(far, "build/test_model_missing.mdl", 0, 0, 0, 1, 1, 1));
+    CHECK(!worldmodel::append(far, "build/test_model_missing.mdl", 0, 0, 0, 1, 1, 1));
+    // A trailing byte is a bad file, not a good model.
+    w3d::MeshData bad;
+    CHECK(!worldmodel::append(bad, trailing, 0, 0, 0, 10, 10, 10));
+    CHECK(bad.v.empty());
+    std::remove(path.c_str());
+    std::remove(trailing.c_str());
 }
 
 TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
@@ -18670,6 +18849,32 @@ TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
     CHECK(st.load(path));
     CHECK(st.keys[settings::ACT_LASER] == settings::defaultKey(settings::ACT_MAGNIFIER));   // the player's own binding stays
     CHECK(st.keys[settings::ACT_MAGNIFIER] == settings::kKeyNone);         // the new action's default would clash
+    std::remove(path.c_str());
+}
+
+// A settings file from a newer build is read (its known settings work) but never written back over: that would
+// drop the keys this build does not know (#812).
+TEST(a_newer_builds_settings_file_is_read_but_never_written_over) {
+    const std::string path = "build/test_settings_newer.txt";
+    {
+        std::ofstream out(path);
+        out << "settings_version " << (settings::kSettingsVersion + 1) << "\n"
+            << "mouse_sens 1.3\n"
+            << "future_setting 7\n";
+    }
+    settings::Settings st;
+    CHECK(st.load(path));
+    CHECK(st.fromNewerBuild() && st.fileVersion == settings::kSettingsVersion + 1);
+    CHECK(st.mouseSens == 1.3);                 // its known settings are still read
+    CHECK(!st.save(path));                      // the newer build's file is left alone
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text == "settings_version " + std::to_string(settings::kSettingsVersion + 1) +
+                 "\nmouse_sens 1.3\nfuture_setting 7\n");
+    std::remove(path.c_str());
+    // A current file is not read-only.
+    settings::Settings now;
+    CHECK(now.save(path) && now.load(path) && !now.fromNewerBuild() && now.save(path));
     std::remove(path.c_str());
 }
 
@@ -20745,6 +20950,83 @@ TEST(enemy_tracers_are_every_few_rounds_from_machine_gunners_only) {
     CHECK(farL.core < nearL.core && farL.coreAlpha < nearL.coreAlpha);
 }
 
+// Task 03: a soldier's shot leaves a grey muzzle puff drifting from his gun and a small brass case thrown out to his
+// right that falls to the floor, drawn with fxRand so the simulation's own rand stream is untouched.
+TEST(enemy_gunfire_leaves_a_muzzle_puff_and_ejected_brass) {
+    // The same seed, two soldiers: one close enough to see, one beyond the 2500-unit range. The near shot leaves the
+    // puff and the case; the far one leaves none. Both shots draw the same damage from rand.
+    GameTest nearby(0, 4242), distant(0, 4242);
+    for (GameTest* t : {&nearby, &distant}) {
+        t->setMap({});
+        t->placePlayer(1000, 1800, 0);
+        t->particles().clear();
+    }
+    nearby.addEnemy(1600, 1800, cfg::kPi, bal::Personality::Cautious);   // 600 away, firing west at the player
+    distant.addEnemy(3600, 1800, cfg::kPi, bal::Personality::Cautious);  // 2600 away
+    nearby.fireAt(0, 1000, 1800, 0.0);
+    distant.fireAt(0, 1000, 1800, 0.0);
+    CHECK(nearby.enemyRounds().size() == 1 && distant.enemyRounds().size() == 1);
+    CHECK(nearby.enemyRounds()[0].angle == distant.enemyRounds()[0].angle);
+    CHECK(nearby.enemyRounds()[0].damage == distant.enemyRounds()[0].damage);   // rand saw the same draws on both paths
+    CHECK(distant.particles().empty());
+    CHECK(nearby.particles().size() == 2);
+    const Particle* puff = nullptr;
+    const Particle* casing = nullptr;
+    for (const Particle& p : nearby.particles()) {
+        if (p.dust) {
+            puff = &p;
+        } else {
+            casing = &p;
+        }
+    }
+    CHECK(puff != nullptr && casing != nullptr);
+    if (puff == nullptr || casing == nullptr) {
+        return;
+    }
+    // The puff: at the muzzle (25 units along the shot from where he peeks), grey and translucent, swelling as dust
+    // does, drifting slowly, rising a little.
+    CHECK(std::fabs(puff->x - 1575) < 1e-6 && std::fabs(puff->y - 1800) < 1e-6);
+    CHECK(puff->color.r == 150 && puff->color.g == 150 && puff->color.b == 155 && puff->color.a == 60);
+    CHECK(puff->size >= 5 && puff->size <= 7);
+    CHECK(puff->life >= 0.8 - 1e-9 && puff->life <= 1.2 + 1e-9);
+    const double puffSpeed = std::hypot(puff->vx, puff->vy);
+    CHECK(puffSpeed >= 6 - 1e-9 && puffSpeed <= 14 + 1e-9);
+    CHECK(puff->vz >= 0.05 - 1e-9 && puff->vz <= 0.15 + 1e-9);
+    CHECK(std::fabs(puff->height01 - nearby.enemyRounds()[0].height01) < 1e-9);
+    // The case: brass, thrown to his right (north when he fires west), under gravity, living until it lands.
+    CHECK(!casing->dust && !casing->blood);
+    CHECK(casing->color.r == 196 && casing->color.g == 148 && casing->color.b == 58);
+    CHECK(casing->size >= 1 && casing->size <= 2);
+    CHECK(std::fabs(casing->gravity - 3.0) < 1e-9);
+    const double caseSpeed = std::hypot(casing->vx, casing->vy);
+    CHECK(caseSpeed >= 60 - 1e-9 && caseSpeed <= 110 + 1e-9);
+    CHECK(casing->vy < -50 && std::fabs(casing->vx) < std::fabs(casing->vy));
+    CHECK(casing->vz >= 0.6 - 1e-9 && casing->vz <= 0.9 + 1e-9);
+    CHECK(casing->life > 0.5 && casing->life < 1.0);
+    CHECK(std::fabs(casing->height01 + casing->vz * casing->life - 0.5 * casing->gravity * casing->life * casing->life) < 1e-9);
+    // Stepped as the game steps particles: the last frame it is seen it is at floor level, and a second on it is gone.
+    bool hadCasing = false;
+    double prevH = 0, landH = -1;
+    for (int i = 0; i < 240; ++i) {
+        nearby.stepEffects(1.0 / 240);
+        bool alive = false;
+        double nowH = 0;
+        for (const Particle& p : nearby.particles()) {
+            if (!p.dust) {
+                alive = true;
+                nowH = p.height01;
+            }
+        }
+        if (hadCasing && !alive) {
+            landH = prevH;
+        }
+        hadCasing = alive;
+        prevH = nowH;
+    }
+    CHECK(!hadCasing);
+    CHECK(landH > -0.01 && landH < 0.03);
+}
+
 // #143: a blast is many soft puffs that spread out and roll upward (not concentric discs on one point), a dust ring
 // that runs out along the ground, and a flash that lights its surroundings for a moment.
 TEST(blast_is_scattered_rising_puffs_with_a_dust_ring) {
@@ -22170,6 +22452,38 @@ TEST(the_called_extraction_lz_is_open_ground_outdoors_on_every_staged_layout) {
     }
     GameTest::calledDefault = false;
     CHECK(staged > 0);
+}
+
+TEST(extraction_and_lz_are_reachable_on_the_main_walkable_area_across_seeds) {
+    struct Operation {
+        Operation() {
+            GameTest::freeRoamDefault = false;
+            GameTest::calledDefault = true;
+        }
+        ~Operation() {
+            GameTest::freeRoamDefault = true;
+            GameTest::calledDefault = false;
+        }
+    } operation;
+    int checked = 0;
+    for (const bool called : {false, true}) {
+        GameTest::calledDefault = called;
+        for (int layout = 0; layout < 9; layout++) {
+            for (uint64_t seed = 1; seed <= 4; seed++) {
+                GameTest t(layout, seed, false);
+                const Vec2 ex = t.extraction();
+                CHECK_MSG(t.onMainFloorArea(ex.x, ex.y),
+                          "layout %d seed %d called %d: extraction %.0f,%.0f is off the main walkable area",
+                          layout, static_cast<int>(seed), called ? 1 : 0, ex.x, ex.y);
+                if (called) {
+                    CHECK_MSG(t.lzOutdoor(), "layout %d seed %d: the LZ is indoors or cramped %s", layout,
+                              static_cast<int>(seed), t.lzDebug().c_str());
+                }
+                checked++;
+            }
+        }
+    }
+    CHECK(checked > 0);
 }
 
 // ---- morale, falling back, surrender and arrest (GameMorale.cpp, core/Morale.h) ----

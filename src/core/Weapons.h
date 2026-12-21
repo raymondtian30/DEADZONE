@@ -470,7 +470,7 @@ inline const UtilDef& utilDef(int t) {
         {"FLASHBANG", "Blinds and deafens everyone who sees it go off, you included.", 3, 1.6},
         {"DECOY", "Lands and makes noise for several seconds. Pulls enemies to it.", 2, 0.8},
         {"SMOKE GRENADE", "15 seconds of thick smoke. Nobody sees through it, you included.", 2, 1.4},
-        {"BREACH CHARGE", "Stick it on a door you face. Blows it off, stuns anyone behind.", 1, bal::BREACH_FUSE},
+        {"BREACH CHARGE", "Slap it on a door. It blows the door in and stuns anyone behind.", 1, bal::BREACH_FUSE},
     };
     return kUtils[t];
 }

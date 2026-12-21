@@ -224,15 +224,15 @@ uiease::HoverSet& menuHover() {
 
 MainMenu::MainMenu() {
     cards_.push_back({"RANDOM", "A different layout every deployment. Expect anything.", {}});
-    // One string each: drawCard wraps them to the card by measured width (#173).
+    // One string each: drawCard wraps them to the card by measured width (#173). Lists take no serial comma (#1152).
     const char* const blurbs[MapGenerator::kLayoutCount] = {
         "Walled base: parade ground, barracks, motor pools, long ring road.",
         "Racked hall with long aisles, office annex and a container yard.",
         "Corridor grid, offices, cubicle floors and an open-air atrium.",
         "Brick streets, alleys, plazas, car parks and crossings.",
         "Container yard, two warehouses and a dock office on a quay.",
-        "Walled grounds, a hedge maze, and a manor with a basement.",
-        "Tank farm, pipe racks, drums that go up, and a control bunker.",
+        "Walled grounds, a hedge maze and a manor with a basement.",
+        "Tank farm, pipe racks, explosive drums and a control bunker.",
         "A long crossing: checkpoint, village, then a fortified compound.",
         "One building: hallways, offices, stores, a mess, barracks and lockers.",
     };
@@ -763,6 +763,22 @@ bool spotUsable(int weapon, int spot, const attach::Fit& fit) {
     return !railEntries(weapon, spot, fit).empty() || (spot == 0 && (fit.rails(weapon) & attach::RAIL_TOP));
 }
 
+// EFFECT OF THE PARTS (drawGunsmithTab): where its `count` lines are (two columns, as many rows as it takes), so the
+// pointer can single one out and light up the bar it moves (#1155). False when the point is on none of them.
+constexpr double kEffectX = kSmithStageX + 350, kEffectY = 546, kEffectColW = 236, kEffectW = 220, kEffectRowH = 18;
+bool effectLineAt(int count, double mx, double my, int& line) {
+    const size_t rows = std::max<size_t>((static_cast<size_t>(count) + 1) / 2, 1);
+    const double rowH = rows > 6 ? 108.0 / rows : kEffectRowH;
+    for (size_t i = 0; i < static_cast<size_t>(count); i++) {
+        const double x = kEffectX + (i / rows) * kEffectColW, y = kEffectY + (i % rows) * rowH;
+        if (inside(mx, my, x - 4, y - 13, kEffectW + 8, 17)) {
+            line = static_cast<int>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 void MainMenu::keepKitInView() {
@@ -1056,6 +1072,16 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     // ---- rails: drag the parts along them; click a dot to put a part on it ----
     attach::Fit& fitNow = profile.fit[smithWeapon_];
+    // A line of EFFECT OF THE PARTS under the pointer lights up the bar it moves (#1155); not under an open menu.
+    hoverEffect_ = -1;
+    if (railMenu_ < 0 && confirmId_ == 0) {
+        int line = -1;
+        if (effectLineAt(static_cast<int>(smith::changes(smith::handled(smithWeapon_, attach::Fit{}),
+                                                         smith::handled(smithWeapon_, fitNow)).size()),
+                         mx, my, line)) {
+            hoverEffect_ = line;
+        }
+    }
     // ---- a purchase question is open: only BUY and CANCEL answer it ----
     if (confirmId_ != 0) {
         hoverConfirm_ = 0;
@@ -1465,8 +1491,16 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
     const WeaponDef nowGun = smith::handled(smithWeapon_, fit);
     const WeaponDef nextGun = smith::handled(smithWeapon_, previewFit);
+    // What the fitted parts change from the stock gun: the lines of EFFECT OF THE PARTS, and the bars' green and red.
+    const WeaponDef stockGun = smith::handled(smithWeapon_, attach::Fit{});
+    const std::vector<smith::Change> lines = smith::changes(stockGun, nowGun);
+    const smith::Bars stockBars = smith::bars(smithWeapon_, stockGun);
+    // The bar the line of EFFECT OF THE PARTS under the pointer moves (#1155).
+    const int litBar = hoverEffect_ >= 0 && static_cast<size_t>(hoverEffect_) < lines.size()
+                     ? effectBar(lines[static_cast<size_t>(hoverEffect_)].label) : -1;
 
-    // The gun's bars, with the hovered part's gain in green and its loss in red.
+    // The gun's bars: the stock gun in the bar's colour with what the parts moved in green and red and, while a part
+    // in a menu is hovered, that part's gain in green and its loss in red.
     g.setFont(13, true);
     g.setColor(kGold);
     g.drawString(previewing ? "THE GUN (PREVIEW)" : "THE GUN", kSmithStageX + 24, 520);
@@ -1480,16 +1514,34 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             const double y = 530 + 18.0 * k;
             const double c = std::max(0.0, std::min(1.0, cur.v[k]));
             const double n = previewing ? std::max(0.0, std::min(1.0, nxt.v[k])) : c;
+            const double b = std::max(0.0, std::min(1.0, stockBars.v[k]));
+            const bool lit = k == litBar;
             g.setFont(12, false);
-            g.setColor(RGBA(255, 255, 255, 170));
+            g.setColor(lit ? pal::White : RGBA(255, 255, 255, 170));
             g.drawString(smith::barName(k), kSmithStageX + 24, y + 11);
             g.setColor(RGBA(255, 255, 255, 34));
             g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
-            g.setColor(cols[k]);
-            g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::min(c, n)), 10, 5, 5);
-            if (std::fabs(n - c) > 1e-3) {
-                g.setColor(n > c ? RGBA(120, 230, 140) : RGBA(255, 110, 90));
-                g.fillRect(bx + bw * std::min(c, n), y + 2, std::max(2.0, bw * std::fabs(n - c)), 10);
+            if (previewing) {
+                g.setColor(cols[k]);
+                g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::min(c, n)), 10, 5, 5);
+                if (std::fabs(n - c) > 1e-3) {
+                    g.setColor(n > c ? RGBA(120, 230, 140) : RGBA(255, 110, 90));
+                    g.fillRect(bx + bw * std::min(c, n), y + 2, std::max(2.0, bw * std::fabs(n - c)), 10);
+                }
+            } else {
+                // The stock gun's value, then what the parts did to it (#1155).
+                g.setColor(cols[k]);
+                g.fillRoundRect(bx, y + 2, std::max(8.0, bw * b), 10, 5, 5);
+                if (std::fabs(c - b) > 1e-3) {
+                    g.setColor(c > b ? RGBA(120, 230, 140) : RGBA(255, 110, 90));
+                    g.fillRect(bx + bw * std::min(b, c), y + 2, std::max(2.0, bw * std::fabs(c - b)), 10);
+                }
+            }
+            if (lit) {
+                g.setColor(kGold);
+                g.setStroke(1.5);
+                g.drawRoundRect(bx - 2, y, bw + 4, 14, 7, 7);
+                g.setStroke(1);
             }
         }
     }
@@ -1502,12 +1554,12 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.drawString("RIFLEMAN   /   BODY HITS TO KILL   " + std::to_string(hits)
                  + (shown.pellets > 1 ? " PELLETS" : ""), kSmithStageX + 24, 652);
 
-    // What the fitted parts change from the stock gun: two columns, every line shown.
-    const double listX = kSmithStageX + 350;
+    // What the fitted parts change from the stock gun: two columns, every line shown. The line under the pointer is
+    // singled out, and with it the bar it moves (#1155).
+    const double listX = kEffectX;
     g.setFont(13, true);
     g.setColor(kGold);
     g.drawString("EFFECT OF THE PARTS", listX, 520);
-    const std::vector<smith::Change> lines = smith::changes(smith::handled(smithWeapon_, attach::Fit{}), nowGun);
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
@@ -1515,12 +1567,17 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.drawString("to fit a part.", listX, 564);
     }
     const size_t rows = (lines.size() + 1) / 2;
-    const double rowH = rows > 6 ? 108.0 / rows : 18.0;   // (at most twelve lines today; a longer list packs tighter)
+    const double rowH = rows > 6 ? 108.0 / rows : kEffectRowH;   // (at most twelve lines today; a longer list packs tighter)
     for (size_t i = 0; i < lines.size(); i++) {
-        const double x = listX + (i / std::max<size_t>(rows, 1)) * 236;
-        const double y = 546 + (i % std::max<size_t>(rows, 1)) * rowH;
+        const double x = listX + (i / std::max<size_t>(rows, 1)) * kEffectColW;
+        const double y = kEffectY + (i % std::max<size_t>(rows, 1)) * rowH;
+        const bool hot = static_cast<int>(i) == hoverEffect_;
+        if (hot) {
+            g.setColor(RGBA(255, 255, 255, 34));
+            g.fillRoundRect(x - 4, y - 13, kEffectW + 8, 17, 5, 5);
+        }
         g.setFont(12, false);
-        g.setColor(RGBA(255, 255, 255, 170));
+        g.setColor(hot ? pal::White : RGBA(255, 255, 255, 170));
         g.drawString(lines[i].label, x, y);
         g.setFont(13, true);
         g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
@@ -2005,7 +2062,8 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     for (size_t k = 0; k < brief.size(); ++k) {
         g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
-    // The player's own keys (Settings > KEYBINDS), not fixed text (#63).
+    // Each key sits over the thing it does: two keys, two things, in that order (#1152). The player's own keys
+    // (Settings > KEYBINDS), not fixed text (#63).
     using namespace settings;
     const int* bound = game.settings().keys;
     auto ks = [&](std::initializer_list<settings::Action> acts) {
@@ -2021,11 +2079,11 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         move = "MOVE KEYS";   // not four single letters: the names would not fit
     }
     const std::string keys[10][2] = {
-        {move + " / MOUSE", "Move / look"}, {ks({ACT_SPRINT, ACT_CROUCH}), "Sprint / crouch"},
-        {ks({ACT_FIRE, ACT_AIM}), "Fire / aim"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "Primary / secondary"},
-        {ks({ACT_MELEE, ACT_UTIL1}), "Melee / utility"}, {ks({ACT_MEDKIT}), "Medkit (click)"},
-        {ks({ACT_INTERACT}), "Open door / pick up"}, {ks({ACT_INVENTORY}), "Backpack"},
-        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "Laser / light / NVG"}, {"ESC", "Pause"},
+        {move + " / MOUSE", "MOVE / LOOK"}, {ks({ACT_SPRINT, ACT_CROUCH}), "SPRINT / CROUCH"},
+        {ks({ACT_FIRE, ACT_AIM}), "FIRE / AIM"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "PRIMARY / SECONDARY"},
+        {ks({ACT_MELEE, ACT_UTIL1}), "MELEE / UTILITY"}, {ks({ACT_MEDKIT, ACT_FIRE}), "MEDKIT / USE"},
+        {ks({ACT_INTERACT}), "OPEN DOOR / PICK UP"}, {ks({ACT_INVENTORY}), "BACKPACK"},
+        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "LASER / LIGHT / NVG"}, {"ESC", "PAUSE"},
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
@@ -2583,7 +2641,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
         centered(g, "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS", WIDTH / 2.0, HEIGHT - 12);
     } else {
         g.setFont(12, false);
-        g.setColor(RGBA(255, 255, 255, 110));
+        g.setColor(RGBA(255, 255, 255, 150));
         centered(g, menuFooterHint(tab_), WIDTH / 2.0, HEIGHT - 12);
     }
     g.setFont(12, false);
@@ -2773,7 +2831,7 @@ void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<st
     }
     g.setFont(12, false);
     for (size_t k = 0; k < footer.size(); k++) {
-        g.setColor(RGBA(255, 255, 255, k == 0 ? 190 : 140));
+        g.setColor(RGBA(255, 255, 255, k == 0 ? 235 : 205));   // over the dimmed view, which can be a pale wall (#1163)
         centered(g, footer[k], WIDTH / 2.0, kPauseItemY - 110 + h + 24 + 18.0 * k);
     }
     prompt_.draw(g);
@@ -3024,13 +3082,14 @@ std::string choiceName(int row, int i) {
     return settings::lightningName(i);
 }
 
-double pillX(int i, int n) {
-    const double gap = 8;
-    const double w = (kControlW - gap * (n - 1)) / n;
-    return kControlX + i * (w + gap);
-}
+// The choice pills end flush with the column's right edge. A row of two (OFF / ON) takes the width of three, so its
+// pills sit where the rows above and below have theirs instead of as one wide bar of its own (#1157).
 double pillW(int n) {
-    return (kControlW - 8.0 * (n - 1)) / n;
+    const int columns = std::max(n, 3);
+    return (kControlW - 8.0 * (columns - 1)) / columns;
+}
+double pillX(int i, int n) {
+    return kControlX + kControlW - (n - i) * (pillW(n) + 8) + 8;
 }
 
 // Three buttons on the settings page (BACK, KEYBINDS, RESET); two on the keybinds page (BACK, RESET).
@@ -3067,14 +3126,36 @@ bool SettingsMenu::keyLayoutFits() {
 }
 
 const char* menuFooterHint(int tab) {
-    return tab <= 1 ? "TAB  next page      ENTER  deploy      ESC  quit"
-                    : "TAB  next page      CLICK DEPLOY  to deploy      ESC  quit";
+    return tab <= 1 ? "TAB  NEXT PAGE      ENTER  DEPLOY      ESC  QUIT"
+                    : "TAB  NEXT PAGE      CLICK THE DEPLOY BUTTON      ESC  QUIT";
 }
 
 std::string keyShort(int code) {
     static const char* const mouse[] = {"LMB", "RMB", "MMB"};
     const int b = code - settings::kMouseBase;
     return b >= 0 && b < 3 ? mouse[b] : keyName(code);
+}
+
+void hudPill(Canvas& g, double x, double y, double w, double h, double r) {
+    g.setColor(RGBA(4, 5, 7, 215));
+    g.fillRoundRect(x, y, w, h, r, r);
+}
+
+void hudText(Canvas& g, const std::string& s, double x, double y, RGBA colour) {
+    g.setColor(RGBA(0, 0, 0, static_cast<int>(colour.a * 190.0 / 255.0)));   // fades with the label
+    g.drawString(s, x + 1, y + 1);
+    g.setColor(colour);
+    g.drawString(s, x, y);
+}
+
+int effectBar(const std::string& label) {
+    if (label == "DAMAGE") return smith::DAMAGE;
+    if (label == "RECOIL") return smith::CONTROL;
+    if (label == "ACCURACY" || label == "HIP ACCURACY") return smith::ACCURACY;
+    if (label == "SIGHTS UP" || label == "RELOAD TIME") return smith::HANDLING;
+    if (label == "WALKING SPEED") return smith::MOBILITY;
+    if (label == "REPORT" || label == "MUZZLE FLASH") return smith::STEALTH;
+    return -1;   // MAGAZINE and ZOOM: no bar shows them
 }
 
 std::string keyName(int code) {
@@ -3180,6 +3261,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     if (pad::reader().pressed(pad::FACE_X)) {
         keysPage_ = padPage_ = true;
         keyFocus_ = 0;
+        keyFocusHot_ = false;
         listening_ = -1;
         return MenuAction::None;
     }
@@ -3238,6 +3320,7 @@ MenuAction SettingsMenu::update(Settings& s) {
             padPage_ = false;
             keysPage_ = true;
             keyFocus_ = 0;
+            keyFocusHot_ = false;
             listening_ = -1;
             if (s.keysChanged) {
                 s.keysChanged = false;   // the update notice has been followed (#79)
@@ -3385,11 +3468,11 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         }
     }
 
-    // A note under the page's last row.
+    // A note under the page's last row, clear of the buttons below it (#1157).
     {
-        const double y = rowY(lastRowOn(page_)) + kSetRowH + 22;
+        const double y = rowY(lastRowOn(page_)) + kSetRowH + 16;
         g.setFont(12, false);
-        g.setColor(RGBA(255, 255, 255, 120));
+        g.setColor(RGBA(255, 255, 255, 175));
         g.drawString(page_ == 2 ? "Raise dead zones to prevent drift. A higher curve slows small movements for fine aim."
                                 : page_ == 0 ? "Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
                                   "flashes, OFF removes them."
@@ -3403,8 +3486,8 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
     button(g, resetX(false), kSettingsButtonY, "RESET DEFAULTS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "TAB  page      UP / DOWN  pick      LEFT / RIGHT  change      ESC  back", WIDTH / 2.0, HEIGHT - 12);
+    g.setColor(RGBA(255, 255, 255, 150));
+    centered(g, "TAB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      ESC  BACK", WIDTH / 2.0, HEIGHT - 12);
 }
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {
@@ -3465,8 +3548,13 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         padPage_ = !padPage_;
         return MenuAction::None;
     }
-    if (moved && at >= 0) {
-        keyFocus_ = at;
+    if (moved) {
+        // The focused row's highlight follows the pointer, and goes when the pointer leaves the rows (#1157); a key
+        // press brings it back.
+        keyFocusHot_ = at >= 0;
+        if (at >= 0) {
+            keyFocus_ = at;
+        }
     }
     if (IsKeyPressed(KEY_ESCAPE)) {
         keysPage_ = false;
@@ -3474,19 +3562,24 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
     }
     if (IsKeyPressed(KEY_UP)) {
         keyFocus_ = (keyFocus_ + ACTION_COUNT - 1) % ACTION_COUNT;
+        keyFocusHot_ = true;
     }
     if (IsKeyPressed(KEY_DOWN)) {
         keyFocus_ = (keyFocus_ + 1) % ACTION_COUNT;
+        keyFocusHot_ = true;
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) {
         const int other = keyFocus_ < kKeyRows ? keyFocus_ + kKeyRows : keyFocus_ - kKeyRows;
         keyFocus_ = std::min(other, ACTION_COUNT - 1);
+        keyFocusHot_ = true;
     }
     if (IsKeyPressed(KEY_ENTER)) {
         listening_ = keyFocus_;
+        keyFocusHot_ = true;
         return MenuAction::None;
     }
     if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE)) {
+        keyFocusHot_ = true;
         if (padPage_) s.rebindPad(keyFocus_, pad::defaultCode(keyFocus_));
         else s.rebind(keyFocus_, settings::defaultKey(keyFocus_));   // (an unbound default clears the key)
         return MenuAction::SettingsChanged;
@@ -3501,6 +3594,7 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         } else if (at >= 0) {
             keyFocus_ = at;
             listening_ = at;
+            keyFocusHot_ = true;
         }
     }
     return MenuAction::None;
@@ -3513,12 +3607,12 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
 
     g.setFont(32, true);
     g.setColor(pal::White);
-    centered(g, padPage_ ? "CONTROLLER   [TAB / RB]" : "KEYBINDS   [TAB / RB]", WIDTH / 2.0, kPanelY + 50);
+    centered(g, padPage_ ? "CONTROLLER BINDINGS" : "KEYBINDS", WIDTH / 2.0, kPanelY + 50);
 
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
         const double x = keyColX(a);
         const double y = keyRowY(a);
-        const bool hot = a == keyFocus_;
+        const bool hot = a == keyFocus_ && keyFocusHot_;
         const bool waiting = a == listening_;
         if (hot) {
             g.setColor(RGBA(255, 255, 255, 16));
@@ -3537,16 +3631,24 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
         const std::string label = padPage_ ? (waiting ? "PRESS PAD..." : pad::codeName(s.padKeys[a]))
                                            : (waiting ? "PRESS A KEY..." : keyName(s.keys[a]));
         centered(g, label, bx + kKeyBoxW / 2.0, y + 18);
+        if (!padPage_ && label.size() == 1 && label[0] >= '0' && label[0] <= '9') {
+            // The face's 0 reads like its O (#1157): a slash through a digit key says which it is.
+            const double gx = bx + kKeyBoxW / 2.0 - g.stringWidth(label) / 2.0;
+            g.setColor(RGBA(6, 8, 10, 220));
+            g.setStroke(1.5);
+            g.drawLine(gx - 0.5, y + 19, gx + g.stringWidth(label) + 0.5, y + 8);
+            g.setStroke(1);
+        }
     }
 
     button(g, backX(true), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
     button(g, resetX(true), kSettingsButtonY, padPage_ ? "RESET PAD" : "RESET KEYS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, padPage_ ? "A / ENTER  bind     Hold LB or VIEW for chords     MENU / ESC  cancel     BACKSPACE  restore"
-                         : "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
-             WIDTH / 2.0, HEIGHT - 12);
+    g.setColor(RGBA(255, 255, 255, 150));
+    centered(g, padPage_ ? "TAB / RB  KEYBOARD BINDINGS      A / ENTER  BIND      HOLD LB OR VIEW FOR CHORDS      MENU / ESC  CANCEL      BACKSPACE  RESTORE"
+                         : "TAB / RB  CONTROLLER BINDINGS      ENTER / CLICK  BIND THE ROW      ESC  BACK OR CANCEL      BACKSPACE  RESTORE DEFAULT",
+              WIDTH / 2.0, HEIGHT - 12);
 }
 
 // ============================================================
@@ -3635,7 +3737,8 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
     const prog::MissionStats& m = d.mission;
     g.setColor(RGBA(0, 0, 0, 170));
     g.fillRect(0, 0, WIDTH, HEIGHT);
-    panel(g, kDebX, kDebY, kDebW, kDebH, 18, 215);
+    // Opaque: the K.I.A. the HUD drew under the card must not ghost through its MONEY / EXPERIENCE (#1158).
+    panel(g, kDebX, kDebY, kDebW, kDebH, 18, 255);
 
     // ---- result ----
     g.setFont(40, true);

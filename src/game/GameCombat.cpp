@@ -2250,6 +2250,9 @@ void Game::simulateThrow(Grenade g, std::vector<TrajPt>& path, std::vector<TrajP
 
 void Game::updateGrenades(double dt) {
     for (Grenade& gr : grenades) {
+        if (gr.clunkT > 0) {
+            gr.clunkT -= dt;
+        }
         if (gr.kind == loadout::UTIL_DECOY) {
             if (gr.fuse > 0) {
                 gr.fuse -= dt;
@@ -2314,6 +2317,14 @@ void Game::updateGrenades(double dt) {
         if (hard) {
             emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
             meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");
+            if (gr.door < 0 && gr.clunkT <= 0) {   // breach charges never bounce; rolling must not machine-gun
+                const ImpactMat mat = impactMatAt(-1, gr.x, gr.y);
+                const double pitch = bal::GRENADE_BOUNCE_PITCH_MIN
+                        + fxRand.nextDouble() * (bal::GRENADE_BOUNCE_PITCH_MAX - bal::GRENADE_BOUNCE_PITCH_MIN);
+                playAt(pick(sfx.impact[static_cast<int>(mat)]), gr.x, gr.y, bal::GRENADE_BOUNCE_VOLUME,
+                       bal::GRENADE_BOUNCE_RANGE, pitch);
+                gr.clunkT = bal::GRENADE_BOUNCE_CLUNK_GAP;
+            }
         }
 
         // Enemies who notice it land nearby run for it (#171): seen in their view cone, sensed right beside them, or

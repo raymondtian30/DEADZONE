@@ -41,6 +41,11 @@ inline constexpr float BARRICADE_HIT_POINTS = 360;    // against a plain door's 
 inline constexpr float BARRICADE_KICK_DAMAGE = 90;    // so four kicks
 inline constexpr double BARRICADE_ENEMY_DPS = 60;     // a soldier barging a barricade on his route: six seconds, noisily
 inline constexpr double NOISE_GRENADE_BOUNCE = 60;
+inline constexpr double GRENADE_BOUNCE_VOLUME = 0.3;      // 0.5 x IMPACT_VOLUME: a heavy body, not a bullet strike
+inline constexpr double GRENADE_BOUNCE_RANGE = 900;
+inline constexpr double GRENADE_BOUNCE_PITCH_MIN = 0.62;  // lower than a bullet impact
+inline constexpr double GRENADE_BOUNCE_PITCH_MAX = 0.75;
+inline constexpr double GRENADE_BOUNCE_CLUNK_GAP = 0.12;  // s between clunks of one grenade
 inline constexpr double NOISE_FLASHBANG = 172;
 inline constexpr double NOISE_DECOY = 100;
 inline constexpr double NOISE_BREACH = 178;           // a breaching charge: louder than a grenade
@@ -836,8 +841,9 @@ inline constexpr double OBJ_NOISE_PLANT = 30;     // dB: quiet fiddling
 // Section goals (#97): the laptop's download is held like the charge, the officer is a little tougher than his men.
 inline constexpr double OBJ_DOWNLOAD_TIME = 8.0;  // seconds holding interact at the laptop (kept if you let go)
 inline constexpr double HVT_HEALTH_MULT = 1.5;    // the officer's health over a rifleman's
-// First-run tips (#94): how long one stays on screen, when the first one comes, how near a sealed gate shows its tip.
-inline constexpr double HINT_TIME = 8.0, HINT_FIRST_AT = 4.5, HINT_GATE_RANGE = 260;
+// First-run tips (#94): how long one stays on screen, when the first one comes, how near a sealed gate shows its tip,
+// and how long one must stay up before it counts as seen (#876).
+inline constexpr double HINT_TIME = 8.0, HINT_FIRST_AT = 4.5, HINT_GATE_RANGE = 260, HINT_SEEN_AFTER = 3.0;
 // ---- the mission grade (prog::gradeMission): points out of 100, S to D ----
 inline constexpr int GRADE_BASE = 40;              // mission complete (a failed mission is always a D)
 inline constexpr int GRADE_STEALTH_MAX = 30;       // never detected; each detection costs GRADE_DETECTION_COST, the raid alarm voids it
