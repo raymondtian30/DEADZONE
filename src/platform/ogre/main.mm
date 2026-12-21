@@ -517,7 +517,10 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         sun.addLightType(Ogre::Light::LT_DIRECTIONAL);
         shadowNode = "sun-shadows";
         Ogre::ShadowNodeHelper::createShadowNodeWithSettings(compositor, metal->getCapabilities(), "sun-shadows", {sun},
-                                                             false, 1024u, shadowplan::kLambda);
+                                                             false, 1024u, shadowplan::kLambda,
+                                                             shadowplan::kSplitPadding, shadowplan::kSplitBlend,
+                                                             shadowplan::kSplitFade,
+                                                             uint32_t(shadowplan::stableSplits(shadows.splits)));
         // W08's --light-shadow-check was recorded with cascades out to 2,400 units; everything else uses legacy's
         // 1,900 (W09).
         scene->setShadowFarDistance(diagnostic == "--light-shadow-check" ? 2400 : shadowplan::kFarDistance);

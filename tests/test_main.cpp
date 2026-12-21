@@ -89,6 +89,7 @@
 #include "platform/ogre/ColourRamp.h"
 #include "platform/ogre/LensReference.h"
 #include "platform/ogre/ShadowPlan.h"
+#include "platform/ogre/EnvCube.h"
 #include "gfx/Model3D.h"
 #include "game/RayMath.h"
 #include "gfx/WorldModel.h"
@@ -21019,6 +21020,48 @@ TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(s12.start[1][0] == 0 && s12.start[1][1] == 2048 && s12.start[2][0] == 1024 && s12.start[2][1] == 2048);
     CHECK(s12.atlasWidth == 2048 && s12.atlasHeight == 3072);
     CHECK(shadowplan::plan(9).splits == 4);
+}
+
+TEST(ogre_sun_shadow_splits_give_the_near_map_a_useful_range) {
+    const float near = float(w3d::View().nearZ);
+    CHECK(shadowplan::splitPoint(0, 3, near) == near);
+    CHECK(shadowplan::splitPoint(3, 3, near) == shadowplan::kFarDistance);
+    const float first = shadowplan::splitPoint(1, 3, near), second = shadowplan::splitPoint(2, 3, near);
+    CHECK_MSG(first > 130 && first < 220, "first split ends at %.0f", first);   // about 3 to 5 m
+    CHECK_MSG(second > 380 && second < 550, "second split ends at %.0f", second);
+    CHECK(shadowplan::stableSplits(0) == 0 && shadowplan::stableSplits(1) == 0 && shadowplan::stableSplits(3) == 3);
+}
+
+// The small sky cube metal mirrors (platform/ogre/EnvCube.h).
+TEST(ogre_environment_cube_follows_the_sky) {
+    // The six face centres cover the six axes; OGRE looks the cube up with world z flipped.
+    bool seen[6] = {};
+    for (int face = 0; face < 6; ++face) {
+        const ogrespace::V3 d = envcube::direction(face, 0.5f, 0.5f);
+        CHECK(std::abs(d.x * d.x + d.y * d.y + d.z * d.z - 1) < 1e-5);
+        const int axis = d.y > 0.9 ? 0 : d.y < -0.9 ? 1 : d.x > 0.9 ? 2 : d.x < -0.9 ? 3 : d.z > 0.9 ? 4 : 5;
+        CHECK(!seen[axis]);
+        seen[axis] = true;
+    }
+    CHECK(envcube::direction(0, .5f, .5f).x > .9 && envcube::direction(2, .5f, .5f).y > .9);
+    CHECK(envcube::direction(4, .5f, .5f).z < -.9);
+
+    w3d::View day;
+    day.clouds = 0;
+    w3d::View night = day;
+    for (int c = 0; c < 3; ++c) night.skyTop[c] *= 0.05f, night.skyHorizon[c] *= 0.05f, night.ambOut[c] *= 0.1f;
+    const auto a = envcube::build(day), b = envcube::build(night);
+    CHECK(a.size() == envcube::bytes() && b.size() == a.size());
+    auto red = [](const std::vector<uint8_t>& cube, int face) {   // the middle texel of a face, mip 0
+        const int n = envcube::kSize;
+        return int(cube[size_t((face * n + n / 2) * n + n / 2) * 4]);
+    };
+    CHECK(red(a, 2) > red(a, 3));       // sky above, darker ground below
+    CHECK(red(b, 2) < red(a, 2) / 2);   // night reflects a dark sky
+    CHECK(envcube::key(day) != envcube::key(night));
+    w3d::View later = day;
+    later.time = day.time + 5;
+    CHECK(envcube::key(day) == envcube::key(later));   // time alone does not rebuild it
 }
 
 TEST(material_cache_rejects_changed_inputs_revisions_and_corrupt_outputs) {

@@ -4,6 +4,7 @@
 #include "gfx/GroundCover.h"
 #include "gfx/World3D.h"
 #include "gfx/HeldGunMesh.h"
+#include "EnvCube.h"
 #include "WorldGroups.h"
 #include "WorldListener.h"
 
@@ -18,12 +19,14 @@ namespace Ogre {
 class Camera;
 class HlmsPbs;
 class HlmsDatablock;
+class HlmsPbsDatablock;
 class HlmsUnlit;
 class Item;
 class Light;
 class Root;
 class SceneManager;
 class SceneNode;
+class TextureGpu;
 } // namespace Ogre
 
 namespace platform {
@@ -132,6 +135,14 @@ public:
 
 private:
     void clearStatic();
+    // The sky cube metal reflects (EnvCube.h): remade when the sky changes, at most every kSkyCubeFrames frames.
+    void updateSkyCube(const w3d::View& view);
+    static constexpr uint32_t kSkyCubeFrames = 30;
+    Ogre::TextureGpu* skyCube_ = nullptr;
+    envcube::Key skyCubeKey_{};
+    uint32_t skyCubeFrame_ = 0;
+    bool skyCubeFilled_ = false;
+    std::vector<Ogre::HlmsPbsDatablock*> reflective_;   // the datablocks that sample skyCube_
     // F02a: the sky box round the eye (WorldSky.h), made once; setCamera moves it with the eye.
     void makeSky();
     Ogre::MeshPtr skyMesh_;
