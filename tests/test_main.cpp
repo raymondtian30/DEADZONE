@@ -2720,6 +2720,81 @@ TEST(suppressor_only_on_guns_that_allow_it) {
 // 3D GUN MODELS
 // ============================================================
 
+// Issue 838: through every kind of reload the support hand stays on what it carries (magazine, belt box, shell,
+// revolver round), moves without jumps, and a magazine is swapped for the fresh one only below the screen.
+TEST(reload_hand_carries_the_magazine_shell_or_round_all_the_way) {
+    using namespace loadout;
+    auto gap = [](const gunmodel::Result& r) {   // palm centre to the carried thing's bounds, metres
+        const m3::V3 h = r.supportHand;
+        const double x = std::max({r.heldLo.x - h.x, 0.0, h.x - r.heldHi.x});
+        const double y = std::max({r.heldLo.y - h.y, 0.0, h.y - r.heldHi.y});
+        const double z = std::max({r.heldLo.z - h.z, 0.0, h.z - r.heldHi.z});
+        return std::sqrt(x * x + y * y + z * z);
+    };
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        const bool revolver = def(w).style == GunStyle::Revolver, shells = revolver || traits(w).shellFed;
+        gunmodel::Params p;
+        p.weapon = w;
+        ShellPlan sp{};
+        if (shells) {
+            sp = revolver ? revolverPlan(def(w).reloadTime, 1, def(w).magSize, 99)
+                          : shellPlan(def(w).reloadTime, 1, def(w).magSize, 99);
+            const double tot = sp.total();
+            p.shells = sp.shells;
+            p.liveRounds = revolver ? 1 : 0;
+            p.shellFrom = sp.start / tot;
+            p.shellTo = sp.shellsDone() / tot;
+            p.shellBack = (sp.racks ? sp.rack * 0.4 : sp.end * 0.6) / tot;
+        }
+        constexpr int kSteps = 400;
+        double worstGap = 0, worstJump = 0, at = 0;
+        int carried = 0;
+        bool alwaysThere = true;
+        m3::V3 last{};
+        for (int i = 0; i < kSteps; i++) {
+            const double t = i / static_cast<double>(kSteps);
+            p.reload = t;
+            const gunmodel::Result r = gunmodel::build(p);
+            if (i > 0) {
+                worstJump = std::max(worstJump, m3::length(r.supportHand - last));
+            }
+            last = r.supportHand;
+            const bool working = shells ? r.held && t >= p.shellFrom && t <= p.shellTo : t >= 0.18 && t <= 0.84;
+            if (!shells) {
+                alwaysThere = alwaysThere && r.held;
+            }
+            if (working && r.held) {
+                carried++;
+                if (gap(r) > worstGap) {
+                    worstGap = gap(r);
+                    at = t;
+                }
+            }
+        }
+        CHECK_MSG(carried > kSteps / 8, "%s: carries something in only %d of %d samples", def(w).name, carried, kSteps);
+        CHECK_MSG(worstGap < 0.05, "%s: hand %.3f m off what it carries at %.3f", def(w).name, worstGap, at);
+        CHECK_MSG(worstJump < 0.04, "%s: hand jumps %.3f m between samples", def(w).name, worstJump);
+        CHECK_MSG(alwaysThere, "%s: the magazine disappears mid-reload", def(w).name);
+        if (!shells) {
+            p.reload = 0.5;   // the swap: all of the magazine is below the bottom of the screen
+            const gunmodel::Result r = gunmodel::build(p);
+            const gunmodel::Pose hp = gunmodel::hipPose(w);
+            const m3::Xform xf = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, gunmodel::reloadTilt(w, 1.0));
+            double top = 1e9;
+            for (int c = 0; c < 8; c++) {
+                const m3::V3 v = xf.apply({c & 1 ? r.heldHi.x : r.heldLo.x, c & 2 ? r.heldHi.y : r.heldLo.y,
+                                           c & 4 ? r.heldHi.z : r.heldLo.z});
+                if (v.z > cam.nearZ) {
+                    top = std::min(top, m3::project(v, cam).y);
+                }
+            }
+            CHECK_MSG(top > 800, "%s: the magazines are swapped on screen (top at y %.0f)", def(w).name, top);
+        }
+    }
+}
+
 TEST(rounded_viewmodel_parts_keep_their_hand_layer) {
     m3::Model model;
     model.ellipsoid({0, 0, 0}, {0.03, 0.02, 0.04}, 12, 8, RGBA(80, 85, 90),

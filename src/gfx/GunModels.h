@@ -70,6 +70,9 @@ struct Result {
     m3::V3 laserLens;   // the front of a fitted laser module (the beam starts here); zero when none
     m3::V3 lightLens;   // the front of a fitted flashlight (a handle for dragging it); zero when none
     m3::V3 eject;       // ejection port
+    m3::V3 supportHand;   // the middle of the support palm
+    bool held = false;    // mid-reload: something is off its seat in the gun or in the support hand (a magazine,
+    m3::V3 heldLo, heldHi;   // a shell, a revolver round), and its bounds
     double sightHeight = 0.06;   // metres above the bore the sight picture sits
     double adsDepth = 0.30;      // how far from the eye the gun sits when aimed
 };
