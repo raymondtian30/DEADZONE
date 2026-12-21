@@ -4,6 +4,8 @@
 #include "ui/InventoryScreen.h"
 #include "platform/GameLaunch.h"
 #include "core/GameVersion.h"
+#include "core/SmithStats.h"
+#include <cctype>
 #include <fstream>
 
 // The game shows its name and the README's version (#72), not a placeholder.
@@ -44,13 +46,19 @@ TEST(music_follows_the_screen) {
 }
 
 // Enter deploys only from the map and loadout tabs, so the character and gunsmith footers point at the button (#561).
+// Every footer is in capitals, like the hints in the HUD and the backpack (#1152).
 TEST(the_menu_footer_offers_enter_only_where_enter_deploys) {
-    const std::string enter = "ENTER  deploy";
+    const std::string enter = "ENTER  DEPLOY";
     CHECK(std::string(menuFooterHint(0)).find(enter) != std::string::npos);
     CHECK(std::string(menuFooterHint(1)).find(enter) != std::string::npos);
     CHECK(std::string(menuFooterHint(2)).find(enter) == std::string::npos);
     CHECK(std::string(menuFooterHint(3)).find(enter) == std::string::npos);
     CHECK(std::string(menuFooterHint(3)).find("DEPLOY") != std::string::npos);
+    for (int tab = 0; tab < 4; tab++) {
+        for (char c : std::string(menuFooterHint(tab))) {
+            CHECK(!std::islower(static_cast<unsigned char>(c)));
+        }
+    }
 }
 
 TEST(losing_window_focus_pauses_only_during_play) {
@@ -88,6 +96,17 @@ TEST(loadout_stat_bars_compare_with_the_equipped_gun) {
     const StatCompare worse = compareStat(0.3, 0.75);
     CHECK(worse.base == 0.75 && worse.gain == 0 && std::fabs(worse.loss - 0.45) < 1e-9 && worse.delta == -45);
     CHECK(compareStat(1.4, 0.2).points == 100);   // clamped
+}
+
+// A line of the gunsmith's EFFECT OF THE PARTS lights the bar it moves (#1155): every label smith::changes writes
+// names a bar, except the magazine and zoom, which no bar shows.
+TEST(each_effect_of_the_parts_line_names_its_bar) {
+    CHECK(effectBar("DAMAGE") == smith::DAMAGE && effectBar("RECOIL") == smith::CONTROL);
+    CHECK(effectBar("ACCURACY") == smith::ACCURACY && effectBar("HIP ACCURACY") == smith::ACCURACY);
+    CHECK(effectBar("SIGHTS UP") == smith::HANDLING && effectBar("RELOAD TIME") == smith::HANDLING);
+    CHECK(effectBar("WALKING SPEED") == smith::MOBILITY && effectBar("REPORT") == smith::STEALTH);
+    CHECK(effectBar("MUZZLE FLASH") == smith::STEALTH);
+    CHECK(effectBar("MAGAZINE") < 0 && effectBar("ZOOM") < 0);
 }
 
 TEST(the_kit_summary_never_covers_a_gun_list) {

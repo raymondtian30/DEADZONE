@@ -1365,8 +1365,7 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
                (door.locked ? "  PICK LOCK  (QUIET)     " : "  OPEN  (QUIET)     ") + kick;
     }
     int hw = g.stringWidth(hint);
-    g.setColor(RGBA(0, 0, 0, 150));
-    g.fillRoundRect(screenX - hw / 2 - 14, hintY, hw + 28, 28, 14, 14);
+    hudPill(g, screenX - hw / 2 - 14, hintY, hw + 28, 28, 14);   // nearly opaque: the prompt reads over a white ceiling (#1163)
     g.setColor(RGBA(255, 255, 255, 60));
     g.drawRoundRect(screenX - hw / 2 - 14, hintY, hw + 28, 28, 14, 14);
     g.setColor(pal::White);
@@ -1389,8 +1388,7 @@ void objectiveHintBox(Canvas& g, const std::string& hint, int x, int y) {
     g.setFont(15, true);
     const int hw = g.stringWidth(hint);
     y = std::clamp(y, 70, cfg::HEIGHT - 190);
-    g.setColor(RGBA(0, 0, 0, 150));
-    g.fillRoundRect(x - hw / 2 - 14, y, hw + 28, 28, 14, 14);
+    hudPill(g, x - hw / 2 - 14, y, hw + 28, 28, 14);
     g.setColor(RGBA(255, 214, 90));
     g.drawString(hint, x - hw / 2, y + 19);
 }
@@ -1400,8 +1398,7 @@ void pickupHint(Canvas& g, const std::string& key, const std::string& name, int 
     const std::string hint = key + "  PICK UP  " + name;
     const int hw = g.stringWidth(hint);
     y = std::clamp(y, 70, cfg::HEIGHT - 190);
-    g.setColor(RGBA(0, 0, 0, 150));
-    g.fillRoundRect(x - hw / 2 - 14, y, hw + 28, 28, 14, 14);
+    hudPill(g, x - hw / 2 - 14, y, hw + 28, 28, 14);
     g.setColor(pal::White);
     g.drawString(hint, x - hw / 2, y + 19);
 }
@@ -1437,8 +1434,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             const std::string hint = "HOLD " + keyName(settings_.keys[settings::ACT_INTERACT]) + "  RESTRAIN";
             const int hw = g.stringWidth(hint);
             const int hx = int(x), hy = int(y) - 34;
-            g.setColor(RGBA(0, 0, 0, 150));
-            g.fillRoundRect(hx - hw / 2 - 14, hy, hw + 28, 28, 14, 14);
+            hudPill(g, hx - hw / 2 - 14, hy, hw + 28, 28, 14);
             g.setColor(RGBA(255, 255, 255, 60));
             g.drawRoundRect(hx - hw / 2 - 14, hy, hw + 28, 28, 14, 14);
             g.setColor(pal::White);

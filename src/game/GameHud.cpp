@@ -22,9 +22,10 @@ void hudFont(Canvas& g) { g.setFont(17, true); }
 void smallFont(Canvas& g) { g.setFont(13, false); }
 void bigFont(Canvas& g) { g.setFont(44, true); }
 
-// Shared HUD panel: dark translucent body, a faint top sheen, thin rim.
+// Shared HUD panel: dark translucent body, a faint top sheen, thin rim. Dark enough that white text on it holds up
+// over a white ceiling (#1163).
 void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
-    g.setColor(RGBA(6, 8, 10, 150));
+    g.setColor(RGBA(6, 8, 10, 185));
     g.fillRoundRect(x, y, w, h, r, r);
     g.setColor(RGBA(255, 255, 255, 14));
     g.fillRect(x + r, y + 2, w - 2 * r, 1);
@@ -87,15 +88,15 @@ void Game::drawHeldItems(Canvas& g) {
 }
 
 std::string Game::keyHintText() const {
-    // Follows the player's keybinds (Settings > KEYBINDS).
+    // Follows the player's keybinds (Settings > KEYBINDS). Key, then what it does in capitals, as every HUD prompt (#1152).
     using namespace settings;
     const Settings& s = settings_;
     auto k = [&](Action a) { return keyName(s.keys[a]); };
-    return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_MELEE) + " Melee  " + k(ACT_UTIL1) + " Utility  "
-            + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " + k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD)
-            + " Reload  " + k(ACT_INTERACT) + " Door  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) + " Light  " + k(ACT_JUMP)
-            + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " Lean  " + k(ACT_BIG_MAP)
-            + " Map";
+    return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " WEAPON  " + k(ACT_MELEE) + " MELEE  " + k(ACT_UTIL1) + " UTILITY  "
+            + k(ACT_MEDKIT) + " MEDKIT  " + k(ACT_INVENTORY) + " BACKPACK  " + k(ACT_FIRE_MODE) + " FIRE MODE  " + k(ACT_RELOAD)
+            + " RELOAD  " + k(ACT_INTERACT) + " DOOR  " + k(ACT_LASER) + " LASER  " + k(ACT_FLASHLIGHT) + " LIGHT  " + k(ACT_JUMP)
+            + " JUMP  " + k(ACT_AIM_TOGGLE) + " AIM  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " LEAN  " + k(ACT_BIG_MAP)
+            + " MAP";
 }
 
 void Game::drawHUD(Canvas& g, bool sharedDepth) {
@@ -236,8 +237,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     if (!hudMsg.empty()) {
         hudFont(g);
         int mw = g.stringWidth(hudMsg);
-        g.setColor(RGBA(0, 0, 0, 130));
-        g.fillRoundRect(cx - mw / 2 - 10, cy + 26, mw + 20, 26, 13, 13);
+        hudPill(g, cx - mw / 2 - 10, cy + 26, mw + 20, 26, 13);
         g.setColor(pal::White);
         g.drawString(hudMsg, cx - mw / 2, cy + 44);
     }
@@ -246,8 +246,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     if (nvgOn && profile_.nvg > 0 && nvgbat::isLow(nvgCharge)) {
         hudFont(g);
         const std::string w = classic ? "NVG LOW " + std::to_string(static_cast<int>(nvgCharge * 100)) + "%" : "NVG LOW";
-        g.setColor(RGBA(255, 200, 90, 220));
-        g.drawString(w, cx - g.stringWidth(w) / 2, cy + 74);
+        hudText(g, w, cx - g.stringWidth(w) / 2, cy + 74, RGBA(255, 200, 90, 230));
     }
 
     // Hit marker: white X on a hit, red on a kill; a head hit is gold with a pip above (red when it kills).
@@ -301,22 +300,21 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
             // Realistic: no bar or instructions; with the kit in hand (not yet in use) you look yourself over.
             if (player.healT <= 0) {
                 const char* w = injury::woundWord(player.health);
-                g.setColor(RGBA(255, 255, 255, 170));
-                g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
+                hudText(g, w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84, RGBA(255, 255, 255, 210));
             }
         } else if (player.healT > 0) {
+            hudPill(g, cxp - 100, HEIGHT / 2 + 52, 200, 34, 17);
             g.setColor(RGBA(255, 255, 255, 60));
             g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180, 10, 5, 5);
             g.setColor(RGBA(120, 230, 140));
             g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180 * k, 10, 5, 5);
-            g.drawString("HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64);
+            hudText(g, "HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
         } else {
-            g.setColor(RGBA(120, 230, 140));
-            g.drawString("CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64);
+            hudPill(g, cxp - 100, HEIGHT / 2 + 52, 200, 44, 17);
+            hudText(g, "CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
             // With the kit in hand you look yourself over: a rough word, not a number.
             const char* w = injury::woundWord(player.health);
-            g.setColor(RGBA(255, 255, 255, 190));
-            g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
+            hudText(g, w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84, RGBA(255, 255, 255, 220));
         }
     }
     if (classic) {
@@ -332,14 +330,19 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     // Death: the screen goes red and K.I.A. comes up; the debrief (ui/Menus.h DebriefMenu) follows a moment later.
     if (player.health <= 0) {
         g.fillVerticalGradient(0, 0, WIDTH, HEIGHT, RGBA(40, 0, 0, 120), RGBA(0, 0, 0, 200));
-        g.setFont(44, true);
-        g.setColor(RGBA(255, 70, 60));
-        const std::string text = "K.I.A.";
-        g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, HEIGHT / 2 - 10);
-        if (!deathCause.empty()) {
-            g.setFont(14, true);
-            g.setColor(RGBA(255, 214, 90));
-            g.drawString(deathCause, WIDTH / 2 - g.stringWidth(deathCause) / 2, HEIGHT / 2 + 24);
+        // The words go first, out over the last moments before the report opens over them (#1158).
+        const double gone = std::clamp((endT_ - (bal::DEBRIEF_DELAY_DEAD - 0.6)) / 0.6, 0.0, 1.0);
+        if (gone < 1.0) {
+            const int a = static_cast<int>(255 * (1.0 - gone));
+            g.setFont(44, true);
+            g.setColor(RGBA(255, 70, 60, a));
+            const std::string text = "K.I.A.";
+            g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, HEIGHT / 2 - 10);
+            if (!deathCause.empty()) {
+                g.setFont(14, true);
+                g.setColor(RGBA(255, 214, 90, a));
+                g.drawString(deathCause, WIDTH / 2 - g.stringWidth(deathCause) / 2, HEIGHT / 2 + 24);
+            }
         }
     }
 
@@ -352,7 +355,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         for (const FeedItem& f : killFeed) {
             double a = std::min(1.0, f.t / 0.5);
             int tw = g.stringWidth(f.text);
-            g.setColor(RGBA(0, 0, 0, static_cast<int>(130 * a)));
+            g.setColor(RGBA(4, 5, 7, static_cast<int>(215 * a)));
             g.fillRoundRect(WIDTH - 16 - tw - 20, fy, tw + 20, 22, 11, 11);
             g.setColor(RGBA(255, 120, 100, static_cast<int>(255 * a)));
             g.drawString(f.text, WIDTH - 16 - tw - 10, fy + 16);
@@ -523,16 +526,17 @@ void Game::drawStatusCard(Canvas& g) {
                 empty = player.medkits <= 0;
             }
             const int x = x0 + i * (boxW + gap);
-            g.setColor(fade(active ? RGBA(255, 214, 90, 70) : RGBA(10, 12, 16, 120)));
+            // Dark boxes and bright key names: the bindings must read over a pale wall too (#1163).
+            g.setColor(fade(active ? RGBA(255, 214, 90, 120) : RGBA(10, 12, 16, 190)));
             g.fillRoundRect(x, y0, boxW, boxH, 8, 8);
-            g.setColor(fade(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 50)));
+            g.setColor(fade(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 90)));
             g.setStroke(active ? 2.0 : 1.0);
             g.drawRoundRect(x, y0, boxW, boxH, 8, 8);
             g.setFont(12, true);
-            g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 170)));
+            g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 245)));
             g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
             g.setFont(11, false);
-            g.setColor(fade(RGBA(255, 255, 255, empty ? 70 : 210)));
+            g.setColor(fade(RGBA(255, 255, 255, empty ? 110 : 240)));
             name = textfit::fit(name, boxW - 14, [&](const std::string& s) { return g.stringWidth(s); });
             g.drawString(name, x + 7, y0 + 38);
             g.setFont(12, true);
@@ -770,8 +774,8 @@ void Game::drawBigMap(Canvas& g) const {
                py + static_cast<int>(std::sin(player.angle) * 26));
 
     g.setFont(13, false);
-    g.setColor(RGBA(255, 255, 255, 160));
-    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + " to close", x + 14, y + h - 12);
+    g.setColor(RGBA(255, 255, 255, 190));
+    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + "  CLOSE MAP", x + 14, y + h - 12);
     const std::string name = "MAP: " + mapName + (levelKind != 0 ? "  -  " + levelName : std::string());
     g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
 }
@@ -896,24 +900,23 @@ void Game::drawScopeReadouts(Canvas& g) const {
     char text[48];
     std::snprintf(text, sizeof text, "x%.1f", zoomK());
     g.setFont(15, true);
-    g.setColor(RGBA(230, 235, 240, static_cast<int>(200 * k)));
-    g.drawString(text, cx + 178, cy + 5);
+    hudText(g, text, cx + 178, cy + 5, RGBA(230, 235, 240, static_cast<int>(220 * k)));   // over the view itself (#1163)
     if (hit.idx >= 0 || hit.door >= 0) {
         std::snprintf(text, sizeof text, "RNG %d m", static_cast<int>(hit.dist / 43.0));
     } else {
         std::snprintf(text, sizeof text, "RNG --");
     }
     g.setFont(13, false);
-    g.drawString(text, cx - 178 - g.stringWidth(text), cy + 5);
+    hudText(g, text, cx - 178 - g.stringWidth(text), cy + 5, RGBA(235, 240, 245, static_cast<int>(220 * k)));
     if (wdef().scopeStyle == 0) {
         // Breath bar (the long scopes drift; hold Shift to steady).
         const double bw = 110;
-        g.setColor(RGBA(255, 255, 255, static_cast<int>(40 * k)));
+        g.setColor(RGBA(4, 5, 7, static_cast<int>(170 * k)));
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75, 5, 3, 3);
         g.setColor((breathHeld ? RGBA(120, 220, 140) : RGBA(255, 255, 255)).withAlpha(static_cast<int>(180 * k)));
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75 * std::max(0.0, breathLeft / 3.0), 5, 3, 3);
         g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * k)));
-        g.drawString(keyName(settings_.keys[settings::ACT_SPRINT]) + ": STEADY", cx + 178, cy + 38);
+        hudText(g, keyName(settings_.keys[settings::ACT_SPRINT]) + "  STEADY", cx + 178, cy + 38,
+                RGBA(255, 255, 255, static_cast<int>(190 * k)));
     }
 }

@@ -82,8 +82,7 @@ void Game::drawObjectiveProps(Canvas& g) const {
             const std::string hint = objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT]));
             const int hw = g.stringWidth(hint);
             const int y = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
-            g.setColor(RGBA(0, 0, 0, 150));
-            g.fillRoundRect(sx - hw / 2 - 14, y, hw + 28, 28, 14, 14);
+            hudPill(g, sx - hw / 2 - 14, y, hw + 28, 28, 14);
             g.setColor(RGBA(255, 214, 90));
             g.drawString(hint, sx - hw / 2, y + 19);
         }
@@ -211,8 +210,7 @@ void Game::drawLastEnemies(Canvas& g) const {
             const double xs[3] = {x - 11, x + 11, x};
             const double ys[3] = {top - 4, top - 4, top + 14};
             g.fillPolygon(xs, ys, 3);
-            g.setColor(RGBA(255, 255, 255, 220));
-            g.drawString(txt, x - g.stringWidth(txt) / 2.0, top - 10);
+            hudText(g, txt, x - g.stringWidth(txt) / 2.0, top - 10, RGBA(255, 255, 255, 235));   // on the view itself (#1163)
         } else {
             const double side = rel > 0 ? 1 : -1;
             const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30);
@@ -221,8 +219,7 @@ void Game::drawLastEnemies(Canvas& g) const {
             const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
             const double ys[3] = {y, y - 14, y + 14};
             g.fillPolygon(xs, ys, 3);
-            g.setColor(RGBA(255, 255, 255, 220));
-            g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30);
+            hudText(g, txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30, RGBA(255, 255, 255, 235));
         }
     }
 }
@@ -240,8 +237,7 @@ void Game::drawMirror(Canvas& g) const {
         g.fillRect(x - 2, y - 2, w + 4, 10);
         g.setColor(RGBA(255, 190, 70, 230));
         g.fillRect(x, y, static_cast<int>(w * mirrorProgress), 6);
-        g.setColor(RGBA(255, 255, 255, 220));
-        g.drawString("MIRROR", WIDTH / 2.0 - g.stringWidth("MIRROR") / 2.0, y - 6);
+        hudText(g, "MIRROR", WIDTH / 2.0 - g.stringWidth("MIRROR") / 2.0, y - 6, RGBA(255, 255, 255, 235));
     }
     const Vec2 e = eye();
     const double half = viewFov() / 2;
@@ -265,16 +261,14 @@ void Game::drawMirror(Canvas& g) const {
             const double xs[4] = {mx, mx + 9, mx, mx - 9};
             const double ys[4] = {top - 9, top, top + 9, top};
             g.fillPolygon(xs, ys, 4);
-            g.setColor(RGBA(255, 255, 255, alpha));
-            g.drawString(txt, mx - g.stringWidth(txt) / 2.0, top - 14);
+            hudText(g, txt, mx - g.stringWidth(txt) / 2.0, top - 14, RGBA(255, 255, 255, alpha));
         } else {
             const double side = rel > 0 ? 1 : -1;
             const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30), y = HEIGHT / 2.0;
             const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
             const double ys[3] = {y, y - 14, y + 14};
             g.fillPolygon(xs, ys, 3);
-            g.setColor(RGBA(255, 255, 255, alpha));
-            g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30);
+            hudText(g, txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30, RGBA(255, 255, 255, alpha));
         }
     }
 }
@@ -317,8 +311,7 @@ void Game::drawExtractionMarker(Canvas& g) const {
         const double xs[4] = {x, x + 12, x, x - 12};
         const double ys[4] = {top - 26, top - 14, top - 2, top - 14};
         g.fillPolygon(xs, ys, 4);
-        g.setColor(RGBA(255, 255, 255, 230));
-        g.drawString(txt, x - g.stringWidth(txt) / 2.0, top - 34);
+        hudText(g, txt, x - g.stringWidth(txt) / 2.0, top - 34, RGBA(255, 255, 255, 240));
     } else {
         const double side = rel > 0 ? 1 : -1;
         const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30);
@@ -327,7 +320,6 @@ void Game::drawExtractionMarker(Canvas& g) const {
         const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
         const double ys[3] = {y, y - 14, y + 14};
         g.fillPolygon(xs, ys, 3);
-        g.setColor(RGBA(255, 255, 255, 230));
-        g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4 - side * 30, y + 30);
+        hudText(g, txt, x - g.stringWidth(txt) / 2.0 - side * 4 - side * 30, y + 30, RGBA(255, 255, 255, 240));
     }
 }
