@@ -16275,7 +16275,9 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Plaster, 200, {2000, 2160, 1998, 2062, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
-        {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
+        // #1136 mesh manifest: wall 4 is the plastic variant. Body and two rim boxes replace
+        // the 92-triangle plank frame and its raised cap. The rims end flush at z=170.
+        {WallMat::Crate, 32, {1999, 2161, 1999, 2061, 0, 170}, bit(kPlastic)},
         {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
