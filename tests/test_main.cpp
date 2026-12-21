@@ -1466,6 +1466,25 @@ TEST(a_far_shot_through_a_wall_is_placed_only_roughly) {
     CHECK_MSG(close < 40, "a shot 200 units off in the open placed %.0f units out on average", close);
 }
 
+// Only a heavy hit stuns, and not twice in half a second: light automatic fire does not stun-lock (#839).
+TEST(light_hits_do_not_stun_and_heavy_hits_stun_once_per_cooldown) {
+    GameTest t;
+    t.setMap({});
+    Enemy& e = t.addEnemy(1000, 1800, 0, bal::Personality::Cautious);
+    e.health = e.maxHealth = 1000;
+    t.damage(e, 25);
+    CHECK(e.stun <= 0);
+    CHECK(e.flash > 0);
+    t.damage(e, 30);
+    CHECK(std::fabs(e.stun - 0.05) < 1e-9);
+    t.damage(e, 150);
+    CHECK(std::fabs(e.stun - 0.05) < 1e-9);   // still cooling down
+    e.stun = 0;
+    e.stunCd = 0;
+    t.damage(e, 150);
+    CHECK(std::fabs(e.stun - 0.25) < 1e-9);
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {

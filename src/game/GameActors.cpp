@@ -127,6 +127,7 @@ void Game::simulateEnemies(double dt) {
         e.muzzleT = std::max(0.0, e.muzzleT - dt);
         e.voiceCd -= dt;
         e.radioCd -= dt;
+        e.stunCd = std::max(0.0, e.stunCd - dt);
         e.heardAge += dt;
         e.lkpAge += dt;
         e.tacticT += dt;
@@ -1512,7 +1513,9 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     if (e.type == EnemyType::Sniper) {
         // One aimed shot at a time: the aim builds while he holds the target in his scope (the glint and the laser
         // show it), then a single heavy round; losing sight lets the aim fade.
-        if (onTarget && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
+        if (e.flash > 0) {
+            e.aimT = 0;   // any hit, stunning or not, throws him off his aim
+        } else if (onTarget && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
             e.aimT += dt;
             if (e.aimT >= bal::SNIPER_AIM_TIME) {
                 const double spread = bal::AIM_SPREAD * e.prof().aim * st.aim
@@ -1609,7 +1612,14 @@ bool Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.health -= damage;
     e.flash = 0.12;
     flinchEnemy(e, damage, fromX - e.x, fromY - e.y);
-    e.stun = std::max(e.stun, 0.12);
+    // (#839) Only a heavy hit staggers him, and not again for a moment: light automatic fire no longer keeps him
+    // from shooting back. Every hit still flinches him (above).
+    constexpr double kStunDamage = 30, kStunHeavy = 100, kStunMin = 0.05, kStunMax = 0.25, kStunCooldown = 0.5;
+    if (damage >= kStunDamage && e.stunCd <= 0) {
+        const double heavy = std::min(1.0, (damage - kStunDamage) / (kStunHeavy - kStunDamage));
+        e.stun = std::max(e.stun, kStunMin + (kStunMax - kStunMin) * heavy);
+        e.stunCd = kStunCooldown;
+    }
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.health <= 0) {
         killEnemy(e, headshot);
