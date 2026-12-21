@@ -7,6 +7,10 @@
 
 namespace w3d {
 
+// Weathered bare plate retains a diffuse contribution from surface dirt.
+// Corrugated sheet and vehicle finishes are coated dielectrics.
+inline constexpr float metalness(int mat) { return mat == kDiamond ? 0.85f : 0.0f; }
+
 // World units covered by one repeat of each material's texture (the procedural ones).
 inline constexpr float kScale[kMatCount] = {256, 128, 112, 300, 160, 200, 260, 64, 96, 48, 160,
                                      120, 120, 90, 128, 256, 128, 300, 100, 256, 1, 60, 140, 256};

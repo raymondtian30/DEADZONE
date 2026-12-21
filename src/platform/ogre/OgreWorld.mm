@@ -170,6 +170,25 @@ static bool writeCached(const std::string& path, const platform::Image& image) {
     return ok;
 }
 
+// Only split a packed JPEG when first needed or when the source changes.
+// Missing sources must fall back even if an older conversion is still cached.
+static bool cacheScanSurface(const std::filesystem::path& source, const std::string& base) {
+    const std::string prefix = ogrepaths::textureCache() + "/" + base;
+    const std::string xy = prefix + "_xy.png", roughPath = prefix + "_rough.png";
+    std::error_code ec;
+    const auto modified = std::filesystem::last_write_time(source, ec);
+    if (ec) return false;
+    auto current = [&](const std::string& path) {
+        return std::filesystem::last_write_time(path, ec) >= modified && !ec;
+    };
+    if (current(xy) && current(roughPath)) return true;
+    auto normal = platform::StbImages().decode(source.string());
+    if (!normal) return false;
+    platform::Image rough{normal->width, normal->height, {}};
+    matimages::unpackSurface(normal->pixels, rough.pixels);
+    return writeCached(xy, *normal) && writeCached(roughPath, rough);
+}
+
 std::string OgreWorld::paintedPhoto(const std::string& material) {
     const std::string file = material + "_painted.png";
     const std::string path = ogrepaths::textureCache() + "/" + file;
@@ -234,6 +253,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         const int mat = std::atoi(name.c_str() + std::strlen("world/mat/"));
         const bool photo = mat >= 0 && mat < w3d::kMatCount && w3d::kPhotoScale[mat] > 0;
         if (photo) {
+            db->setMetalness(w3d::metalness(mat));
             // OGRE's own loader (as in S11): a resource location for assets/textures, and the painted photos'
             // grey versions written once to build/ogre-textures.
             const std::string name = w3d::kMatName[mat];
@@ -276,7 +296,9 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         cutout();
     } else if (starts("world/model/") || starts("world/model-cutout/")) {
         const bool modelCutout = starts("world/model-cutout/");
-        const std::filesystem::path path = name.substr(modelCutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
+        std::string asset = name.substr(modelCutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
+        const bool packed = asset.rfind("packed/", 0) == 0;
+        const std::filesystem::path path = packed ? asset.substr(7) : asset;
         // The model's folder joins the resource group the first time one of its textures is used.
         const std::string folder = path.parent_path().string();
         auto& resources = Ogre::ResourceGroupManager::getSingleton();
@@ -286,6 +308,16 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         }
         db->setTexture(Ogre::PBSM_DIFFUSE, path.filename().string(), &clamp);
         db->setRoughness(0.7f);   // legacy: no normal map, gloss 0.3
+        if (packed) {
+            const std::string stem = path.stem().string();
+            const auto source = path.parent_path() / (stem.substr(0, stem.size() - 2) + "_n.jpg");
+            const std::string base = "dz_scan_" + stem;
+            if (cacheScanSurface(source, base)) {
+                db->setTexture(Ogre::PBSM_NORMAL, base + "_xy.png", &clamp);
+                db->setTexture(Ogre::PBSM_ROUGHNESS, base + "_rough.png", &clamp);
+                db->setRoughness(1.0f);
+            }
+        }
         if (modelCutout) cutout();
     } else {
         db->setRoughness(0.8f);

@@ -10,6 +10,18 @@
 
 namespace matimages {
 
+// FPSM stores OpenGL normal XY and linear roughness. The converter flipped
+// V for top-down textures, so +V now points opposite the source bitangent.
+inline void unpackSurface(std::vector<uint8_t>& normal, std::vector<uint8_t>& rough) {
+    rough.resize(normal.size());
+    for (size_t i = 0; i + 3 < normal.size(); i += 4) {
+        std::fill_n(&rough[i], 3, normal[i + 2]);
+        rough[i + 3] = 255;
+        normal[i + 1] = 255 - normal[i + 1];
+        normal[i + 2] = normal[i + 3] = 255;   // PBS reconstructs Z from XY
+    }
+}
+
 // RGBA8 in, RGBA8 out (same size). Luminance around its mean, contrast scaled by min(0.82 / mean, 1.5), centred
 // on 0.82: the game's vertex colour then sets the hue and brightness. Alpha becomes 255.
 inline std::vector<uint8_t> paintedAlbedo(const uint8_t* rgba, size_t pixels) {

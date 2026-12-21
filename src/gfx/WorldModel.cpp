@@ -14,7 +14,7 @@ namespace worldmodel {
 namespace {
 
 struct Part {
-    bool cut = false;
+    bool cut = false, packed = false;
     std::string color;
     std::vector<std::array<float, 8>> verts;
     std::vector<uint32_t> idx;
@@ -67,7 +67,8 @@ void supportCrown(Model& model) {
 
 std::map<std::string, Model> cache;
 std::vector<std::string> paths;
-std::map<std::string, int> pathIndex;
+std::vector<bool> packedLayers;
+std::map<std::pair<std::string, bool>, int> pathIndex;
 
 template<class T> bool read(std::ifstream& f, T& out) {
     return static_cast<bool>(f.read(reinterpret_cast<char*>(&out), sizeof(out)));
@@ -89,6 +90,7 @@ bool load(const std::string& path, Model& out) {
                 || nv > 2'000'000 || ni > 6'000'000 || ni % 3 || flags[0] > 1 || flags[1] > 1 || flags[2] > 1) return false;
         Part part;
         part.cut = flags[0] != 0;
+        part.packed = flags[1] != 0;
         part.color = base + "_" + std::to_string(k) + "_c." + (flags[2] ? "png" : "jpg");
         part.verts.resize(nv);
         part.idx.resize(ni);
@@ -103,18 +105,21 @@ bool load(const std::string& path, Model& out) {
     return true;
 }
 
-int textureIndex(const std::string& path) {
-    auto it = pathIndex.find(path);
+int textureIndex(const std::string& path, bool packed) {
+    const auto key = std::make_pair(path, packed);
+    auto it = pathIndex.find(key);
     if (it != pathIndex.end()) return it->second;
     const int index = static_cast<int>(paths.size());
     paths.push_back(path);
-    pathIndex[path] = index;
+    packedLayers.push_back(packed);
+    pathIndex[key] = index;
     return index;
 }
 
 } // namespace
 
 const std::vector<std::string>& texturePaths() { return paths; }
+bool hasPackedSurface(size_t layer) { return layer < packedLayers.size() && packedLayers[layer]; }
 
 namespace {
 thread_local std::vector<w3d::ModelPlacement>* recording = nullptr;
@@ -165,7 +170,7 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
     }
     for (const Part& part : model.parts) {
         if (solidOnly && part.cut) continue;
-        const int layer = textureIndex(part.color);
+        const int layer = textureIndex(part.color, part.packed);
         const uint32_t base = static_cast<uint32_t>(dst.v.size());
         dst.v.reserve(dst.v.size() + part.verts.size());
         for (auto p : part.verts) {
