@@ -333,12 +333,24 @@ struct Game::WallMeshBuilder {
         // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
         if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
             seg(A0, A1, 0, 5, game.wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
-            // Room dressing (picture rail, crown moulding, sockets, a switch, notices): on both faces of a plaster
+            // Carry the profile across window bays too. The coping projects two units
+            // into the room, so the crown must clear it to show below the ceiling.
+            const bool partition = game.wallMat[i] == WallMat::Plaster && outFace == 0;
+            if (partition || skin == 1) {
+                auto trim = [&](float lo, float hi, uint32_t colour, float depth) {
+                    if (partition) seg(A0, A1, lo, hi, colour, kPlastic, depth);
+                    else innerFace(outFace, A0, A1, lo, hi, colour, kPlastic, kSkin + depth);
+                };
+                const float ceiling = std::min(top, kH);
+                trim(0, 6, 0x69665f, 1.2f);
+                trim(6, 7, 0xb5afa3, 1.6f);
+                trim(ceiling - 7, ceiling - 5, 0xb4ada0, 1.6f);
+                trim(ceiling - 5, ceiling - 0.1f, 0xebe7df, 2.8f);
+            }
+            // Room dressing (picture rail, sockets, a switch, notices): on both faces of a plaster
             // partition, and on the plastered inner face of an outside wall. Never on a facade or round windows.
             auto dress = [&](auto put, float tp) {
                 put(A0, A1, tp - 12, tp - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
-                put(A0, A1, tp - 4, tp, 0xebe7df, kPlaster, 1.4f);            // crown moulding
-                put(A0, A1, tp - 5.2f, tp - 4, 0xd8d3c8, kPlaster, 0.8f);
                 // Power sockets low on the wall, a light switch near each end.
                 {
                     const float len0 = A1 - A0;
@@ -379,7 +391,6 @@ struct Game::WallMeshBuilder {
                     innerFace(outFace, a0, a1, z0, z1, c, mt, kSkin + grow);
                 }, std::min(top, kH));
             }
-            if (skin == 1) innerFace(outFace, A0, A1, 0, 5, 0x7a7870, kConcrete, kSkin + 0.7f);   // indoor skirting
         }
     }
 
@@ -1252,12 +1263,44 @@ void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
         for (size_t k = firstIdx; k < m.idx.size(); ++k) c.idx.push_back(m.idx[k] - static_cast<uint32_t>(first));
         return;   // (a tree or hedge is never a slope or a stair tread)
     }
-    WallMeshBuilder{*this, m, i, hiddenUpper}.append();
     const IRect& r = walls[i];
-    const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
-        return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
-    });
-    if (isSlope(i) || tread)
+    if (wallTint[i] & kTintStep) {
+        for (const Stair& st : stairs) {
+            if (!st.up || !st.rect.contains(r.x + r.width / 2, r.y + r.height / 2)) continue;
+            // Subdivide the eight scenery blocks only. The player and AI follow the same continuous ramp.
+            const bool alongX = st.rect.width > st.rect.height;
+            const float a = alongX ? r.x : r.y, c = alongX ? r.y : r.x;
+            const float run = (alongX ? r.width : r.height) * 0.5f;
+            const float width = alongX ? r.height : r.width;
+            const float top = wallHeight[i] * kH, rise = kH / 16;
+            auto slab = [&](float lo, float hi, float bottom, float z, uint32_t colour, w3d::Mat mat) {
+                if (alongX) m.box(lo, c, bottom, hi, c + width, z, colour, mat);
+                else m.box(c, lo, bottom, c + width, hi, z, colour, mat);
+            };
+            for (int k = 0; k < 2; ++k) {
+                const float edge = a + k * run, z = top - (1 - k) * rise;
+                slab(edge, edge + run, 0, z - 1, 0x908e88, w3d::kConcrete);
+                slab(edge + 2, edge + run, z - 1, z, 0xb6b2a8, w3d::kConcrete);
+                slab(std::max(edge - 0.5f, float(alongX ? st.rect.x : st.rect.y)), edge + 2,
+                     z - 1, z, 0x555854, w3d::kRubber);
+            }
+            for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
+            // Rail sections meet on the original block boundaries. Keep them inside the well
+            // so the adjacent floor mesh retains them when clipping its ceiling.
+            for (float side : {c + 3, c + width - 3}) {
+                const float end = a + 2 * run;
+                const float p[] = {alongX ? a : side, alongX ? side : a, top - 2 * rise + 58};
+                const float q[] = {alongX ? end : side, alongX ? side : end, top + 58};
+                m.limb(p, q, 1.6f, 1.6f, 8, 0x666961, w3d::kPlastic);
+                const float post = a + run * 0.5f;
+                m.cylinder(alongX ? post : side, alongX ? side : post, top - rise, top - 1.5f * rise + 58,
+                           1.1f, 6, 0x525550, w3d::kPlastic);
+            }
+            return;
+        }
+    }
+    WallMeshBuilder{*this, m, i, hiddenUpper}.append();
+    if (isSlope(i))
         for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
 }
 
@@ -1357,9 +1400,15 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
             };
             const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1, c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
             const float w = kDoorCasingW, p = kDoorCasingProud;
-            put(A0 - w, A0 + 0.5f, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);       // jambs
-            put(A1 - 0.5f, A1 + w, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);
+            put(A0 - w, A0 + 0.5f, c0 - p, c1 + p, 0, kDoorH - 0.5f, look.trim, look.trimMat);       // jambs
+            put(A1 - 0.5f, A1 + w, c0 - p, c1 + p, 0, kDoorH - 0.5f, look.trim, look.trimMat);
             put(A0 - w, A1 + w, c0 - p, c1 + p, kDoorH - 0.5f, kDoorH + w, look.trim, look.trimMat);   // head
+            // Stepped architrave, with a dark stop recessed behind the casing.
+            put(A0 - w - 1, A0 - 1, c0 - 2, c1 + 2, 0, kDoorH + 1, look.trim, look.trimMat);
+            put(A1 + 1, A1 + w + 1, c0 - 2, c1 + 2, 0, kDoorH + 1, look.trim, look.trimMat);
+            put(A0 - w - 1, A1 + w + 1, c0 - 2, c1 + 2, kDoorH + 1, kDoorH + w + 1, look.trim, look.trimMat);
+            put(A0 + 0.5f, A0 + 1.5f, c0, c1, 0, kDoorH, 0x433c34, kPlastic);
+            put(A1 - 1.5f, A1 - 0.5f, c0, c1, 0, kDoorH, 0x433c34, kPlastic);
             put(A0 + 0.5f, A1 - 0.5f, c0 - p, c1 + p, 0, 0.6f, 0x8a8478, kConcrete);   // threshold
             const int face = nb >= 0 && look.mat != kPlaster ? outdoorFace(static_cast<size_t>(nb)) : 0;
             if (face != 0) {

@@ -235,9 +235,11 @@ inline Texel texelOf(Mat m, int x, int y) {
             const float u = std::fmod(fx, 128.0f), v = std::fmod(fy, 128.0f);
             const bool grid = u < 4 || v < 4;
             const float speck = vnoise(fx, fy, 128, 45);
-            grey(grid ? 0.6f : 0.92f - 0.06f * (speck > 0.7f ? 1 : 0));
+            const float pore = clamp01((speck - 0.64f) * 4.0f);
+            const float grain = hashF(x, y, 46) - 0.5f;
+            grey(grid ? 0.6f : 0.93f + 0.09f * grain - 0.24f * pore);
             t.tint = grid ? 0.0f : 1.0f;
-            t.height = grid ? 0.2f : 0.6f;
+            t.height = grid ? 0.2f : 0.6f + 0.06f * grain - 0.19f * pore;
             t.gloss = 0.05f;
             break;
         }
@@ -280,8 +282,9 @@ inline Texel texelOf(Mat m, int x, int y) {
         }
         case kPlaster: {
             const float n = fbm(fx, fy, 16, 55, 5);
-            grey(0.94f + 0.06f * n);
-            t.height = 0.5f + 0.12f * n;
+            const float stipple = vnoise(fx, fy, 128, 56) - 0.5f;
+            grey(0.90f + 0.12f * n + 0.11f * stipple);
+            t.height = 0.5f + 0.12f * n + 0.16f * stipple;
             t.gloss = 0.08f;
             break;
         }

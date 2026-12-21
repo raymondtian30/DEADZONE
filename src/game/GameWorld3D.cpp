@@ -904,8 +904,9 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
         const IRect r = d.rect();
         // Inset across the thickness: an open leaf slides into the wall and must not share its faces.
         const bool thinX = r.width < r.height;
-        const float x0 = static_cast<float>(r.x) + (thinX ? 0.75f : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : 0.75f);
-        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? 0.75f : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : 0.75f);
+        const float inset = d.sealed ? 0.75f : std::min(3.0f, 0.25f * std::min(r.width, r.height));
+        const float x0 = static_cast<float>(r.x) + (thinX ? inset : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : inset);
+        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? inset : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : inset);
         if (d.sealed) {
             m.box(x0, y0, dz, x1, y1, dz + kDoorH, 0xa02a22, w3d::kDiamond);
         } else {
@@ -935,14 +936,26 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
                     }
                 }
             }
-            // A lever handle on both faces: a round rose on the stile and a lever reaching back toward the middle.
-            const float hz = dz + kDoorH * 0.5f;
-            if (alongX) {
-                m.box(x1 - 9, y0 - 1.2f, hz - 2.5f, x1 - 5, y1 + 1.2f, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
-                m.box(x1 - 17, y0 - 3, hz - 0.8f, x1 - 6, y1 + 3, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
-            } else {
-                m.box(x0 - 1.2f, y1 - 9, hz - 2.5f, x1 + 1.2f, y1 - 5, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
-                m.box(x0 - 3, y1 - 17, hz - 0.8f, x1 + 3, y1 - 6, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
+            // Mount hardware on each face independently so there is daylight behind the lever.
+            const float start = alongX ? x0 : y0, end = alongX ? x1 : y1;
+            for (float side : {-1.0f, 1.0f}) {
+                const float face = alongX ? (side < 0 ? y0 : y1) : (side < 0 ? x0 : x1);
+                auto fitting = [&](float a, float b, float depth, float proud, float z, float h, uint32_t rgb) {
+                    const float lo = face + side * (side < 0 ? proud : depth);
+                    const float hi = face + side * (side < 0 ? depth : proud);
+                    if (alongX) m.box(a, lo, z, b, hi, z + h, rgb, w3d::kPlastic, 0, false);
+                    else m.box(lo, a, z, hi, b, z + h, rgb, w3d::kPlastic, 0, false);
+                };
+                for (float f : {0.14f, 0.5f, 0.86f}) {
+                    const float z = dz + kDoorH * f;
+                    fitting(start + 1.5f, start + 5, 0, 0.5f, z - 3, 6, 0x797975);
+                    fitting(start + 1.5f, start + 2.7f, 0.5f, 1.7f, z - 3.5f, 7, 0xbab9ae);
+                }
+                if (d.barricaded) continue;
+                const float hz = dz + kDoorH * 0.5f;
+                fitting(end - 9, end - 5, 0, 0.9f, hz - 5, 8, 0x696b69);
+                fitting(end - 8, end - 6, 0.9f, 4.5f, hz - 1, 2, 0xaaa9a2);
+                fitting(end - 17, end - 6, 4.5f, 5.8f, hz - 0.8f, 1.6f, 0xd0d0c8);
             }
         }
     }

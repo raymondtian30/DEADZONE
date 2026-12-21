@@ -16270,7 +16270,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
     const Example examples[] = {
         {WallMat::Concrete, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kConcrete)},
         {WallMat::Brick, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kBrick) | bit(kConcrete)},
-        {WallMat::Plaster, 200, {2000, 2160, 1998, 2062, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
+        {WallMat::Plaster, 222, {2000, 2160, 1997.2f, 2062.8f, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
         {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
         {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
         {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
@@ -16528,9 +16528,15 @@ TEST(doorways_are_framed_in_their_own_wall) {
     worldsprites::doors(leaf, {Door(800, 900, 100, 20, 100, 0)}, 0);
     size_t panels = 0, lever = 0;
     for (const Vert& v : leaf.v) {
-        panels += v.mat == kPlanks && (v.y < 900.75f - 0.5f || v.y > 919.25f + 0.5f) && v.z > 5;
+        panels += v.mat == kPlanks && (v.y < 903 - 0.5f || v.y > 917 + 0.5f) && v.z > 5;
         lever += v.mat == kPlastic && (v.y <= 897.76f || v.y >= 922.24f);
     }
+    CHECK(std::any_of(leaf.v.begin(), leaf.v.end(), [](const Vert& v) {
+        return v.x < 805 && v.mat == kPlastic && v.y < 902;
+    }));
+    CHECK(std::all_of(leaf.v.begin(), leaf.v.end(), [](const Vert& v) {
+        return v.mat != kPlanks || (v.y > 902 && v.y < 918);
+    }));
     CHECK_MSG(panels >= 16 && lever >= 8, "leaf panels %zu, lever %zu", panels, lever);
 }
 
@@ -20480,6 +20486,17 @@ TEST(ogre_ground_marks_follow_hills_and_keep_visible_floors_separate) {
             return v.nz > 0.5f && v.paintSurface == w3d::PaintSurface::Floor;
         });
         CHECK(receives == tread);
+        if (tread) {
+            const float top = t.wallH(i) * cfg::WALL_WORLD_HEIGHT;
+            for (float z : {top, top - float(cfg::WALL_WORLD_HEIGHT / 16)}) {
+                CHECK(std::any_of(step.v.begin(), step.v.end(), [&](const auto& v) {
+                    return v.nz > 0.9f && v.mat == w3d::kRubber && std::fabs(v.z - z) < 0.01f;
+                }));
+            }
+            CHECK(std::any_of(step.v.begin(), step.v.end(), [&](const auto& v) {
+                return v.z > top + 50 && v.paintSurface == w3d::PaintSurface::None;
+            }));
+        }
         foundTread |= tread;
     }
     CHECK(foundTread);
