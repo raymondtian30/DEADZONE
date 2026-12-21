@@ -4020,6 +4020,40 @@ TEST(a_downward_round_stops_at_the_floor_and_leaves_a_divot) {
     }
 }
 
+TEST(a_downward_round_throws_a_spray_from_the_ground) {
+    GameTest t;
+    t.setMap({});
+    t.setWet(false);
+    t.placePlayer(1000, 900, 0);
+    t.particles().clear();
+    Bullet b(1000, 1000, 0);
+    b.height01 = 0.1;
+    b.vVel = -2;
+    t.bullets().push_back(b);
+    t.run(0.1);
+    CHECK(t.bullets().empty());
+    CHECK(t.holes().size() == 1);
+    CHECK(!t.particles().empty());
+    bool chips = false, dust = false;
+    for (const Particle& p : t.particles()) {
+        dust = dust || p.dust;
+        chips = chips || (p.fragment == Fragment::Stone && p.gravity > 0 && p.height01 < 0.5);
+    }
+    CHECK(chips && dust);   // grey chips and a small pale puff from the street
+    // Over the particle cap the spray is skipped, while the divot still goes down.
+    t.particles().clear();
+    for (int i = 0; i < 601; i++) {
+        t.particles().emplace_back(100, 100, 0, 0, 5.0, RGBA(1, 2, 3), 1);
+    }
+    Bullet c(1000, 1000, 0);
+    c.height01 = 0.1;
+    c.vVel = -2;
+    t.bullets().push_back(c);
+    t.run(0.1);
+    CHECK(t.bullets().empty());
+    CHECK(t.particles().size() == 601);
+}
+
 TEST(bullet_holes_take_the_look_of_what_they_are_in) {
     GameTest t;
     t.setMap({{1500, 600, 60, 800}, {1700, 600, 60, 800}});
