@@ -1941,6 +1941,12 @@ private:
         double t, volume, pitch;
     };
     std::vector<PendingSound> pendingSounds_;
+    // Distant fire is heard late (#02): the source is held until its sound has crossed the distance, then playAt runs.
+    struct PendingAt {
+        SampleId id;
+        double t, x, y, volume, range, pitch;
+    };
+    std::vector<PendingAt> pendingAt_;
     void updatePendingSounds(double dt);
     std::array<float, ambient::BED_COUNT> ambientBedLevels() const;   // the ambient beds for here and now (#169)
     const char* ambientEventName() const;

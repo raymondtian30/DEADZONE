@@ -115,6 +115,7 @@ void Game::onMapBuilt() {
 
 void Game::resetRound() {
     pendingSounds_.clear();
+    pendingAt_.clear();
     crouchLatch_ = sprintLatch_ = leanLeftLatch_ = leanRightLatch_ = false;   // a new round starts standing (#74)
     aimLatched = false;
     resetHeli();
