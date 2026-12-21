@@ -681,12 +681,13 @@ double lerpStep(double t, double a, double b, double v0, double v1) {
     return v0 + (v1 - v0) * f * f * (3 - 2 * f);
 }
 
-// Magazine-fed guns: the support hand reaches to the magazine, pulls it out and drops it, brings a fresh one up
-// from the belt and seats it, then returns to the handguard.
+// Magazine-fed guns: the support hand reaches to the magazine, pulls it out, takes it down out of view, brings a
+// fresh one up from the belt and seats it, then returns to the handguard. The magazine never leaves the hand: the old
+// one is swapped for the fresh one at the bottom of the path, below the screen.
+constexpr double kMagSwapDrop = 52.0;   // cm
 struct MagReload {
-    double drop = 0;      // how far the magazine (and the hand holding it) is below its seat, cm
-    bool magShown = true; // false for the moment between dropping the old one and the new one appearing
-    double hand = 0;      // 0 hand on the handguard .. 1 hand on the magazine
+    double drop = 0;   // how far the magazine (and the hand holding it) is below its seat, cm
+    double hand = 0;   // 0 hand on the handguard .. 1 hand on the magazine
 };
 
 MagReload magReload(double t) {
@@ -698,16 +699,36 @@ MagReload magReload(double t) {
     if (t < 0.38) {
         r.drop = lerpStep(t, 0.18, 0.38, 0, 10);
     } else if (t < 0.5) {
-        r.drop = lerpStep(t, 0.38, 0.5, 10, 28);
-    } else if (t < 0.58) {
-        r.drop = lerpStep(t, 0.5, 0.58, 28, 24);
-        r.magShown = false;
+        r.drop = lerpStep(t, 0.38, 0.5, 10, kMagSwapDrop);
     } else if (t < 0.7) {
-        r.drop = lerpStep(t, 0.58, 0.7, 24, 14);
+        r.drop = lerpStep(t, 0.5, 0.7, kMagSwapDrop, 14);
     } else {
         r.drop = lerpStep(t, 0.7, 0.84, 14, 0);
     }
     return r;
+}
+
+// Where a long gun's magazine has moved to, `drop` cm along its way out (cm, game axes). One that hangs under the
+// gun comes straight down; one that lies on top of it (the P90's) lifts off and goes out to the left to get past.
+V3 magPath(double drop, bool onTop) {
+    if (!onTop) {
+        return {0, -drop, 0};
+    }
+    return {-9.0 * std::min(1.0, drop / 6.0), drop < 6.0 ? drop * 0.6 : 3.6 - (drop - 6.0) * 1.2, 0};
+}
+
+// The bounds of the polygons added since `from`: what the reloading hand carries (Result::heldLo / heldHi).
+void noteHeld(const m3::Model& m, size_t from, Result& out) {
+    out.held = from < m.polys.size();
+    out.heldLo = {1e9, 1e9, 1e9};
+    out.heldHi = {-1e9, -1e9, -1e9};
+    for (size_t i = from; i < m.polys.size(); i++) {
+        for (int k = 0; k < m.polys[i].n; k++) {
+            const V3& q = m.polys[i].p[k];
+            out.heldLo = {std::min(out.heldLo.x, q.x), std::min(out.heldLo.y, q.y), std::min(out.heldLo.z, q.z)};
+            out.heldHi = {std::max(out.heldHi.x, q.x), std::max(out.heldHi.y, q.y), std::max(out.heldHi.z, q.z)};
+        }
+    }
 }
 
 // The ammo check's marks on a magazine pulled part way out (Params::checkRounds): the top rounds at the feed lips
@@ -779,7 +800,14 @@ ShellReload shellReload(double t, int shells, double from, double to, double bac
     }
     // From the port (below the receiver) to the belt (low, back and to the left).
     r.px = -9.0 * at;
-    r.py = -14.0 * at;
+    // ... the hand going up with the shell as it pushes it home, and easing back down after.
+    r.py = -24.0 * at + r.shellPush;
+    if (shells > 0 && t >= from && t <= to && to > from) {
+        const double u = std::max(0.0, std::min(0.9999, (t - from) / (to - from))) * shells;
+        if (u >= 1.0 && u - std::floor(u) < 0.2) {
+            r.py += 3.2 * (1.0 - lerpStep(u - std::floor(u), 0.0, 0.2, 0, 1));
+        }
+    }
     r.pz = -8.0 * at;
     return r;
 }
@@ -1562,7 +1590,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     // ---- magazine ----
     const MagReload mr = s.mag == 5 ? MagReload{} : magReload(p.reload);
     const double md = mr.drop;   // the magazine rides down with the reloading hand
-    if (mr.magShown) {
+    const size_t mag0 = b.M.polys.size();
     switch (s.mag) {
         case 0: {
             // STANAG: a gentle curve forward; the extended one is the same curve carried on.
@@ -1662,6 +1690,8 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             default: break;
         }
     }
+    if (p.reload >= 0 && s.mag != 5) {
+        noteHeld(b.M, mag0, out);
     }
 
     // ---- upper receiver ----
@@ -1925,13 +1955,17 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.M.append(cg->body);
         b.bodyEnd = b.M.polys.size();
         const attachmodel::Part* drum = fitted(p, attach::MAG) == attach::DRUM_MAG ? fileAttach(attach::DRUM_MAG) : nullptr;
-        if (mr.magShown && drum != nullptr && cg->hasMag) {
+        const size_t fileMag0 = b.M.polys.size();
+        size_t onMag0 = fileMag0;
+        if (drum != nullptr && cg->hasMag) {
             // A drum: its feed tower in the well (its top at the magazine's feed lips), dropping out the same way.
             SkinScope skin(b, p, attach::MAG);
             addPart(b, *drum, Mat3{}, 0, cg->magTopY - md, cg->magTopZ);
-        } else if (mr.magShown && (cg->hasMag || cg->hasMagExt)) {
+        } else if (cg->hasMag || cg->hasMagExt) {
             // Drops out and goes back in with the reloading hand; the extended one when it is fitted and modelled.
-            b.M.appendXf(extMag && cg->hasMagExt ? cg->magExt : cg->mag, Mat3{}, B::v(0, -md, 0));
+            const V3 off = magPath(md, cg->magTopY > 1.0);
+            b.M.appendXf(extMag && cg->hasMagExt ? cg->magExt : cg->mag, Mat3{}, B::v(off.x, off.y, off.z));
+            onMag0 = b.M.polys.size();   // rounds and marks drawn on it: moved with it below
             if (p.checkRounds >= 0 && md > 0.6 && cg->hasMag && cg->magProfile.size() > 4 && s.mag != 3 && s.mag != 5) {
                 // The ammo check on the model's own magazine: witness holes down its measured sides.
                 const double caseLen = s.mag == 4 ? 5.2 : s.mag == 2 ? 2.0 : 4.0;
@@ -1955,6 +1989,17 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                     b.cyl(x, y, z0 + caseLen, x, y, z0 + caseLen * 1.42, r * 0.92, r * 0.25, 12, RGBA(178, 98, 58));
                 }
             }
+        }
+        if (cg->magTopY > 1.0 && drum == nullptr && (cg->hasMag || cg->hasMagExt)) {
+            const V3 off = magPath(md, true), shift = B::v(off.x, off.y + md, off.z);
+            for (size_t i = onMag0; i < b.M.polys.size(); i++) {
+                for (int k = 0; k < b.M.polys[i].n; k++) {
+                    b.M.polys[i].p[k] = b.M.polys[i].p[k] + shift;
+                }
+            }
+        }
+        if (p.reload >= 0 && s.mag != 5) {
+            noteHeld(b.M, fileMag0, out);
         }
         if (cg->hasPump) {
             b.M.appendXf(cg->pump, Mat3{}, B::v(0, 0, -p.pump));   // the forend racks back with each pump
@@ -2354,20 +2399,29 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             hdy = sr.hand * (py + sr.py + 4.4);
             hdz = sr.hand * (pz + sr.pz - hz);
             if (sr.shell) {
-                const double sx = -1.2 + hdx + 0.5, sy = -4.4 + hdy + 3.4 + sr.shellPush, sz = hz + hdz + 0.5;
+                const size_t shell0 = b.M.polys.size();
+                const double sx = -1.2 + hdx + 0.5, sy = -4.4 + hdy + 3.4, sz = hz + hdz + 0.5;
                 b.cyl(sx, sy, sz - 3.2, sx, sy, sz + 2.4, 1.05, 1.05, 8, RGBA(168, 44, 38), 1);
                 b.cyl(sx, sy, sz - 3.6, sx, sy, sz - 2.4, 1.1, 1.1, 8, RGBA(196, 160, 70), 1);
+                noteHeld(b.M, shell0, out);
             }
         } else if (p.reload >= 0) {
             const MagReload mr2 = magReload(p.reload);
             away = mr2.hand;
             const double magZ = s.mag == 3 ? 5.0 : s.mag == 2 ? 4.5 : s.mag == 4 ? 4.8 : s.mag == 1 ? 8.0 : 6.5;
-            hdx = mr2.hand * 2.4;
-            hdy = mr2.hand * (-13.0 - mr2.drop + 4.4);
-            hdz = mr2.hand * ((cg && cg->hasMag ? cg->magTopZ : magZ) - 1.0 - hz);   // the model's magazine
+            double px = 1.2, py = -13.0 - mr2.drop, pz = (cg && cg->hasMag ? cg->magTopZ : magZ) - 1.0;
+            if (out.held) {   // on the magazine, whatever its size and wherever it sits (cm)
+                px = std::clamp(px, out.heldLo.x / kCm - 1.0, out.heldHi.x / kCm + 1.0);
+                py = std::clamp(py, out.heldLo.y / kCm - 2.0, out.heldHi.y / kCm);
+                pz = std::clamp(pz, out.heldLo.z / kCm, out.heldHi.z / kCm);
+            }
+            hdx = mr2.hand * (px + 1.2);
+            hdy = mr2.hand * (py + 4.4);
+            hdz = mr2.hand * (pz - hz);
         }
         const double hx = -1.2 + hdx, hy = -4.4 + hdy;
         hz += hdz;
+        out.supportHand = B::v(hx, hy, hz);
         // Support hand: palm under the handguard, fingers curling up the side.
         b.oval(hx, hy, hz, 3.75, 1.85, 5.0, gl, sLayer);
         gloveMesh(b, {hx - 2.55, hy + 1.05, hz}, {0,0,-1}, {-1,0,0}, {0,1,0}, gl, sLayer);
@@ -2404,6 +2458,35 @@ struct RevolverReload {
         return {kPivotX + dx * c - dy * s, kPivotY + dx * s + dy * c};
     }
 };
+// Where chamber k sits in the shut cylinder, cm (a model-file revolver: its own ring, align.txt cyl_y / chamber_r).
+std::pair<double, double> revolverChamber(int k, const HandGun* hgun) {
+    const double ringY = hgun ? hgun->cylY : 0.6, ringR = hgun ? hgun->chamberR : 2.65;
+    const double a = k * 3.14159265 / 3;
+    return {ringR * std::cos(a) * (hgun ? 1.0 : 0.98), ringY + ringR * 1.02 * std::sin(a)};
+}
+// The round going into its chamber, as an offset (cm) from seated: fetched low and behind, up to the chamber's line,
+// then pushed home. It is in the hand from kRoundInHand on; before that the hand is on its way down to the belt.
+constexpr double kRoundInHand = 0.25;
+V3 revolverRoundOffset(double loadF) {
+    const double up = lerpStep(loadF, kRoundInHand, 0.7, 0, 1), in = lerpStep(loadF, 0.68, 1.0, 0, 1);
+    return {-1.5 * (1 - up), -7.0 * (1 - up), -4.5 * (1 - in)};
+}
+// The palm while loading (cm): the thumb and first finger pinch the round's head, so the palm sits below and left of
+// it. `cup` is the palm on the open cylinder, where the first round's fetch starts from.
+V3 revolverLoadPalm(const RevolverReload& rr, const HandGun* hgun, V3 cup) {
+    auto pinch = [&](int k, V3 off) {
+        const auto c = revolverChamber(k, hgun);
+        const auto s = rr.swingPoint(c.first, c.second);
+        return V3{s.first + off.x - 1.8, s.second + off.y - 3.0, 3.05 + off.z + 3.0};
+    };
+    if (rr.loadF >= kRoundInHand) {
+        return pinch(rr.loading, revolverRoundOffset(rr.loadF));
+    }
+    const V3 from = rr.loaded > 0 ? pinch(rr.loading - 1, {0, 0, 0}) : cup;
+    const V3 to = pinch(rr.loading, revolverRoundOffset(kRoundInHand));
+    return from + (to - from) * lerpStep(rr.loadF, 0.0, kRoundInHand, 0, 1);
+}
+
 RevolverReload revolverReload(const Params& p) {
     RevolverReload r;
     const double t = p.reload;
@@ -2491,7 +2574,8 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const MagReload mr = revolver ? MagReload{} : magReload(p.reload);
     const double pd = mr.drop;
     const double extra = machine ? magLen + (extMag ? 6.0 : 0.0) : magLen;
-    if (mr.magShown && !revolver) {
+    const size_t mag0 = b.M.polys.size();
+    if (!revolver) {
         if (pd > 0.05) {
             b.tube(0, {gBottom, gripAt(gripLen + pd, 0)}, 1.5, 2.0, RGBA(28, 29, 33), RGBA(70, 72, 80), 0);   // the magazine body clear of the grip
         }
@@ -2500,7 +2584,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
                    RGBA(28, 29, 33), RGBA(70, 72, 80), machine ? 2.4 : 0);
         }
     }
-    if (!revolver && mr.magShown && p.checkRounds >= 0 && pd > 0.6) {
+    if (!revolver && p.checkRounds >= 0 && pd > 0.6) {
         // The ammo check: witness holes on the part of the magazine out of the grip (its top is still inside).
         auto at = [&](double t) -> std::array<double, 3> {
             const auto m = gripAt(gripLen + 0.4 + t * std::max(0.5, pd - 0.8), 0);
@@ -2510,9 +2594,10 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     }
     const double baseU = gripLen + pd + (revolver ? 0.0 : extra);
     if (!revolver) {
-        if (mr.magShown) {
-            const auto m = gripAt(baseU + 0.3, 0);   // the magazine's floorplate, one flat piece square to the grip
-            b.boxR(0, m.first, m.second, 1.95, 0.6, 3.0, -14, 0, 0, RGBA(14, 15, 17));
+        const auto m = gripAt(baseU + 0.3, 0);   // the magazine's floorplate, one flat piece square to the grip
+        b.boxR(0, m.first, m.second, 1.95, 0.6, 3.0, -14, 0, 0, RGBA(14, 15, 17));
+        if (p.reload >= 0) {
+            noteHeld(b.M, mag0, out);
         }
     } else {
         const auto m = gripAt(gripLen, 0);        // a revolver's butt cap
@@ -2586,7 +2671,6 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         // come out of their chambers and fall, a fresh round goes into each empty chamber one at a time, and the
         // cylinder swings shut (revolverReload).
         const RevolverReload rr = revolverReload(p);
-        const double ringY = hgun ? hgun->cylY : 0.6, ringR = hgun ? hgun->chamberR : 2.65;
         auto swung = [&](double x, double y) { return rr.swingPoint(x, y); };
         {
             const auto c = swung(0, 0.6);
@@ -2595,16 +2679,15 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         const RGBA brass(196, 160, 70), spentBrass(150, 118, 56), lead(150, 150, 156);
         for (int k = 0; k < 6; k++) {
             const double a = k * 3.14159265 / 3;
-            // On a model-file revolver the rounds sit in its own chambers (align.txt cyl_y / chamber_r).
-            const double cxk = ringR * std::cos(a) * (hgun ? 1.0 : 0.98), cyk = ringY + ringR * 1.02 * std::sin(a);
+            const auto seatXY = revolverChamber(k, hgun);
             {
-                const auto f = swung(ringR * std::cos(a) * 0.98, 0.6 + ringR * 1.02 * std::sin(a));
+                const auto f = swung(2.65 * std::cos(a) * 0.98, 0.6 + 2.65 * 1.02 * std::sin(a));
                 b.box(f.first - 0.4, f.second - 0.4, 3, f.first + 0.4, f.second + 0.4, 10.4, RGBA(36, 38, 44));   // flutes
             }
             if (p.reload < 0 || (rr.swing <= 0 && rr.loading < 0)) {
                 continue;   // shut, the rounds are inside it (the gun is as it is out of a reload)
             }
-            const auto ch = swung(cxk, cyk);
+            const auto ch = swung(seatXY.first, seatXY.second);
             keep([&] {
                 // A case (and, for a live round, its bullet) lying along the bore with its head at z.
                 auto round = [&](double x, double y, double z, bool live, int layer) {
@@ -2620,9 +2703,12 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
                 } else if (k < rr.live + rr.loaded) {
                     round(ch.first, ch.second, seat, true, 0);                     // loaded this reload
                 } else if (k == rr.loading) {
-                    // In from the hand below and behind, lined up with the chamber, then pushed home.
-                    const double up = lerpStep(rr.loadF, 0.0, 0.6, 0, 1), in = lerpStep(rr.loadF, 0.55, 1.0, 0, 1);
-                    round(ch.first - 1.5 * (1 - up), ch.second - 7.0 * (1 - up), seat - 4.5 * (1 - in), true, 1);
+                    if (rr.loadF >= kRoundInHand) {   // (before that it is still on the belt)
+                        const V3 off = revolverRoundOffset(rr.loadF);
+                        const size_t round0 = b.M.polys.size();
+                        round(ch.first + off.x, ch.second + off.y, seat + off.z, true, 1);
+                        noteHeld(b.M, round0, out);
+                    }
                 } else if (rr.caseFall < 1) {
                     // A spent case: pushed back out of its chamber by the ejector star, then dropping away.
                     const double fall = rr.caseFall;
@@ -2807,9 +2893,13 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             const V3 axis = B::v(0, hgun->cylY, 0);
             const V3 spinT = axis - spin.mul(axis);
             b.M.appendXf(hgun->part[kCylinder], r * spin, r.mul(spinT) + pivot - r.mul(pivot));
-        } else if (mr.magShown) {
+        } else {
+            const size_t fileMag0 = b.M.polys.size();
             const int mk = extMag && hgun->has[kHMagExt] ? kHMagExt : kHMag;
             b.M.appendXf(hgun->part[mk], Mat3{}, B::v(0, -pd * std::cos(kLean), -pd * std::sin(kLean)));   // down the grip
+            if (p.reload >= 0) {
+                noteHeld(b.M, fileMag0, out);
+            }
         }
         b.M.polys.insert(b.M.polys.end(), keepPolys.begin(), keepPolys.end());
     }
@@ -2840,12 +2930,25 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             hdx = h * -2.9;
             hdy = h * 7.9;
             hdz = h * 7.4;
-            // For each round: down to the belt for it, then up to the chamber with it.
+            // For each round: down to the belt for it, then up to the chamber with it, pinched in the fingers.
             const RevolverReload rr = revolverReload(p);
+            const V3 base{-1.6, -11.4, -0.4}, cup = base + V3{-2.9, 7.9, 7.4};
+            V3 palm = cup;
             if (rr.loading >= 0) {
-                hdy -= 3.5 * std::sin(std::min(1.0, rr.loadF / 0.6) * 3.14159265);
-                hdz -= 2.0 * std::sin(std::min(1.0, rr.loadF / 0.6) * 3.14159265);
+                palm = revolverLoadPalm(rr, hgun, cup);
+            } else if (rr.loaded > 0) {
+                // The last round is in: from its chamber back to the cylinder, to swing it shut.
+                RevolverReload last = rr;
+                last.loading = rr.live + rr.loaded - 1;
+                last.loaded = rr.loaded - 1;
+                last.loadF = 1.0;
+                const double to = p.shellTo, k = lerpStep(p.reload, to, to + (1 - to) * 0.3, 0, 1);
+                const V3 from = revolverLoadPalm(last, hgun, cup);
+                palm = from + (cup - from) * k;
             }
+            hdx = h * (palm.x - base.x);
+            hdy = h * (palm.y - base.y);
+            hdz = h * (palm.z - base.z);
         } else {
             const auto tgt = gripAt(gripLen + 1.5 + pd, 0);
             hdx = h * 1.6;
@@ -2853,6 +2956,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             hdz = h * (tgt.second + 0.4);
         }
     }
+    out.supportHand = B::v(-1.6 + hdx, -11.4 + hdy, -0.4 + hdz);
     b.oval(-1.6 + hdx, -11.4 + hdy, -0.4 + hdz, 3.0, 1.5, 2.9, gl, sLayer);
     gloveMesh(b, {-2.5 + hdx, -10.5 + hdy, 0.1 + hdz}, {0,0,-1}, {-1,0,0}, {0,1,0}, gl, sLayer);
     forearm(b, {}, -3.0 + hdx, -13.0 + hdy, -2.0 + hdz, -12.0, -22.0, -26.0, 2.5, 3.4, sl, gl, sLayer);
