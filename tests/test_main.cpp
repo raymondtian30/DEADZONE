@@ -16621,6 +16621,60 @@ TEST(scanned_world_models_load_with_uvs_and_lod) {
     CHECK(trunkSolid);
 }
 
+TEST(a_missing_lod_model_falls_back_to_the_full_model) {
+    const auto writeModel = [](const std::string& p, bool trailingByte) {
+        std::ofstream f(p, std::ios::binary);
+        auto put = [&](const void* data, std::size_t n) {
+            f.write(static_cast<const char*>(data), static_cast<std::streamsize>(n));
+        };
+        const char magic[4] = {'F', 'P', 'S', 'M'};
+        const uint32_t version = 1, count = 1, nv = 3, ni = 3;
+        const float size[3] = {10, 10, 10};
+        const uint8_t flags[4] = {0, 0, 0, 0};
+        const float verts[3][8] = {
+            {0, 0, 0, 0, 0, 1, 0, 0},
+            {10, 0, 0, 0, 0, 1, 1, 0},
+            {0, 10, 0, 0, 0, 1, 0, 1},
+        };
+        const uint32_t idx[3] = {0, 1, 2};
+        put(magic, 4);
+        put(&version, 4);
+        put(&count, 4);
+        put(size, 12);
+        put(flags, 4);
+        put(&nv, 4);
+        put(&ni, 4);
+        put(verts, sizeof verts);
+        put(idx, sizeof idx);
+        if (trailingByte) {
+            const char extra = 0;
+            put(&extra, 1);
+        }
+    };
+    const std::string path = "build/test_model_no_lod.mdl";
+    const std::string trailing = "build/test_model_trailing.mdl";
+    std::remove("build/test_model_no_lod_lod.mdl");
+    writeModel(path, false);
+    writeModel(trailing, true);
+    w3d::MeshData full, far;
+    float got[3] = {};
+    CHECK(worldmodel::modelSize(path, got));
+    CHECK(got[0] == 10 && got[1] == 10 && got[2] == 10);
+    CHECK(worldmodel::append(full, path, 0, 0, 0, 10, 10, 10));
+    // No _lod.mdl beside it: a far placement keeps the full model instead of vanishing.
+    CHECK(worldmodel::append(far, path, 0, 0, 0, 10, 10, 10, true));
+    CHECK(!full.idx.empty() && far.idx.size() == full.idx.size());
+    // A file that cannot be read is refused each time.
+    CHECK(!worldmodel::append(far, "build/test_model_missing.mdl", 0, 0, 0, 1, 1, 1));
+    CHECK(!worldmodel::append(far, "build/test_model_missing.mdl", 0, 0, 0, 1, 1, 1));
+    // A trailing byte is a bad file, not a good model.
+    w3d::MeshData bad;
+    CHECK(!worldmodel::append(bad, trailing, 0, 0, 0, 10, 10, 10));
+    CHECK(bad.v.empty());
+    std::remove(path.c_str());
+    std::remove(trailing.c_str());
+}
+
 TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
     w3d::MeshData m;
     m.ellipsoid(0, 0, 10, 5, 4, 3, 8, 5, 0xffffff, w3d::kPlastic);
