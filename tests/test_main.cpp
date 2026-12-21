@@ -18486,6 +18486,32 @@ TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
     std::remove(path.c_str());
 }
 
+// A settings file from a newer build is read (its known settings work) but never written back over: that would
+// drop the keys this build does not know (#812).
+TEST(a_newer_builds_settings_file_is_read_but_never_written_over) {
+    const std::string path = "build/test_settings_newer.txt";
+    {
+        std::ofstream out(path);
+        out << "settings_version " << (settings::kSettingsVersion + 1) << "\n"
+            << "mouse_sens 1.3\n"
+            << "future_setting 7\n";
+    }
+    settings::Settings st;
+    CHECK(st.load(path));
+    CHECK(st.fromNewerBuild() && st.fileVersion == settings::kSettingsVersion + 1);
+    CHECK(st.mouseSens == 1.3);                 // its known settings are still read
+    CHECK(!st.save(path));                      // the newer build's file is left alone
+    std::ifstream in(path);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text == "settings_version " + std::to_string(settings::kSettingsVersion + 1) +
+                 "\nmouse_sens 1.3\nfuture_setting 7\n");
+    std::remove(path.c_str());
+    // A current file is not read-only.
+    settings::Settings now;
+    CHECK(now.save(path) && now.load(path) && !now.fromNewerBuild() && now.save(path));
+    std::remove(path.c_str());
+}
+
 TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {
     // Standing on a crate puts the eye inside the crate's footprint: the crate itself must not count as cover
     // between the player and every soldier (the heli's men vanished until the player stepped down).
