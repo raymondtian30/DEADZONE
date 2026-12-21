@@ -1090,7 +1090,7 @@ struct GameTest {
     std::array<float, ambient::BED_COUNT> ambientBeds() const { return game.ambientBedLevels(); }
     void setEnvironment(int time, int weather) { game.envResolved = {time, weather}; game.envLook = env::look(game.envResolved); }
     void setIndoorMix(double v) { game.rainIndoor = v; }
-    const env::Look& envLook() { return game.envLook; }
+    env::Look& envLook() { return game.envLook; }
     void noise(double db) { game.playerNoise(db, sound::Category::Footstep, "TEST"); }
     void utilKey(int idx) { game.utilityKey(idx); }
     void release() { game.releaseTrigger(); }

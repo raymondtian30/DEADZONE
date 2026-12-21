@@ -6,6 +6,7 @@
 // decode reads back brighter (128 -> 188), a doubled one darker (128 -> 55). Plain C++ for the headless suite.
 
 #include "OgreSpace.h"
+#include "core/ToneMap.h"
 #include "WorldFog.h"
 
 #include <algorithm>
@@ -14,6 +15,13 @@
 #include <string>
 
 namespace colourramp {
+
+// The lighting check uses an unfogged, uniform sky to isolate pre-storage exposure and the
+// shoulder. Keep this independent of the display-authored effect and Canvas checks below.
+constexpr float kRadiance[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
+inline int sceneCode(float radiance, float exposure) {
+    return int(std::lround(255 * worldfog::encode(tonemap::apply(radiance, exposure))));
+}
 
 constexpr int kSteps = 32;
 inline int value(int i) { return i * 255 / (kSteps - 1); }

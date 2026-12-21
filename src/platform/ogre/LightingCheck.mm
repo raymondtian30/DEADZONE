@@ -1,4 +1,6 @@
 #include "LightingCheck.h"
+#include "ColourRamp.h"
+#include "effects/Blast.h"
 #include "MetalScreenshots.h"
 #include "OgreSpace.h"
 #include "OgreWorld.h"
@@ -92,6 +94,81 @@ void doorway(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std
             }
         }
     }
+}
+
+// Two coincident room footprints. Keep the camera inside the probed room and switch only
+// the light, so a slab cannot hide leakage at the other floor's exactly aligned texels.
+void stackedRooms(Ogre::Root& root, Ogre::Window& window, OgreWorld& world) {
+    w3d::View v;
+    v.storey = 170.5f;
+    v.ex = v.ey = 400;
+    v.pitch = -1.57079632679;
+    std::fill_n(v.sunCol, 3, 0.f);
+    std::fill_n(v.ambIn, 3, 0.08f);
+    w3d::MeshData mesh;
+    for (float base : {-v.storey, 0.f})
+        mesh.box(0, 0, base - 8, 800, 800, base, 0xb0b0b0, w3d::kPlastic, 0, false);
+    world.setStatic(mesh);
+    const std::vector<uint32_t> zones(8 * 16, 0xffffffffu);
+    world.setZones(zones.data(), 8, 16, 100);
+    MetalScreenshots capture(root, window);
+    const auto blast = blastfx::light(1, 0);
+    for (float probe : {-v.storey, 0.f}) {
+        v.ez = probe + 90;
+        double off[3]{};
+        for (int state = 0; state <= 4; ++state) {
+            v.lights.clear();
+            const float base = state % 2 ? -v.storey : 0.f;
+            if (state == 1 || state == 2)
+                v.lights.push_back({400, 400, base + 156, -537.5f, 1, 1, 1, base});
+            if (state >= 3)
+                v.lights.push_back({400, 400, base + float(blast.z), -float(blast.radius),
+                                    float(blast.r), float(blast.g), float(blast.b), base});
+            world.setCamera(v);
+            root.renderOneFrame();
+            root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+            auto image = capture.readComposedFrame();
+            if (!image) throw std::runtime_error("Stacked room capture failed");
+            for (int c = 0; c < 3; ++c) {
+                double value = 0;
+                for (int y = -2; y <= 2; ++y)
+                    for (int x = -2; x <= 2; ++x)
+                        value += image->pixels.at(4 * ((image->height / 2 + y) * image->width + image->width / 2 + x) + c) / 25.0;
+                if (!state) off[c] = value;
+                else if (base == probe ? value <= off[c] + 4 : std::abs(value - off[c]) > 1)
+                    throw std::runtime_error("Stacked room light mismatch at z=" + std::to_string(probe) +
+                                             " state=" + std::to_string(state) + " channel=" + std::to_string(c));
+            }
+        }
+    }
+}
+
+void sceneRamp(Ogre::Root& root, Ogre::Window& window, OgreWorld& world) {
+    world.setStatic({});
+    world.setSky(true);
+    MetalScreenshots capture(root, window);
+    w3d::View v;
+    v.sunDisc = false;
+    v.clouds = 0;
+    v.pitch = -0.1; // below the cloud layer
+    for (float exposure : {tonemap::exposureFor(0), tonemap::exposureFor(2)}) {
+        v.exposure = exposure;
+        int previous = -1;
+        for (float level : colourramp::kRadiance) {
+            for (float* rgb : {v.skyTop, v.skyHorizon, v.fog}) std::fill_n(rgb, 3, level);
+            world.setCamera(v);
+            root.renderOneFrame();
+            auto image = capture.readComposedFrame();
+            if (!image) throw std::runtime_error("Scene ramp capture failed");
+            const int code = image->pixels.at(4 * ((image->height / 2) * image->width + image->width / 2) + 1);
+            const int expected = colourramp::sceneCode(level, exposure);
+            std::cout << "Scene ramp " << level << " x " << exposure << ": " << code << " expected " << expected << '\n';
+            if (code < previous || std::abs(code - expected) > 1)
+                throw std::runtime_error("Scene ramp exposure or highlight mismatch");
+            previous = code;
+        }
+    }
+    world.setSky(false);
 }
 
 // Read the actual R16 cluster headers of this camera's Forward+ grid. W12d: OGRE caches a grid per camera and
@@ -259,7 +336,11 @@ void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& s
     std::filesystem::create_directories(directory);
     const bool shadows = shadowSplits > 0;
     std::cout << "W08 lighting check with " << shadowSplits << " sun shadow splits\n";
-    if (!shadows) doorway(root, window, world, directory);
+    if (!shadows) {
+        doorway(root, window, world, directory);
+        stackedRooms(root, window, world);
+        sceneRamp(root, window, world);
+    }
     Audio audio;
     GameOptions options;
     options.layout = 0; options.seed = 1; options.env.time = env::NIGHT;
