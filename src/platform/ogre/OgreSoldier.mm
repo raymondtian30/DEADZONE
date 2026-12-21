@@ -38,7 +38,14 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
     if (body.empty()) throw std::runtime_error("Cannot load soldier bind mesh");
     const String group = ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME;
     const String name = "world/soldier";
-    ensureDatablock(name);
+    ensureDatablock(name);   // what a fading body wears all over
+    constexpr int kSurfaces = int(w3d::SoldierSurface::Count);
+    auto surfaceName = [&](int s) { return name + "/surface/" + std::to_string(s); };
+    for (int s = 0; s < kSurfaces; ++s) {
+        ensureDatablock(surfaceName(s));
+        static_cast<HlmsPbsDatablock*>(root_.getHlmsManager()->getDatablock(surfaceName(s)))
+            ->setRoughness(w3d::kSoldierRoughness[s]);
+    }
     auto& rigs = v1::OldSkeletonManager::getSingleton();
     auto rig = rigs.getByName(name, group);
     if (!rig) {
@@ -51,7 +58,6 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
     }
     MeshPtr mesh = MeshManager::getSingleton().createManual(key, group);
     mesh->_notifySkeleton(rig);
-    auto* sub = mesh->createSubMesh();
     // The world's uv0 and uv1 (worldgroups::GpuVert) so the world pieces light the body as legacy's main program
     // does: zones, room light, lamps by side and the flashlight are all gated on uv1 (C03 review).
     struct Vertex {
@@ -61,9 +67,10 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
         uint8_t joints[4];
         float weights[4];
     };
-    std::vector<Vertex> vertices;
-    vertices.reserve(body.size());
-    for (const auto& v : body) {
+    std::vector<Vertex> surfaces[kSurfaces];   // one submesh each; a triangle goes by its first corner
+    for (size_t i = 0; i < body.size(); ++i) {
+        const auto& v = body[i];
+        auto& vertices = surfaces[int(w3d::soldierSurface(body[i - i % 3], style))];
         // Legacy (World3D.cpp, uSkin): the region is the material's 128s, its colour the actor's; alpha stays.
         const int region = std::clamp(int(v.mat + 0.5f) / 128, 0, 5);
         const float material = float(int(v.mat + 0.5f) % 64);   // legacy vMatRaw % 64; no paint receiver bits
@@ -73,8 +80,7 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
             out.colour[0] = v.r;
             out.colour[1] = v.g;
             out.colour[2] = v.b;
-        }
-        if (material == float(w3d::kFabric)) {
+        } else {   // the bind-space shading: cloth folds, painted skin, baked creases
             out.colour[0] = uint8_t(out.colour[0] * v.r / 255);
             out.colour[1] = uint8_t(out.colour[1] * v.g / 255);
             out.colour[2] = uint8_t(out.colour[2] * v.b / 255);
@@ -89,12 +95,17 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
         {VET_UBYTE4, VES_BLEND_INDICES}, {VET_FLOAT4, VES_BLEND_WEIGHTS}
     };
     auto* vaos = root_.getRenderSystem()->getVaoManager();
-    auto* vb = vaos->createVertexBuffer(layout, vertices.size(), BT_IMMUTABLE, vertices.data(), false);
-    auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
-    sub->mVao[VpNormal].push_back(vao);
-    sub->mVao[VpShadow].push_back(vao);
-    sub->mMaterialName = name;
-    for (int i = 0; i < w3d::kSoldierBones; ++i) sub->mBlendIndexToBoneIndexMap.push_back(i);
+    for (int s = 0; s < kSurfaces; ++s) {
+        auto& vertices = surfaces[s];
+        if (vertices.empty()) continue;
+        auto* sub = mesh->createSubMesh();
+        auto* vb = vaos->createVertexBuffer(layout, vertices.size(), BT_IMMUTABLE, vertices.data(), false);
+        auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
+        sub->mVao[VpNormal].push_back(vao);
+        sub->mVao[VpShadow].push_back(vao);
+        sub->mMaterialName = surfaceName(s);
+        for (int i = 0; i < w3d::kSoldierBones; ++i) sub->mBlendIndexToBoneIndexMap.push_back(i);
+    }
     mesh->_setBounds(Aabb(Vector3(0,0,0.8f), Vector3(1,1,1.3f)), false);
     mesh->_setBoundingSphereRadius(2.6f);
     soldierMeshes_[key] = mesh;
@@ -150,7 +161,8 @@ void OgreWorld::setSoldiers(const std::vector<w3d::SkinActor>& actors) {
                 static_cast<HlmsPbsDatablock*>(s.fade)->setTransparency(alpha, HlmsPbsDatablock::Fade);
                 if (s.alpha >= 1) s.item->setDatablock(s.fade);
             } else {
-                s.item->setDatablock("world/soldier");
+                for (unsigned k = 0; k < mesh->getNumSubMeshes(); ++k)   // back to one datablock per surface
+                    s.item->getSubItem(k)->setDatablock(mesh->getSubMesh(k)->mMaterialName);
             }
             s.item->setCastShadows(alpha >= 1);
             s.item->setRenderQueueGroup(alpha >= 1 ? worldsky::kLevelQueue : worldsky::kBlendQueue);   // F07e: fades over the sky

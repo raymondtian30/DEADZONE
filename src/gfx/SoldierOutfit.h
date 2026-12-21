@@ -6,6 +6,30 @@
 
 namespace w3d {
 
+// Surfaces that catch the light differently, each with its own PBS roughness.
+enum class SoldierSurface { Cloth, Webbing, Hard, Skin, Gloss, Count };
+inline constexpr float kSoldierRoughness[int(SoldierSurface::Count)] = {.94f, .80f, .55f, .50f, .12f};
+
+inline SoldierSurface soldierSurface(const SkinVert& v, const SkinStyle& style) {
+    using Helmet = cosmetics::HelmetStyle;
+    const int mat = int(v.mat + .5f), region = mat / 128, bone = v.bone[0];
+    const bool cloth = mat % 64 == kFabric;
+    if (region >= 6) return SoldierSurface::Gloss;   // eyes and goggle lenses
+    if (region == 5) return SoldierSurface::Skin;
+    if (region == 3) {   // a helmet shell, or a soft hat
+        const auto helmet = static_cast<Helmet>(style.helmet);
+        return helmet == Helmet::Boonie || helmet == Helmet::Beanie ? SoldierSurface::Cloth : SoldierSurface::Hard;
+    }
+    if ((mat & 64) || region == 2) return SoldierSurface::Webbing;   // pack and vest nylon
+    if (region == 4) {
+        if (bone == 5 || bone == 8 || bone >= kBindBones) return SoldierSurface::Webbing;   // gloves
+        if (bone == 2) return cloth ? SoldierSurface::Cloth : SoldierSurface::Hard;         // balaclava; goggles, rails
+        if (bone == 10 || bone == 13) return SoldierSurface::Hard;                          // knee pads
+        return cloth ? SoldierSurface::Webbing : SoldierSurface::Hard;
+    }
+    return region == 1 && (bone == 11 || bone == 14) && !cloth ? SoldierSurface::Hard : SoldierSurface::Cloth;   // boots
+}
+
 // Build once per silhouette, in MHSK bind space. The fixed issue pack and
 // helmet remain intact on default bodies, including older asset bundles.
 inline std::vector<SkinVert> dressSoldier(const std::vector<SkinVert>& source, const SkinStyle& style) {
@@ -37,7 +61,7 @@ inline std::vector<SkinVert> dressSoldier(const std::vector<SkinVert>& source, c
                 v.x *= 1.07f;
                 v.z = 1.70f + (v.z - 1.70f) * 1.21f;
             }
-            if (style.face == 1 && v.bone[0] == 2 && v.z > 1.415f && !shell
+            if (style.face == 1 && v.mat < 6*128 && v.bone[0] == 2 && v.z > 1.415f && !shell
                 && !(v.z > 1.52f && v.z < 1.555f && v.y > .12f)) v.mat = 4*128 + kFabric;
             if (style.face == 4 && int(v.mat)/128 == 5 && std::sin(82*v.z + 40*v.x) > .2f)
                 v.mat = 128 + kFabric;
@@ -49,7 +73,7 @@ inline std::vector<SkinVert> dressSoldier(const std::vector<SkinVert>& source, c
     // follow the same animation and ragdoll palette as the base mesh.
     auto oval = [&](float x, float y, float z, float rx, float ry, float rz,
                     int region, int bone = 2, RGBA tint = RGBA(255,255,255)) {
-        constexpr int slices = 12, rings = 6;
+        constexpr int slices = 20, rings = 10;
         auto vertex = [&](int i, int j) {
             const float lon = i * (6.2831853f / slices), lat = (j - rings/2) * (3.14159265f / rings);
             const float u = std::cos(lat)*std::cos(lon), v = std::cos(lat)*std::sin(lon), w = std::sin(lat);

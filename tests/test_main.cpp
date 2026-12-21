@@ -89,6 +89,7 @@
 #include "gfx/WorldModel.h"
 #include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
+#include "gfx/SoldierOutfit.h"
 #include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
@@ -12869,6 +12870,73 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
         }
         CHECK(std::abs(result - reference[row]) < 1e-6);
     }
+}
+
+// #1156: the export left fingertips and face partly on the root bone, so they trailed behind as spikes.
+TEST(soldier_hands_and_face_follow_their_own_bones) {
+    const auto body = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    CHECK(!body.empty() && body.size() % 3 == 0);
+    int fingers = 0, skin = 0, eyes = 0, painted = 0, unnormal = 0, unweighted = 0, rooted = 0;
+    for (const auto& v : body) {
+        float sum = 0, root = 0;
+        for (int k = 0; k < 4; ++k) {
+            CHECK(v.bone[k] < w3d::kSoldierBones);
+            sum += v.weight[k];
+            if (v.bone[k] == 0) root += v.weight[k];
+            fingers += v.bone[k] >= w3d::kBindBones && v.weight[k] > 0;
+        }
+        unweighted += std::fabs(sum - 1) > .005f;
+        unnormal += std::fabs(std::sqrt(v.nx*v.nx + v.ny*v.ny + v.nz*v.nz) - 1) > .01f;
+        const int region = int(v.mat) / 128;
+        const bool hand = region == 4 && std::fabs(v.x) > .35f;
+        if (hand || region >= 5) rooted += root > 0;
+        skin += region == 5;
+        eyes += region == 6;
+        painted += region == 5 && v.g < 200;
+    }
+    CHECK(fingers > 0 && skin > 0 && eyes > 0 && painted > 0);
+    CHECK_MSG(rooted == 0, "%d hand or face vertices still pulled by the root", rooted);
+    CHECK_MSG(unweighted == 0 && unnormal == 0, "%d bad weights, %d bad normals", unweighted, unnormal);
+
+    // With the hands up, no glove edge is stretched past its bind length.
+    SoldierPose pose;
+    pose.handsUp = true;
+    const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
+    auto posed = [&](const w3d::SkinVert& v) {
+        m3::V3 p{0, 0, 0};
+        for (int k = 0; k < 4; ++k) {
+            const float* m = actor.bones.data() + 16 * v.bone[k];
+            p = p + m3::V3{m[0]*v.x + m[4]*v.y + m[8]*v.z + m[12], m[1]*v.x + m[5]*v.y + m[9]*v.z + m[13],
+                           m[2]*v.x + m[6]*v.y + m[10]*v.z + m[14]} * double(v.weight[k]);
+        }
+        return p;
+    };
+    double worst = 0;
+    for (size_t i = 0; i < body.size(); ++i) {
+        const auto& a = body[i];
+        const auto& b = body[i - i % 3 + (i + 1) % 3];
+        if (int(a.mat) != 4*128 || std::fabs(a.x) < .44f || std::fabs(b.x) < .44f) continue;
+        const double bind = m3::length(m3::V3{a.x - b.x, a.y - b.y, a.z - b.z});
+        worst = std::max(worst, m3::length(posed(a) - posed(b)) - bind);
+    }
+    CHECK_MSG(worst < .005, "a glove edge stretches by %.4f m", worst);
+}
+
+TEST(soldier_surfaces_separate_cloth_webbing_shell_and_skin) {
+    using S = w3d::SoldierSurface;
+    const auto base = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    w3d::SkinStyle style;
+    std::array<int, size_t(S::Count)> count{};
+    for (const auto& v : w3d::dressSoldier(base, style)) ++count[size_t(w3d::soldierSurface(v, style))];
+    for (int n : count) CHECK(n > 0);
+    w3d::SkinVert shell{};
+    shell.mat = 3*128;
+    shell.bone[0] = 2;
+    CHECK(w3d::soldierSurface(shell, style) == S::Hard);
+    style.helmet = int(cosmetics::HelmetStyle::Boonie);
+    CHECK(w3d::soldierSurface(shell, style) == S::Cloth);
+    CHECK(w3d::kSoldierRoughness[int(S::Cloth)] > w3d::kSoldierRoughness[int(S::Webbing)]);
+    CHECK(w3d::kSoldierRoughness[int(S::Webbing)] > w3d::kSoldierRoughness[int(S::Skin)]);
 }
 
 // C06: the held gun's GPU mesh and its OGRE node land exactly where the legacy viewmodel draws it, hip and aimed.
