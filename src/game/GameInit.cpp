@@ -145,6 +145,7 @@ void Game::resetRound() {
     itemDrops.clear();
     fireballs.clear();
     trauma = 0;
+    camFeel_.reset();
     flinch_ = flinch::Punch();
     eyeStepOffset_ = 0;
     landDip_ = landdip::Dip();

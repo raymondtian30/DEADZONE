@@ -616,6 +616,7 @@ void Game::strikeMelee() {
         const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
         hitMarkerT = 0.22;
         hitMarkerKill = killed;
+        camFeel_.confirmHit(false, killed);
         hitSound(false, hitMarkerKill);
         createHitParticles(ex, ey);
         hit = true;
@@ -1724,6 +1725,8 @@ void Game::updateGame(double dt) {
                 // The body takes it: the eye dips, the view nods down (the hit-flinch comfort setting scales that),
                 // and your own feet land, heavier and lower for a harder landing.
                 landDip_.kick(landdip::Dip::depth(impact, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX));
+                addTrauma(camfeel::landingTrauma(impact));
+                camFeel_.land(impact, player.alternateStep);
                 const double nod = flinch::Punch::magnitude(impact, settings_.hitFlinch, bal::LAND_PITCH_PER_SPEED, bal::LAND_PITCH_MAX);
                 if (nod > 0) {
                     player.pitch += flinch_.hit(-nod, 0, 0, bal::FLINCH_MAX_OFFSET).pitch;
@@ -1970,6 +1973,7 @@ void Game::updatePlayerMovement(double moved, double dt) {
     if (steps % 2) player.alternateStep = !player.alternateStep;
     player.stepAccum -= steps;
     player.stepSince = 0;
+    camFeel_.onFootstep(player.crouched, player.sprinting, stairTread > 0);
     if (bladeSneak()) {
         playerStepSound();   // you hear your own soft steps; nobody else does
         return;
@@ -2654,7 +2658,9 @@ void Game::addBlastEffect(double x, double y, double size) {
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
         const double near = (0.15 + 0.85 * std::max(0.0, 1 - pd / 1800)) * std::min(1.5, size);
-        addTrauma(near * (los(x, y, player.x, player.y) ? 1.0 : bal::TRAUMA_THROUGH_WALL));
+        const double strength = near * (los(x, y, player.x, player.y) ? 1.0 : bal::TRAUMA_THROUGH_WALL);
+        addTrauma(strength);
+        camFeel_.blast(normAng(std::atan2(y - player.y, x - player.x) - player.angle), strength);
     }
     scorchGround(x, y, size);
     smokes.push_back(smoke::blastSmoke(x, y, curLevel, size));   // a thin dark cloud that hangs for a few seconds
@@ -3796,7 +3802,12 @@ void Game::updateProjectiles(double dt) {
             if (best < bal::BULLET_WHIZ_RANGE) {
                 bullet.whizzed = true;
                 if (player.health > 0) {
-                    suppressionLevel = suppression::add(suppressionLevel, suppression::fromMiss(best, bullet.speed > 2000 ? bal::SUPPRESS_SNIPER : 1.0));
+                    const bool isSniper = bullet.speed > 2000;
+                    const double closeness = 1.0 - std::max(0.0, best / bal::BULLET_WHIZ_RANGE);
+                    const double relBearing = normAng(std::atan2(by - player.y, bx - player.x) - player.angle);
+                    suppressionLevel = suppression::add(suppressionLevel, suppression::fromMiss(best, isSniper ? bal::SUPPRESS_SNIPER : 1.0));
+                    addTrauma(camfeel::State::nearMissTrauma(closeness, isSniper));
+                    camFeel_.nearMiss(closeness, relBearing, isSniper);
                 }
                 if (audio.valid(sfx.bulletWhiz)) {
                     playAt(sfx.bulletWhiz, bx, by, 0.9, 600, 0.9 + fxRand.nextDouble() * 0.25);

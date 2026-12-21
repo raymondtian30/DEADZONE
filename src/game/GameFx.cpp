@@ -363,8 +363,10 @@ void Game::confirmHit(const Bullet& bullet, bool head, bool kill) {
                 feedback->kill = true;
                 hitMarkerKill = true;
                 hitMarkerHead = head;
+                camFeel_.confirmHit(head, true);
             } else if (head && !feedback->head && !feedback->kill) {
                 hitMarkerHead = true;
+                camFeel_.confirmHit(true, false);
             }
             feedback->head |= head;
             return;
@@ -373,6 +375,7 @@ void Game::confirmHit(const Bullet& bullet, bool head, bool kill) {
     }
     hitMarkerT = 0.22;
     hitMarkerKill = kill;
+    camFeel_.confirmHit(head, kill);
     hitSound(head, kill);
 }
 

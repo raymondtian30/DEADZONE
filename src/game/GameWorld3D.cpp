@@ -2137,18 +2137,21 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
 
 void Game::fillWorldCamera(w3d::View& v) const {
     const Vec2 e = eye();
+    const camfeel::CameraOffset feel = cameraFeelOffset();
+    const double ca = std::cos(player.angle), sa = std::sin(player.angle);
+    // Screen right at yaw `player.angle` is (-sa, ca). Offsets are purely presentational (eyeFrac/aim untouched).
     v.storey = kH + 0.5f;
     v.w = WIDTH;
     v.h = HEIGHT;
-    v.ex = e.x;
-    v.ey = e.y;
-    v.ez = eyeFrac() * WALL_WORLD_HEIGHT;
+    v.ex = e.x - sa * feel.right;
+    v.ey = e.y + ca * feel.right;
+    v.ez = eyeFrac() * WALL_WORLD_HEIGHT + feel.up;
     v.roll = leanRoll();
     v.rollZoom = leanZoom();
-    v.yaw = player.angle;
+    v.yaw = player.angle + feel.yaw;
     v.focal = focal();
     v.cx = WIDTH / 2.0;
-    v.pitch = player.pitch;   // a real tilt: the view axis meets the middle of the screen
+    v.pitch = player.pitch + feel.pitch;   // a real tilt: the view axis meets the middle of the screen
     v.cy = HEIGHT / 2.0;
 }
 

@@ -251,22 +251,48 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     }
 
     // Hit marker: white X on a hit, red on a kill; a head hit is gold with a pip above (red when it kills).
+    // Pop-and-tighten animation driven by camFeel_.hitPulse for snappier confirmation.
     if (hitMarkerT > 0 && classic) {
-        double a = std::min(1.0, hitMarkerT / 0.12);
-        g.setColor((hitMarkerKill ? RGBA(255, 70, 60) : hitMarkerHead ? RGBA(255, 205, 70) : pal::White)
-                           .withAlpha(static_cast<int>(230 * a)));
-        g.setStroke(hitMarkerKill || hitMarkerHead ? 3 : 2, Cap::Round);
-        int r0 = 9;
-        int r1 = hitMarkerKill || hitMarkerHead ? 20 : 16;
-        g.drawLine(cx - r1, cy - r1, cx - r0, cy - r0);
-        g.drawLine(cx + r1, cy - r1, cx + r0, cy - r0);
-        g.drawLine(cx - r1, cy + r1, cx - r0, cy + r0);
-        g.drawLine(cx + r1, cy + r1, cx + r0, cy + r0);
+        const double a = std::min(1.0, hitMarkerT / 0.12);
+        const double pop = camFeel_.hitPulse.active() ? camFeel_.hitPulse.pop() : std::min(1.0, hitMarkerT / 0.22);
+        const double expand = (hitMarkerKill ? 5.0 : hitMarkerHead ? 3.5 : 2.5) * pop;
+        const int r0 = static_cast<int>(std::lround(8.0 + expand * 0.5));
+        const int r1 = static_cast<int>(std::lround((hitMarkerKill || hitMarkerHead ? 20.0 : 16.0) + expand));
+        const RGBA col = (hitMarkerKill ? RGBA(255, 70, 60) : hitMarkerHead ? RGBA(255, 205, 70) : pal::White)
+                             .withAlpha(static_cast<int>(240 * a));
+        const double w = hitMarkerKill || hitMarkerHead ? 3.0 : 2.2;
+        auto drawCross = [&](int inR, int outR) {
+            g.drawLine(cx - outR, cy - outR, cx - inR, cy - inR);
+            g.drawLine(cx + outR, cy - outR, cx + inR, cy - inR);
+            g.drawLine(cx - outR, cy + outR, cx - inR, cy + inR);
+            g.drawLine(cx + outR, cy + outR, cx + inR, cy + inR);
+        };
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(125 * a)));
+        g.setStroke(w + 2.0, Cap::Round);
+        drawCross(r0, r1);
+        g.setColor(col);
+        g.setStroke(w, Cap::Round);
+        drawCross(r0, r1);
+        if (hitMarkerKill) {
+            const int ko0 = r1 + 4, ko1 = r1 + 8;
+            g.setColor(col.withAlpha(static_cast<int>(185 * a)));
+            g.setStroke(1.8, Cap::Round);
+            drawCross(ko0, ko1);
+        }
         if (hitMarkerHead) {
-            g.drawLine(cx, cy - r1 - 6, cx, cy - r1 - 16);
+            g.setColor(col);
+            g.setStroke(w, Cap::Round);
+            g.drawLine(cx, cy - r1 - 5, cx, cy - r1 - 15);
+            const double py = cy - r1 - 20.0;
+            const double dxs[4] = {static_cast<double>(cx), cx + 4.0, static_cast<double>(cx), cx - 4.0};
+            const double dys[4] = {py - 4.0, py, py + 4.0, py};
+            g.fillPolygon(dxs, dys, 4);
         }
         g.setStroke(1);
     }
+
+    drawDamageIndicators(g, classic);
+    drawSuppressionEdge(g);
 
     // (Incoming fire shows as blood on the lens on the side it came from: lensDrops, core/Injury.h.)
 
@@ -903,5 +929,110 @@ void Game::drawScopeReadouts(Canvas& g) const {
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * k)));
         g.drawString(keyName(settings_.keys[settings::ACT_SPRINT]) + ": STEADY", cx + 178, cy + 38);
+    }
+}
+
+// ============================================================
+// DAMAGE DIRECTION & SUPPRESSION CUES
+// ============================================================
+
+void Game::drawDamageIndicators(Canvas& g, bool classic) const {
+    const double cx = WIDTH * 0.5;
+    const double cy = HEIGHT * 0.5;
+    const RGBA base = settings_.gore ? RGBA(225, 38, 32) : RGBA(230, 145, 40);
+    for (const camfeel::DamageDir& d : camFeel_.damageDirs) {
+        const double alpha = d.alpha();
+        if (alpha <= 0.01) {
+            continue;
+        }
+        const double rel = normAng(d.worldBearing - player.angle);
+        // In screen coords (+x right, +y down), rel=0 (ahead) is straight up (sin(0), -cos(0)).
+        const double dx = std::sin(rel);
+        const double dy = -std::cos(rel);
+        const double px = -dy;
+        const double py = dx;
+        if (classic) {
+            // Crisp tapered directional chevron/arc around the crosshair ring.
+            const double r = 98.0;
+            const double halfSpan = 0.24 + 0.14 * d.intensity;
+            const int segs = 10;
+            const double thick = 5.0 + 4.0 * d.intensity;
+            auto drawArc = [&](RGBA col, double extraW) {
+                g.setColor(col);
+                for (int i = 0; i < segs; ++i) {
+                    const double t0 = -1.0 + 2.0 * i / segs;
+                    const double t1 = -1.0 + 2.0 * (i + 1) / segs;
+                    const double a0 = rel + t0 * halfSpan;
+                    const double a1 = rel + t1 * halfSpan;
+                    const double w = (thick + extraW) * (1.0 - 0.55 * std::fabs((t0 + t1) * 0.5));
+                    g.setStroke(w, Cap::Round);
+                    g.drawLine(cx + std::sin(a0) * r, cy - std::cos(a0) * r,
+                               cx + std::sin(a1) * r, cy - std::cos(a1) * r);
+                }
+            };
+            drawArc(RGBA(0, 0, 0, static_cast<int>(110 * alpha)), 2.5);
+            drawArc(base.withAlpha(static_cast<int>(215 * alpha)), 0.0);
+            // Small outward pointer tip at the centre of the arc.
+            const double tipR = r + thick + 7.0;
+            const double baseR = r + 2.0;
+            const double tx[3] = {cx + dx * tipR, cx + dx * baseR + px * 5.0, cx + dx * baseR - px * 5.0};
+            const double ty[3] = {cy + dy * tipR, cy + dy * baseR + py * 5.0, cy + dy * baseR - py * 5.0};
+            g.setColor(base.withAlpha(static_cast<int>(225 * alpha)));
+            g.fillPolygon(tx, ty, 3);
+            g.setStroke(1);
+        } else {
+            // Realistic HUD: subtle soft peripheral pulse on the outer edge (no ring, arrow, or UI chrome).
+            const double rx = WIDTH * 0.44;
+            const double ry = HEIGHT * 0.44;
+            const double halfSpan = 0.45 + 0.25 * d.intensity;
+            const int segs = 12;
+            const int edgeA = static_cast<int>(90 * alpha);
+            g.setColor(base.withAlpha(edgeA));
+            for (int i = 0; i < segs; ++i) {
+                const double t0 = -1.0 + 2.0 * i / segs;
+                const double t1 = -1.0 + 2.0 * (i + 1) / segs;
+                const double a0 = rel + t0 * halfSpan;
+                const double a1 = rel + t1 * halfSpan;
+                const double fade = 1.0 - std::fabs((t0 + t1) * 0.5);
+                g.setColor(base.withAlpha(static_cast<int>(edgeA * fade)));
+                g.setStroke(16.0 * (0.4 + 0.6 * fade), Cap::Round);
+                g.drawLine(cx + std::sin(a0) * rx, cy - std::cos(a0) * ry,
+                           cx + std::sin(a1) * rx, cy - std::cos(a1) * ry);
+            }
+            g.setStroke(1);
+        }
+    }
+}
+
+void Game::drawSuppressionEdge(Canvas& g) const {
+    const double crack = camFeel_.nearMissFlash;
+    const bool lensOff = !lensParams().on;
+    const double sup = lensOff ? suppressionLevel : 0.0;
+    const double strength = std::max(crack * 0.45, sup * 0.35);
+    if (strength <= 0.01) {
+        return;
+    }
+    const int peakA = static_cast<int>(std::min(105.0, strength * 150.0));
+    const double depth = 48.0 + strength * 56.0;
+    // Soft feathered edge darkening (zero hard rectangular seam), clear even with lens effects OFF.
+    const RGBA dark(8, 10, 14, peakA);
+    const RGBA clear(8, 10, 14, 0);
+    g.fillVerticalGradient(0, 0, WIDTH, depth, dark, clear);
+    g.fillVerticalGradient(0, HEIGHT - depth, WIDTH, depth, clear, dark);
+    constexpr int kSideSlices = 8;
+    const double sliceW = depth / kSideSlices;
+    for (int i = 0; i < kSideSlices; ++i) {
+        const double t = 1.0 - (i + 0.5) / kSideSlices;
+        g.setColor(RGBA(8, 10, 14, static_cast<int>(peakA * t * t * 0.85)));
+        g.fillRect(i * sliceW, 0, sliceW + 0.5, HEIGHT);
+        g.fillRect(WIDTH - (i + 1) * sliceW, 0, sliceW + 0.5, HEIGHT);
+    }
+    // Directional soft streak on the side a round just cracked past.
+    if (crack > 0.05) {
+        const double sx = WIDTH * 0.5 + camFeel_.nearMissSide * WIDTH * 0.46;
+        g.setColor(RGBA(225, 232, 242, static_cast<int>(42 * crack)));
+        g.setStroke(5.0 + 5.0 * crack, Cap::Round);
+        g.drawLine(sx, HEIGHT * 0.25, sx, HEIGHT * 0.75);
+        g.setStroke(1);
     }
 }
