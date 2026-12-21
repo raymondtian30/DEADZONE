@@ -21,6 +21,7 @@ struct Puff {
     double dx, dy, z, radius;
     RGBA color;
     double alpha;
+    bool airborneDebris = false;   // smoke and dust receive distance fog, fire and flash stay emissive
 };
 
 inline constexpr double LIFE = 1.6;   // seconds a blast is drawn for (Game drops its Fireball then)
@@ -64,7 +65,7 @@ inline void puffs(double size, double t, uint32_t seed, std::vector<Puff>& out) 
         const double alpha = 0.55 * fadeIn * (1 - t / LIFE);
         const int grey = 58 + static_cast<int>(30 * rnd(seed, i, 3));
         out.push_back({std::cos(ang) * out_, std::sin(ang) * out_, z0 + S * 0.2 + rise * a,
-                       S * (0.28 + 0.16 * rnd(seed, i, 4)) * (0.6 + 0.9 * a), RGBA(grey, grey - 2, grey - 4), alpha});
+                       S * (0.28 + 0.16 * rnd(seed, i, 4)) * (0.6 + 0.9 * a), RGBA(grey, grey - 2, grey - 4), alpha, true});
     }
     // Dust: a ring of low puffs running out along the ground in the first moments.
     if (t < bal::BLAST_DUST_TIME) {
@@ -74,7 +75,7 @@ inline void puffs(double size, double t, uint32_t seed, std::vector<Puff>& out) 
             const double ang = (i + 0.5 * rnd(seed, i, 5)) * 2 * kPi / bal::BLAST_DUST_PUFFS;
             const double r = ringR * (0.85 + 0.3 * rnd(seed, i, 6));
             out.push_back({std::cos(ang) * r, std::sin(ang) * r, S * 0.06, S * (0.14 + 0.08 * rnd(seed, i, 7)) * (0.6 + k),
-                           RGBA(150, 134, 110), 0.5 * (1 - k)});
+                           RGBA(150, 134, 110), 0.5 * (1 - k), true});
         }
     }
     // Fire: puffs born one after another, each pushed out from the middle, rolling up and cooling as it ages.

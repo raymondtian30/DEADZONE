@@ -4399,6 +4399,11 @@ TEST(ogre_effects_beyond_glass_are_flagged_to_draw_before_the_panes) {
     w3d::MeshData one;
     worldeffects::Draw fx(one, w3d::View{});
     fx.setBehindGlass(true);
+    fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 0.5, 1, w3d::kParticle);
+    CHECK(worldgroups::gpuVert(one.v.front()).mat == w3d::kParticle);
+    CHECK(worldgroups::gpuVert(one.v.front()).a == 127);
+    CHECK(worldgroups::key(one.v.front()) == "world/effects-behind-glass");
+    one.clear();
     fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
     fx.setBehindGlass(false);
     fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
@@ -19764,6 +19769,17 @@ TEST(floor_contact_fades_away_from_a_wall_and_moves_with_it) {
     CHECK((moved.zones.at(i + 5) >> 24) < 255);
 }
 
+TEST(exterior_contact_and_paving_edges_follow_the_floor_grid) {
+    GameTest t;
+    t.setMap({{640, 640, 64, 64}}, {}, ZoneType::Field, {0.4f});
+    t.setWallMat(4, WallMat::Rock);
+    t.addZone({1280, 640, 256, 256}, ZoneType::Street);
+    const auto g = t.syncFloorGridsInto();
+    CHECK((g.zones.at(10 * g.zoneW + 10) >> 24) < 255);
+    auto edges = [&](int x) { return 255 - ((g.zones.at(12 * g.zoneW + x) >> 16) & 255); };
+    CHECK(edges(19) == 2 && edges(20) == 1 && edges(21) == 0);
+}
+
 TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
     GameTest t(0, 1);
     const GameTest::Grids g = t.syncFloorGridsInto();
@@ -20086,6 +20102,12 @@ TEST(ogre_sky_matches_the_legacy_sky_formula) {
     worldsky::colour(p, p.sun, sun);
     worldsky::colour(plain, p.sun, off);
     for (int k = 0; k < 3; ++k) CHECK(std::abs(sun[k] - off[k] - 3.43f * v.sunCol[k]) < 1e-4);
+    // Half a degree from the centre only the broad scattering halo remains.
+    const double angle = cfg::kPi / 360;
+    const ogrespace::V3 rim{std::sin(angle), p.sun.y * std::cos(angle), p.sun.z * std::cos(angle)};
+    worldsky::colour(p, rim, sun);
+    worldsky::colour(plain, rim, off);
+    CHECK(sun[0] - off[0] < 0.45f * v.sunCol[0]);
     // Stars only with stars on, and only above the horizon.
     worldsky::Params night = plain;
     night.stars = 1;
@@ -20743,7 +20765,7 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
         t.syncDynamicMeshInto(mesh, sprites);
         std::vector<w3d::Vert> vertices;
         for (const auto& v : mesh.v)
-            if (v.mat == w3d::kEffect) vertices.push_back(v);
+            if (v.mat == w3d::kEffect || v.mat == w3d::kParticle) vertices.push_back(v);
         return vertices;
     };
     t.particles().emplace_back(250, 40, 10, 20, 0.5, RGBA(250, 80, 10), 6);
@@ -20754,6 +20776,9 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     CHECK(!start.empty() && moved.size() == start.size());
     CHECK(moved.front().x == start.front().x + 2.5 && moved.front().y == start.front().y + 5);
     CHECK(moved.front().a > 0 && moved.front().a < start.front().a);
+    t.particles().front().dust = true;
+    for (const auto& v : effects()) CHECK(v.mat == w3d::kParticle);
+    t.particles().front().dust = false;
     t.particles().front().blood = true;
     CHECK(effects().size() == 4); // velocity-aligned droplet
     t.stepEffects(0.3);
@@ -20764,12 +20789,16 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     auto impact = effects(); // blast has zero radius at birth
     t.stepEffects(0.1);
     CHECK(!impact.empty() && effects().size() > impact.size());
+    const auto blast = effects();
+    CHECK(std::any_of(blast.begin(), blast.end(), [](const auto& v) { return v.mat == w3d::kParticle; }));
+    CHECK(std::any_of(blast.begin(), blast.end(), [](const auto& v) { return v.mat == w3d::kEffect; }));
     t.stepEffects(0.2);
     CHECK(t.impacts().empty() && !effects().empty());
     t.stepEffects(1.4);
     CHECK(effects().empty());
     t.smokes().push_back({250, 40, 1, 0, 7});
     CHECK(!effects().empty());
+    for (const auto& v : effects()) CHECK(v.mat == w3d::kParticle);
     t.smokes().front().level = 1;
     CHECK(effects().empty());
     t.smokes().clear();
