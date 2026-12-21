@@ -4208,8 +4208,10 @@ void Game::updateViewmodel(double dt) {
     }
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
-    // The cases in the air fall, and swing against the camera's turn so they stay put in the world.
-    brass_.step(dt, player.pitch, normAng(player.angle - brassYaw_), player.pitch - brassPitch_);
+    // The cases in the air fall, and swing against the camera's turn so they stay put in the world. They bounce on
+    // the floor, the eye's height in metres above it (world units are 43 to the metre).
+    brass_.step(dt, player.pitch, normAng(player.angle - brassYaw_), player.pitch - brassPitch_,
+                eyeFrac() * WALL_WORLD_HEIGHT / 43.0);
     brassYaw_ = player.angle;
     brassPitch_ = player.pitch;
 
