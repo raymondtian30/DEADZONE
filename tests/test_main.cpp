@@ -20459,6 +20459,83 @@ TEST(enemy_tracers_are_every_few_rounds_from_machine_gunners_only) {
     CHECK(farL.core < nearL.core && farL.coreAlpha < nearL.coreAlpha);
 }
 
+// Task 03: a soldier's shot leaves a grey muzzle puff drifting from his gun and a small brass case thrown out to his
+// right that falls to the floor, drawn with fxRand so the simulation's own rand stream is untouched.
+TEST(enemy_gunfire_leaves_a_muzzle_puff_and_ejected_brass) {
+    // The same seed, two soldiers: one close enough to see, one beyond the 2500-unit range. The near shot leaves the
+    // puff and the case; the far one leaves none. Both shots draw the same damage from rand.
+    GameTest nearby(0, 4242), distant(0, 4242);
+    for (GameTest* t : {&nearby, &distant}) {
+        t->setMap({});
+        t->placePlayer(1000, 1800, 0);
+        t->particles().clear();
+    }
+    nearby.addEnemy(1600, 1800, cfg::kPi, bal::Personality::Cautious);   // 600 away, firing west at the player
+    distant.addEnemy(3600, 1800, cfg::kPi, bal::Personality::Cautious);  // 2600 away
+    nearby.fireAt(0, 1000, 1800, 0.0);
+    distant.fireAt(0, 1000, 1800, 0.0);
+    CHECK(nearby.enemyRounds().size() == 1 && distant.enemyRounds().size() == 1);
+    CHECK(nearby.enemyRounds()[0].angle == distant.enemyRounds()[0].angle);
+    CHECK(nearby.enemyRounds()[0].damage == distant.enemyRounds()[0].damage);   // rand saw the same draws on both paths
+    CHECK(distant.particles().empty());
+    CHECK(nearby.particles().size() == 2);
+    const Particle* puff = nullptr;
+    const Particle* casing = nullptr;
+    for (const Particle& p : nearby.particles()) {
+        if (p.dust) {
+            puff = &p;
+        } else {
+            casing = &p;
+        }
+    }
+    CHECK(puff != nullptr && casing != nullptr);
+    if (puff == nullptr || casing == nullptr) {
+        return;
+    }
+    // The puff: at the muzzle (25 units along the shot from where he peeks), grey and translucent, swelling as dust
+    // does, drifting slowly, rising a little.
+    CHECK(std::fabs(puff->x - 1575) < 1e-6 && std::fabs(puff->y - 1800) < 1e-6);
+    CHECK(puff->color.r == 150 && puff->color.g == 150 && puff->color.b == 155 && puff->color.a == 60);
+    CHECK(puff->size >= 5 && puff->size <= 7);
+    CHECK(puff->life >= 0.8 - 1e-9 && puff->life <= 1.2 + 1e-9);
+    const double puffSpeed = std::hypot(puff->vx, puff->vy);
+    CHECK(puffSpeed >= 6 - 1e-9 && puffSpeed <= 14 + 1e-9);
+    CHECK(puff->vz >= 0.05 - 1e-9 && puff->vz <= 0.15 + 1e-9);
+    CHECK(std::fabs(puff->height01 - nearby.enemyRounds()[0].height01) < 1e-9);
+    // The case: brass, thrown to his right (north when he fires west), under gravity, living until it lands.
+    CHECK(!casing->dust && !casing->blood);
+    CHECK(casing->color.r == 196 && casing->color.g == 148 && casing->color.b == 58);
+    CHECK(casing->size >= 1 && casing->size <= 2);
+    CHECK(std::fabs(casing->gravity - 3.0) < 1e-9);
+    const double caseSpeed = std::hypot(casing->vx, casing->vy);
+    CHECK(caseSpeed >= 60 - 1e-9 && caseSpeed <= 110 + 1e-9);
+    CHECK(casing->vy < -50 && std::fabs(casing->vx) < std::fabs(casing->vy));
+    CHECK(casing->vz >= 0.6 - 1e-9 && casing->vz <= 0.9 + 1e-9);
+    CHECK(casing->life > 0.5 && casing->life < 1.0);
+    CHECK(std::fabs(casing->height01 + casing->vz * casing->life - 0.5 * casing->gravity * casing->life * casing->life) < 1e-9);
+    // Stepped as the game steps particles: the last frame it is seen it is at floor level, and a second on it is gone.
+    bool hadCasing = false;
+    double prevH = 0, landH = -1;
+    for (int i = 0; i < 240; ++i) {
+        nearby.stepEffects(1.0 / 240);
+        bool alive = false;
+        double nowH = 0;
+        for (const Particle& p : nearby.particles()) {
+            if (!p.dust) {
+                alive = true;
+                nowH = p.height01;
+            }
+        }
+        if (hadCasing && !alive) {
+            landH = prevH;
+        }
+        hadCasing = alive;
+        prevH = nowH;
+    }
+    CHECK(!hadCasing);
+    CHECK(landH > -0.01 && landH < 0.03);
+}
+
 // #143: a blast is many soft puffs that spread out and roll upward (not concentric discs on one point), a dust ring
 // that runs out along the ground, and a flash that lights its surroundings for a moment.
 TEST(blast_is_scattered_rising_puffs_with_a_dust_ring) {
