@@ -143,6 +143,7 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
     skyCube_->setNumMipmaps(envcube::kMips);
     skyCube_->scheduleTransitionTo(Ogre::GpuResidency::Resident);
     setLighting(w3d::View());
+    skyCubeFrame_ -= kSkyCubeFrames;   // that was a placeholder sky: the game's first one replaces it at once
     makeSky();
 }
 
