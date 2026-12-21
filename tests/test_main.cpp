@@ -9925,6 +9925,15 @@ TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     std::remove(path.c_str());
 }
 
+// The Map tab's difficulty row explains the chosen level beside its pills (#1150): read from the real scales.
+TEST(difficulty_summary_reads_the_scales) {
+    CHECK(difficulty::summary(difficulty::REGULAR) == "ENEMY DAMAGE x1   REACTION x1   PAY x1   CHECKPOINTS");
+    CHECK(difficulty::summary(difficulty::VETERAN) == "ENEMY DAMAGE x1.3   REACTION x0.8   PAY x1.5   CHECKPOINTS");
+    CHECK(difficulty::summary(difficulty::RECRUIT).find("PAY x0.75") != std::string::npos);
+    CHECK(difficulty::summary(difficulty::REALISM).find("NO CHECKPOINTS") != std::string::npos);
+    CHECK(difficulty::summary(99) == difficulty::summary(difficulty::REGULAR));
+}
+
 TEST(a_won_map_keeps_its_best_grade_time_and_targets_per_difficulty) {
     Profile p;
     MapResult r = p.recordWin("DEPOT", difficulty::REGULAR, 600, prog::GRADE_B, false, true, false);
