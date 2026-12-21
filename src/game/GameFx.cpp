@@ -624,6 +624,34 @@ void Game::playerStepSound(double volumeScale, double pitchScale) {
 void Game::enemyStepSound(const Enemy& enemy) {
     double range = enemy.gait == 4 ? bal::STEP_RANGE_RUN : enemy.gait == 1 ? bal::STEP_RANGE_SNEAK : bal::STEP_RANGE_WALK;
     double vol = enemy.gait == 4 ? 0.8 : enemy.gait == 1 ? 0.22 : 0.48;
+    // What the boot kicks up: droplets from standing water, or a puff of dust from gravel or dry grass. Cosmetic only,
+    // and before the sound's rate limit so the picture keeps pace with the step.
+    if (!offFloorSim && std::hypot(enemy.x - player.x, enemy.y - player.y) <= 1800 && particles.size() <= 600) {
+        const Surface s = surfaceAt(enemy.x, enemy.y);
+        if (s == Surface::Puddle) {
+            const int n = 4 + fxRand.nextInt(3);
+            for (int i = 0; i < n; i++) {
+                const double a = fxRand.nextDouble() * kPi * 2;
+                const double sp = 30 + fxRand.nextDouble() * 40;
+                Particle p(enemy.x, enemy.y, std::cos(a) * sp, std::sin(a) * sp, 0.35,
+                           RGBA(176 + fxRand.nextInt(24), 194 + fxRand.nextInt(20), 210 + fxRand.nextInt(20)),
+                           1 + fxRand.nextInt(2));
+                p.height01 = 0.02;
+                p.vz = 0.25 + fxRand.nextDouble() * 0.2;
+                p.gravity = 2.5;
+                particles.push_back(p);
+            }
+        } else if (enemy.gait == 4 && !envLook.rain && (s == Surface::Gravel || s == Surface::Grass)) {
+            const double a = fxRand.nextDouble() * kPi * 2;
+            const double drift = 6 + fxRand.nextDouble() * 10;
+            Particle puff(enemy.x, enemy.y, std::cos(a) * drift, std::sin(a) * drift, 0.7,
+                          s == Surface::Gravel ? RGBA(168, 158, 138) : RGBA(124, 126, 82), 5 + fxRand.nextInt(4));
+            puff.height01 = 0.02;
+            puff.vz = 0.05;
+            puff.dust = true;
+            particles.push_back(puff);
+        }
+    }
     if (std::hypot(enemy.x - player.x, enemy.y - player.y) > range || stepsInWindow >= bal::MAX_STEP_SOUNDS) {
         return;
     }
