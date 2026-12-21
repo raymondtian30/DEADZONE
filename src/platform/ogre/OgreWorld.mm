@@ -212,7 +212,7 @@ std::string OgreWorld::paintedPhoto(const std::string& material) {
 static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre::HlmsSamplerblock& sampler) {
     constexpr int size = w3d::procedural::kTex;
     // Bump the revision when the procedural recipe or channel conversion changes.
-    const auto key = "proc-v1-" + std::to_string(mat) + "-" + std::to_string(size);
+    const auto key = "proc-v2-" + std::to_string(mat) + "-" + std::to_string(size);
     const std::string base = std::string("dz_proc_") + w3d::kMatName[mat];
     const std::string files[] = {base + "_color.png", base + "_normal.png", base + "_rough.png"};
     const Ogre::PbsTextureTypes slots[] = {Ogre::PBSM_DIFFUSE, Ogre::PBSM_NORMAL, Ogre::PBSM_ROUGHNESS};
