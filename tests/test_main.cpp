@@ -16694,12 +16694,14 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
-        {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
+        // Lane props: an even planter holds a ribbed columnar cactus (kPlastic vertex colour) instead of leaf balls.
+        {WallMat::Planter, 818, {1999, 2161, 1999, 2061, 0, 322.15f}, bit(kPlastic) | bit(kConcrete) | bit(kGravel)},
         {WallMat::Barrier, 46, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kConcrete)},
         {WallMat::Lamp, 54, {2070, 2090, 2020, 2040, 0, 174}, bit(kPlastic)},
         {WallMat::Barrel, 488, {2050.3f, 2109.7f, 2000.3f, 2059.7f, 0, 171.6f}, bit(kPlastic)},
         {WallMat::Dumpster, 232, {1998, 2162, 1998, 2062, 0.16f, 170}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated) | bit(kRubber)},
-        {WallMat::Hedge, 774, {1993.01f, 2166.99f, 1986.8f, 2073.2f, 0, 177.04f}, bit(kLeaves) | bit(kFoliage)},
+        // Lane props: stems and crossed leaf cards rooted in the ground (lowest cards dip under it) replace ellipsoids.
+        {WallMat::Hedge, 294, {1991.31f, 2168.69f, 1986.8f, 2073.2f, -17, 156.4f}, bit(kLeaves) | bit(kFoliage)},
         {WallMat::Cardboard, 34, {1999.7f, 2160.3f, 1999.7f, 2060.3f, 0, 170.4f}, bit(kPlastic)},
         {WallMat::Cooler, 240, {2000, 2160, 1999.5f, 2060, 0, 163.2f}, bit(kPlastic) | bit(kGlass)},
         {WallMat::Water, 10, {2000, 2160, 2000, 2060, 0, 170}, bit(kWater)},
@@ -16758,7 +16760,7 @@ TEST(world_mesh_material_helpers_use_scanned_models_up_close) {
         {WallMat::Rack, wide, 1, 0, 4348, {2000, 2160, 2000, 2060, 0, 170}, false},
         {WallMat::Crate, wide, 1, 0, 2872, {2000, 2160, 2000, 2060, 0, 170}, false},
         {WallMat::Desk, wide, 1, 0, 952, {2000, 2160, 2000, 2060, 0, 170}, false},
-        {WallMat::Planter, wide, 1, 0, 3234, {1993.74f, 2160, 2000, 2060, 0, 204}, false},
+        {WallMat::Planter, wide, 1, 0, 5306, {2000, 2160, 2000, 2060, 0, 326.4f}, false},   // scanned cactus_01 in the box
         {WallMat::Lamp, wide, 1, 0, 2244, {2000, 2160, 2000, 2060, 0, 170}, true},
         {WallMat::Barrel, wide, 1, 0, 2682, {2000, 2160, 2000, 2060, 0, 170}, false},
         {WallMat::Cardboard, wide, 1, 0, 1424, {2000, 2160, 2000, 2060, 0, 170}, false},
