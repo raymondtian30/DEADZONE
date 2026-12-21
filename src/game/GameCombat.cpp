@@ -2683,7 +2683,10 @@ void Game::scorchGround(double x, double y, double size) {
             const uint32_t h = (static_cast<uint32_t>(cx) * 73856093u) ^ (static_cast<uint32_t>(cy) * 19349663u)
                              ^ static_cast<uint32_t>(x * 7 + y * 13);
             const double roll = ((h * 2654435761u) >> 16 & 0xffff) / 65536.0;
-            if (d > 1.0 || (d > 0.6 && roll >= (1.0 - d) / 0.4)) {
+            // Uneven radial tongues of soot around a continuous charred core.
+            const double angle = std::atan2(wy - y, wx - x);
+            const double edge = 0.88 + 0.08 * std::sin(5 * angle + x) + 0.04 * std::sin(9 * angle + y);
+            if (d >= edge || (d > 0.48 && roll >= (edge - d) / (edge - 0.48))) {
                 continue;
             }
             if (!isFree(wx, wy, 1.0, 0, true)) {
@@ -4270,6 +4273,8 @@ void Game::createHitParticles(double x, double y, double height01) {
 // direction the round came from (NaN: anywhere), and the debris sprays into a cone that way, never into the wall.
 void Game::createWallDebris(double x, double y, double height01, int wall, double back) {
     enum Kind { STONE, WOOD, METAL, SOFT, WATER };
+    constexpr Fragment fragments[] = {Fragment::Stone, Fragment::Splinter, Fragment::Spark,
+                                      Fragment::Fibre, Fragment::Water};
     WallMat mat = WallMat::Concrete;
     if (wall >= 0 && static_cast<size_t>(wall) < wallMat.size()) {
         mat = wallMat[static_cast<size_t>(wall)];
@@ -4298,6 +4303,8 @@ void Game::createWallDebris(double x, double y, double height01, int wall, doubl
     auto chip = [&](double speedLo, double speedHi, double lifeLo, double lifeHi, RGBA col, int size, double vz) {
         const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
+        p.fragment = fragments[kind];
+        p.gravity = kind == SOFT ? 1.8 : 3.6;
         p.vz = vz * (0.5 + fxRand.nextDouble());
         p.height01 = height01;
         particles.push_back(p);

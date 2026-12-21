@@ -869,14 +869,27 @@ void Game::drawShell(Canvas& g, const m3::Camera& cam, const m3::Light& light) c
         g.setStroke(wide, Cap::Round);
         g.setColor(lit(shell ? RGBA(170, 32, 28) : RGBA(196, 148, 58), a));
         g.drawLine(mid.x - ax, mid.y - ay, mid.x + ax, mid.y + ay);
-        // The brass head of a shotgun shell; on a case, a bright streak along it.
-        g.setStroke(std::max(0.8, wide * 0.4), Cap::Round);
+        // Rotate the highlight, extractor groove and rim with the case, including when it tumbles upright.
+        const double nx = -std::sin(c.angle) * wide, ny = std::cos(c.angle) * wide;
+        auto band = [&](double t, double width, RGBA color) {
+            const double x = mid.x + ax * t, y = mid.y + ay * t;
+            g.setStroke(std::max(0.7, width * wide), Cap::Round);
+            g.setColor(lit(color, a));
+            g.drawLine(x - nx * 0.4, y - ny * 0.4, x + nx * 0.4, y + ny * 0.4);
+        };
         if (shell) {
+            g.setStroke(wide, Cap::Round);
             g.setColor(lit(RGBA(214, 172, 80), a));
             g.drawLine(mid.x + ax * 0.55, mid.y + ay * 0.55, mid.x + ax, mid.y + ay);
-        } else {
-            g.setColor(lit(RGBA(255, 226, 150), a));
-            g.drawLine(mid.x - ax * 0.7, mid.y - ay * 0.7 - wide * 0.2, mid.x + ax * 0.7, mid.y + ay * 0.7 - wide * 0.2);
+        }
+        g.setStroke(std::max(0.7, wide * 0.22), Cap::Round);
+        g.setColor(lit(shell ? RGBA(236, 93, 69) : RGBA(255, 226, 150), a));
+        g.drawLine(mid.x - ax * 0.8 - nx * 0.21, mid.y - ay * 0.8 - ny * 0.21,
+                   mid.x + ax * 0.62 - nx * 0.21, mid.y + ay * 0.62 - ny * 0.21);
+        if (wide >= 2.5) {
+            band(0.78, 0.15, {92, 62, 28});
+            band(1, 0.23, {236, 192, 99});
+            if (std::sin(c.angle * 0.7) > 0.45) band(-1, 0.24, {51, 37, 20});
         }
     }
     g.setStroke(1);

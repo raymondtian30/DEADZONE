@@ -53,6 +53,8 @@ inline double lightBoost(Shape s) {
     }
 }
 
+inline constexpr double smokeLife = 0.48;
+
 struct Vert {
     m3::V3 p;
     RGBA c;
@@ -62,7 +64,7 @@ struct Vert {
 // (both unit, view space). `rot` (radians) and `scale` (about 0.8..1.2) are the shot's own; `big` scales the whole
 // flash (shotguns and big rifles flash more).
 inline void build(Shape shape, m3::V3 tip, m3::V3 fwd, m3::V3 up, double rot, double scale, double big,
-                  std::vector<Vert>& out) {
+                  std::vector<Vert>& out, double age = 0, bool firing = true) {
     out.clear();
     const double k = scale * big;
     const m3::V3 right = m3::normalized(m3::cross(up, fwd));
@@ -103,6 +105,23 @@ inline void build(Shape shape, m3::V3 tip, m3::V3 fwd, m3::V3 up, double rot, do
     };
     const RGBA hot(255, 244, 205, 255), orange(255, 168, 52, 190), gas(200, 196, 188, 70);
     const m3::V3 ahead = tip + fwd * (0.008 * k);
+    // The pressure pulse is brief. Cooler gas expands, slows and lifts above the sight line.
+    if (age >= 0 && age < smokeLife) {
+        const double t = age / smokeLife, drift = 1 - std::exp(-4 * t);
+        for (int i = 0; i < 3; ++i) {
+            const double phase = rot + i * 2.4;
+            const auto center = ahead + fwd * ((0.035 + i * 0.052) * drift * k)
+                + up * (0.068 * t + 0.012 * drift * std::sin(phase))
+                + right * (0.022 * drift * std::cos(phase));
+            disc(center, (0.009 + drift * (0.022 + i * 0.007)) * k,
+                 gas.withAlpha(int((shape == Shape::Puff ? 23 : 38) * (1 - t) * (1 - t))));
+        }
+    }
+    if (!firing) return;
+    if (shape != Shape::Puff) {
+        disc(ahead, (shape == Shape::Star ? 0.032 : 0.054) * k, {255, 115, 28, 63});
+        disc(ahead, 0.022 * k, {255, 204, 105, 135});
+    }
     switch (shape) {
         case Shape::Puff:
             disc(ahead, 0.016 * k, gas);
@@ -146,6 +165,7 @@ inline void build(Shape shape, m3::V3 tip, m3::V3 fwd, m3::V3 up, double rot, do
             jet(tip, fwd, 0.07 * k, 0.016 * k, hot);
             break;
     }
+    if (shape != Shape::Puff) disc(ahead, 0.008 * k, {255, 252, 234, 255});
 }
 
 } // namespace muzzleflash

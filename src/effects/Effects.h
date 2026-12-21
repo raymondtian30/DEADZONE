@@ -10,7 +10,10 @@ struct Impact {
     Impact(double x_, double y_) : x(x_), y(y_) {}
 };
 
+enum class Fragment { None, Stone, Splinter, Spark, Fibre, Water };
+
 struct Particle {
+    Fragment fragment = Fragment::None;
     double x, y, vx, vy;
     double vz = 0;
     double height01 = 0.3;
