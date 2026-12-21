@@ -540,7 +540,10 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
                 out(a - 12, a + 1, z + 3 + k * 3.6f, z + 4.4f + k * 3.6f, 13, 13.7f, 0x3a3c40, kPlastic);
             }
             out(a + 3, a + 12, z + 4, z + 15, 13, 13.4f, 0x2a2c2e, kPlastic);       // the fan behind its guard
-            out(a + 6.5f, a + 8.5f, z + 4, z + 15, 13.4f, 13.9f, 0x8a8c90, kPlastic);
+            for (int j = 0; j < 4; ++j)
+                out(a + 3, a + 12, z + 4.5f + j * 3, z + 5.2f + j * 3, 13.4f, 14.2f, 0x929696, kPlastic);
+            out(a + 6.5f, a + 8.5f, z + 4, z + 15, 14.2f, 14.7f, 0x8a8c90, kPlastic);
+            out(a - 16, a + 16, z + 19, z + 20, 0, 14.8f, 0xb8b8b2, kCorrugated);
             out(a - 14, a - 12, z - 7, z, 0, 12, 0x34363a, kPlastic);               // brackets
             out(a + 12, a + 14, z - 7, z, 0, 12, 0x34363a, kPlastic);
             out(a + 9, a + 10.2f, 2, z, 1, 2.2f, 0x6a6c70, kPlastic);               // drip pipe
@@ -663,6 +666,15 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
             }
             gx = end;
         }
+    }
+    // The ceiling faces down. Cap the highest storey with a weathered concrete deck
+    // and raised perimeter flashing. Lower ceilings must stay clear of the floor above.
+    if (levelKind == 1 && levelFootprint.width > 16 && levelFootprint.height > 16) {
+        const float x = levelFootprint.x, y = levelFootprint.y;
+        const float X = x + levelFootprint.width, Y = y + levelFootprint.height;
+        floorQuad(m, x, y, X, Y, kH + 0.3f, true, 0xa39e93, kConcrete);
+        for (float a : {x, X - 6}) m.box(a, y, kH, a + 6, Y, kH + 2, 0x696967, kCorrugated);
+        for (float b : {y, Y - 6}) m.box(x + 6, b, kH, X - 6, b + 6, kH + 2, 0x696967, kCorrugated);
     }
     // Carpets and rugs: their own floor of the carpet material (fibre, relief, rough) just over the floor, in the
     // paint grid's colour, with a darker bound edge where the rug ends. Low enough (under a unit) that blood and
@@ -1612,7 +1624,7 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         cloud.forEachPuff([&](double x, double y, double h, double radius, double alpha, int shade) {
             const int grey = 150 + shade;
             mark(x, y, h * kH);
-            fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86);
+            fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86, w3d::kParticle);
         });
     }
     for (const auto& f : fireballs) {
@@ -2073,10 +2085,12 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
             {gridW, gridH, envLook.lampsOn ? 1 : 0});
     // Room walls are static within a floor. Include the footprint in the key even if two rooms
     // have identical lighting grids (for example, when switching storeys).
-    auto masonry = [&](const auto& floor, auto visit) {
+    auto contactCasters = [&](const auto& floor, auto visit) {
         for (size_t i = 0; i < floor.walls.size(); ++i) {
             const auto mat = floor.wallMat[i];
-            if (floor.wallHeight[i] >= 0.99f && (mat == WallMat::Brick || mat == WallMat::Concrete || mat == WallMat::Plaster))
+            if (floor.wallHeight[i] <= 0 || (floor.wallTint[i] & kTintVoid)) continue;
+            if (mat == WallMat::Brick || mat == WallMat::Concrete || mat == WallMat::Plaster ||
+                mat == WallMat::Barrier || (mat == WallMat::Rock && !(floor.wallTint[i] & kTintSlope)))
                 visit(floor.walls[i]);
         }
     };
@@ -2084,9 +2098,9 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
         const auto* data = reinterpret_cast<const uint8_t*>(&wall);
         gpuKeyScratch.insert(gpuKeyScratch.end(), data, data + sizeof wall);
     };
-    masonry(*this, keyWall);
+    contactCasters(*this, keyWall);
     keyWall(IRect{});
-    if (othZones) masonry(*oth, keyWall);
+    if (othZones) contactCasters(*oth, keyWall);
     if (!gpuZoneKey.empty() && gpuKeyScratch == gpuZoneKey) {
         return;
     }
@@ -2101,7 +2115,22 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
             const bool open = outdoor(z);
             const int dark = dg.size() < cells ? 0 : dg[i];
             const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
-            const int dim = z == ZoneType::Basement ? 205 : 255;
+            // Blue dims indoor lighting. Outdoors it stores the four edges where loose
+            // ground meets paving. Both sides mark the same edge, including courtyard patches.
+            int dim = z == ZoneType::Basement ? 205 : 255;
+            if (open) {
+                const int x = int(i % gridW), y = int(i / gridW);
+                auto hard = [&](int a, int b) {
+                    const auto type = ZoneType(zg[size_t(b) * gridW + a]);
+                    return type == ZoneType::Street || (type == ZoneType::Courtyard && (hash2(a / 2, b / 2) & 7) != 0);
+                };
+                const bool paved = hard(x, y);
+                auto edge = [&](int a, int b) {
+                    return a >= 0 && b >= 0 && a < gridW && b < gridH &&
+                           outdoor(ZoneType(zg[size_t(b) * gridW + a])) && paved != hard(a, b);
+                };
+                dim -= edge(x-1, y) + 2 * edge(x+1, y) + 4 * edge(x, y-1) + 8 * edge(x, y+1);
+            }
             gpuZones[offset + i] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
                                  | (open ? 0u : 255u);
         }
@@ -2109,7 +2138,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     // Alpha stores ambient visibility at cell centres. Take the darkest contact at a corner,
     // so splitting a long wall into several spans cannot deepen its shadow.
     auto contact = [&](const auto& floor, size_t offset) {
-        masonry(floor, [&](const IRect& w) {
+        contactCasters(floor, [&](const IRect& w) {
             const int right = w.x + w.width, bottom = w.y + w.height;
             for (int y = std::max(0, w.y / GRID_CELL - 1); y <= std::min(gridH - 1, bottom / GRID_CELL + 1); ++y) {
                 for (int x = std::max(0, w.x / GRID_CELL - 1); x <= std::min(gridW - 1, right / GRID_CELL + 1); ++x) {

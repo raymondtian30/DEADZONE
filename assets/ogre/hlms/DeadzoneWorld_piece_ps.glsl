@@ -128,13 +128,32 @@
         refl += passBuf.dzSunCol.rgb * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0 * passBuf.dzGrid1.z;   // no glint off a hidden sun
         return col + refl * fres * wetK * 1.5;
     }
+    // Game axes. The sky has no occluder, while a surface terminates the ray at its depth.
+    float3 dzLampHaze(float3 dirV, float dist) {
+        float3 dzEye = float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w);
+        float3 glow = float3(0.0);
+        int lamps = int(passBuf.dzWet.z);
+        for (int i = 0; i < lamps; i++) {
+            float4 lamp = passBuf.dzLampPos[i];
+            if (lamp.w <= 0.0) continue;
+            float3 lp = lamp.xyz - dzEye;
+            float t = dot(lp, dirV);
+            float reach = lamp.w;
+            if (t < 0.0 || t > dist) continue;
+            float d = length(lp - dirV * t);
+            if (d > reach * 0.9) continue;
+            glow += passBuf.dzLampCol[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) *
+                    smoothstep(0.0, reach * 0.2, dist - t);
+        }
+        return glow * passBuf.dzWet.w * 0.35;
+    }
     float3 dzSky(float3 ray) {
         float3 d = float3(ray.x, ray.z, ray.y);   // game axes
         float3 col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzSkyTop.rgb, sqrt(clamp(d.z, 0.0, 1.0)));
         if (d.z < 0.0) col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzFog.rgb, clamp(-d.z * 6.0, 0.0, 1.0));
         float s = max(dot(ray, passBuf.dzSun.xyz), 0.0);
         col += passBuf.dzSunCol.rgb * passBuf.dzSkyHorizon.w *
-               (smoothstep(0.9993, 0.9997, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
+               (smoothstep(0.999978, 0.999995, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
         if (passBuf.dzSkyTop.w > 0.0 && d.z > 0.0) {
             float h = dzSkyHash(floor(float2(atan(d.y, d.x) * 380.0, d.z * 380.0)));
             if (h > 0.9965) col += float3(0.75 + 0.25 * fract(h * 91.0)) * passBuf.dzSkyTop.w * smoothstep(0.0, 0.08, d.z);
@@ -237,6 +256,26 @@
             @end
             dzTexR *= dzVariation;
             float3 alb = float3(pixelData.diffuse.xyz);
+            // Use the same soil colour across both sides of a paving edge. Paint remains on top.
+            if (receiver == 1u && abs(P.z - round(P.z / 170.5) * 170.5) < 1.0) {
+                int2 zs = int2(textureSize(dzZones, 0).x, textureSize(dzZones, 0).y / 2);
+                float2 g = P.xy / passBuf.dzGrid0.zw * float2(zs);
+                int2 at = clamp(int2(g), int2(0), zs - 1) + int2(0, layer * zs.y);
+                float4 zone = dzTexel(dzZones, at);
+                uint edges = 255u - uint(zone.b * 255.0 + 0.5);
+                if (zone.r < 0.5 && edges != 0u) {
+                    float2 f = fract(g);
+                    float d = 1.0;
+                    if ((edges & 1u) != 0u) d = min(d, f.x);
+                    if ((edges & 2u) != 0u) d = min(d, 1.0 - f.x);
+                    if ((edges & 4u) != 0u) d = min(d, f.y);
+                    if ((edges & 8u) != 0u) d = min(d, 1.0 - f.y);
+                    float grit = dzNoise(P.xy * 0.34);
+                    float width = 0.06 + 0.17 * dzNoise(P.xy * 0.057) + 0.05 * grit;
+                    alb = mix(alb, material.kD.xyz * float3(0.19, 0.15, 0.105) * (0.6 + 0.8 * grit),
+                              0.9 * (1.0 - smoothstep(0.0, width, d)));
+                }
+            }
             int2 tsz = textureSize(dzPaint, 0);
             int planeH = tsz.y / layers;
             int y0 = layer * planeH, y1 = y0 + planeH - 1;
@@ -388,7 +427,7 @@
 @property( !hlms_shadowcaster )
 @piece( custom_ps_posExecution )
     @property( hlms_colour && hlms_uv_count1 && hlms_alphablend )
-    if (inPs.dzMat == 63.0) {
+    if (inPs.dzMat == 63.0 || inPs.dzMat == 60.0) {
         // F04: an effect's colour is a display value written as it is: exact sRGB to linear, so the target's encode
         // gives it back (pow 2.2 was up to 9 levels dark in the shadows; docs/ogre/F04-colour.md).
         float3 c = clamp(float3(inPs.dzColour.xyz), 0.0, 1.0);
@@ -419,6 +458,8 @@
                                           float3(skyRay.x, skyRay.z, skyRay.y), 1e5, passBuf.dzSkyMisc.y, false) * passBuf.dzSkyMisc.w;
             sky = mix(sky, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
+        if (passBuf.dzSunCol.w > 0.5 && passBuf.dzWet.w > 0.0)
+            sky += dzLampHaze(skyRay.xzy, 1e5);
         sky = max(sky, 0.0);
         outPs_colour0.xyz = midf3_c(dzToLinear(sky));
         outPs_colour0.w = 1.0;
@@ -479,9 +520,11 @@
     }
     @end
     // F01: legacy's height fog (World3D.cpp kMainFs; platform/ogre/WorldFog.h is the same in C++). Thicker near the
-    // ground, brighter toward the sun, mixed in display space as legacy mixes. Effects stay unfogged, as legacy's.
+    // ground, brighter toward the sun, mixed in display space as legacy mixes. Only physical puffs receive fog.
+    bool dzParticle = false;
     bool dzFogged = passBuf.dzSunCol.w > 0.5 && !dzSkyPixel;
     @property( hlms_colour && hlms_uv_count1 )
+    dzParticle = inPs.dzMat == 60.0;
     dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 63u && (uint(inPs.dzMat) & 63u) != 61u;   // effects, veils
     @end
     if (dzFogged) {
@@ -504,7 +547,7 @@
         float3 lin = max(float3(outPs_colour0.xyz) / dzCover, 0.0);
         float3 enc = dzToDisplay(lin);
         @property( hlms_colour && hlms_uv_count1 && !alpha_test_shadow_caster_only )
-        if (passBuf.dzWet.x > 0.5) {
+        if (!dzParticle && passBuf.dzWet.x > 0.5) {
             // F02d: wet ground out of doors, before the fog (legacy's order). Leaf cards stay dry.
             float3 dzN = normalize(inPs.dzNormal);
             if (dzN.z > 0.7 && dzZone.r < 0.5) {
@@ -521,7 +564,7 @@
         @end
         float3 res = mix(enc, fogC, fogA);
         @property( hlms_colour && hlms_uv_count1 )
-        if (passBuf.dzSkyMisc.w > 0.0) {
+        if (!dzParticle && passBuf.dzSkyMisc.w > 0.0) {
             // F02c: rain falling between the eye and this surface, as against the sky (the level, not the soldiers:
             // legacy drew them over its world frame).
             float rs = dzRainSheets(float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w),
@@ -529,27 +572,8 @@
                                           true) * passBuf.dzSkyMisc.w;
             res = mix(res, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
-        if (passBuf.dzWet.w > 0.0) {
-            // F02e: every street lamp wrapped in its own glow in the haze (rain, storm, fog), only where the lamp is in
-            // front of what this pixel shows: a wall in front of a lamp hides its glow. Room lights stay in their rooms.
-            float3 dzEye = float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w);
-            float3 dirV = float3(ray.x, ray.z, ray.y) / max(dist, 0.001);
-            float3 glow = float3(0.0);
-            int lamps = int(passBuf.dzWet.z);
-            for (int i = 0; i < lamps; i++) {
-                float4 lamp = passBuf.dzLampPos[i];
-                if (lamp.w < 0.0) continue;
-                float3 lp = lamp.xyz - dzEye;
-                float t = dot(lp, dirV);
-                float reach = lamp.w;
-                if (t < 0.0 || t > dist) continue;
-                float d = length(lp - dirV * t);
-                if (d > reach * 0.9) continue;
-                glow += passBuf.dzLampCol[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) *
-                        smoothstep(0.0, reach * 0.2, dist - t);
-            }
-            res += glow * passBuf.dzWet.w * 0.35;
-        }
+        if (!dzParticle && passBuf.dzWet.w > 0.0)
+            res += dzLampHaze(ray.xzy / max(dist, 0.001), dist);
         @end
         outPs_colour0.xyz = midf3_c(dzCover * dzToLinear(res));
     }

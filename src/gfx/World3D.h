@@ -24,6 +24,7 @@ enum Mat : uint8_t {
     kRockSoil,  // scanned rocky outdoor ground
     kCarPaint,  // a car's painted panels: smooth glossy lacquer (#239; flat plastic read as a toy beside the scans)
     kMatCount,
+    kParticle = 60, // Smoke and dust share effect ordering but receive world fog.
     kVeil = 61,    // F02f: mist banks and lamp dust (Game::addAtmosphere) in the OGRE dynamic mesh: legacy's veil pass.
     kEffect = 63   // Transient scene geometry, outside the world texture table.
 };

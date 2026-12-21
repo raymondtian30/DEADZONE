@@ -353,7 +353,10 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     std::filesystem::create_directories(directory);
     w3d::MeshData mesh;
     mesh.box(0, 0, -8, 4000, 4000, 0, 0x707070, w3d::kConcrete, 0, false);
-    mesh.box(3000, 0, 0, 3040, 4000, 600, 0x707070, w3d::kConcrete, 0, false);   // a wall 1,000 units ahead
+    // The left roof bisects the front halo at z = 85 + (200 - 85) * 1000 / 600.
+    // The right wall remains tall enough to occlude the whole second lamp.
+    mesh.box(3000, 0, 0, 3040, 2000, 277, 0x707070, w3d::kConcrete, 0, false);
+    mesh.box(3000, 2000, 0, 3040, 4000, 600, 0x707070, w3d::kConcrete, 0, false);
     world.setStatic(mesh);
     world.setFog(true);
     world.setSky(true);
@@ -386,13 +389,14 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
         ++i;
     }
     const double scale = double(frames[0].width) / view.w;
-    auto gainAround = [&](const Image& a, const Image& base, const w3d::PointLight& l) {
+    auto gainAround = [&](const Image& a, const Image& base, const w3d::PointLight& l, int side = 0) {
         double px = 0, py = 0;
         ogrespace::ogrePixel(view, l.x, l.y, l.z, px, py);
         double sum = 0;
         size_t n = 0;
         for (int dy = -40; dy <= 40; dy += 2)
             for (int dx = -40; dx <= 40; dx += 2) {
+                if (side && dy * side < 5) continue;   // exclude the roof edge itself
                 const int x = int((px + dx) * scale), y = int((py + dy) * scale);
                 if (x < 0 || y < 0 || x >= a.width || y >= a.height) continue;
                 const size_t at = (size_t(y) * a.width + x) * 4;
@@ -402,6 +406,10 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
         return n ? sum / n : 0.0;
     };
     const double frontGlow = gainAround(frames[1], frames[0], front), hiddenGlow = gainAround(frames[1], frames[0], behind);
+    const double skyGlow = gainAround(frames[1], frames[0], front, -1);
+    const double wallGlow = gainAround(frames[1], frames[0], front, 1);
+    std::cout << "F02e skyline red gain above " << skyGlow << ", below " << wallGlow << '\n';
+    if (std::min(skyGlow, wallGlow) < 8) throw std::runtime_error("Lamp haze missing across skyline");
     const double roomGlow = gainAround(frames[2], frames[0], front);
     std::cout << "F02e glow check: red gain round the lamp " << frontGlow << " levels, round the lamp behind the wall "
               << hiddenGlow << ", round a room light " << roomGlow << '\n';

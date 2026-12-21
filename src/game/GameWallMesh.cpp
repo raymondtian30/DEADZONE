@@ -250,9 +250,17 @@ struct Game::WallMeshBuilder {
                 const char* panel = alongX ? "chainlink_panel" : "chainlink_panel_y";
                 const float fz0 = top - 28.0f, fz1 = top + 137.0f;
                 const float inset = 2.0f;
-                worldmodel::append(m, game.assetsDir + "/models/world/" + panel + ".mdl",
+                if (worldmodel::append(m, game.assetsDir + "/models/world/" + panel + ".mdl",
                                    alongX ? a : x0 - inset, alongX ? y0 - inset : a, fz0,
-                                   alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod);
+                                   alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod)) {
+                    // Shared uprights get one mounting shoe each, seated in the coping.
+                    for (int end = 0; end <= (k == panels - 1 ? 1 : 0); ++end) {
+                        const float at = end ? b - 4 : a + (k ? 0 : 4);
+                        const float x = alongX ? at : cxw, y = alongX ? cyw : at;
+                        m.box(x - 6, y - 6, top - 1, x + 6, y + 6, top + 1.5f, 0x414240, kDiamond);
+                        m.box(x - 4, y - 4, top + 1.5f, x + 4, y + 4, top + 5, 0x676966, kPlastic);
+                    }
+                }
             }
         }
     }
@@ -304,13 +312,19 @@ struct Game::WallMeshBuilder {
                         continue;
                     }
                     const float lit = game.envLook.lampsOn && (hash2(key, 3) % 3 != 0) ? 0.55f : 0.0f;
-                    const uint32_t glass = lit > 0 ? 0xffd28a : 0x7d9ab4;
+                    const uint32_t glass = lit > 0 ? 0xffd28a : 0x677574;
+                    const size_t paneStart = m.v.size();
                     // Thin sheet across the middle of the wall's thickness.
                     const float mid = alongX ? (y0 + y1) * 0.5f : (x0 + x1) * 0.5f;
                     if (alongX) {
                         m.box(p0, mid - 1, zLow, p1, mid + 1, zHigh, glass, kGlass, lit);
                     } else {
                         m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
+                    }
+                    // The sill shades the bottom of unlit panes. Leave alpha and lit panes alone.
+                    if (!lit) for (size_t j = paneStart; j < m.v.size(); ++j) {
+                        auto& v = m.v[j];
+                        if (v.z == zLow) v.r = 62, v.g = 67, v.b = 65;
                     }
                 }
                 cursor = std::min(we, A1);
@@ -1280,7 +1294,7 @@ void Game::appendWorldOpenings(w3d::MeshData& m, int hiddenUpper) const {
                 const float a = facade.row.windowStart(k), b = a + windows::kWidth, mid = (a + b) / 2;
                 const float glow = envLook.lampsOn && (hash2(k, w.x + w.y) & 1) ? 0.5f : 0;
                 strip(a - 4, b + 4, bottom - 5, bottom, 4, 0xd6d0c4, kConcrete);
-                strip(a + windows::kFrame, b - windows::kFrame, bottom, top, 1, glow ? 0xffd28a : 0x7d9ab4, kGlass, glow);
+                strip(a + windows::kFrame, b - windows::kFrame, bottom, top, 1, glow ? 0xffd28a : 0x677574, kGlass, glow);
                 strip(a, a + windows::kFrame, bottom, top, 1.5f, 0xece8e0, kPlastic);
                 strip(b - windows::kFrame, b, bottom, top, 1.5f, 0xece8e0, kPlastic);
                 strip(mid - 3, mid + 3, bottom, top, 1.5f, 0xece8e0, kPlastic);

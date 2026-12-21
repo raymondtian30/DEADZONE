@@ -224,6 +224,8 @@ Nearby warehouse aisles use repeated steel shelf bays stocked with cardboard box
 
 Procedural cliff faces, earth banks and large outcrops use the rock-soil texture.
 
+In OGRE, smoke and impact dust fade into the same distance fog as the surrounding scenery. Streetlamp halos extend above rooflines in hazy weather. Tracers and aiming cues retain their brightness.
+
 Roof gutters run across exterior doorways and arches at the roofline. Signs and air-conditioning units stay on the ground floor as you approach a building or climb its stairs.
 
 **Room lighting.** Ambient light fades across the floor near masonry walls. Distant tree and hedge leaves retain more of their coverage.
