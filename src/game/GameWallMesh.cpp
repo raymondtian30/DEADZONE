@@ -169,8 +169,8 @@ struct Game::WallMeshBuilder {
         const float dx = (x0 + x1) * 0.5f - static_cast<float>(game.player.x);
         const float dy = (y0 + y1) * 0.5f - static_cast<float>(game.player.y);
         const float distance2 = dx * dx + dy * dy;
-        if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
-        const bool lod = distance2 > 350.0f * 350.0f;
+        if (!worldmodel::recordingPlacements() && distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
+        const bool lod = !worldmodel::recordingPlacements() && distance2 > 350.0f * 350.0f;
         return worldmodel::append(m, game.assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
                                   solidOnly, turns);
     }
@@ -246,7 +246,7 @@ struct Game::WallMeshBuilder {
                 const float px = alongX ? (a + b) * 0.5f : cxw;
                 const float py = alongX ? cyw : (a + b) * 0.5f;
                 const float dx = px - static_cast<float>(game.player.x), dy = py - static_cast<float>(game.player.y);
-                const bool lod = dx * dx + dy * dy > 350.0f * 350.0f;
+                const bool lod = !worldmodel::recordingPlacements() && dx * dx + dy * dy > 350.0f * 350.0f;
                 const char* panel = alongX ? "chainlink_panel" : "chainlink_panel_y";
                 const float fz0 = top - 28.0f, fz1 = top + 137.0f;
                 const float inset = 2.0f;
@@ -430,6 +430,12 @@ struct Game::WallMeshBuilder {
         if (scanned((idx & 3) == 0 ? "plastic_crate_01" :
                     (idx & 1) ? "wooden_crate_01" : "wooden_crate_02",
                     x0, y0, 0, x1, y1, top)) return;
+        if ((idx & 3) == 0) {
+            m.box(x0, y0, 0, x1, y1, top, 0x475963, kPlastic);
+            for (float z : {0.0f, top - 3})
+                m.box(x0 - 1, y0 - 1, z, x1 + 1, y1 + 1, z + 3, 0x354750, kPlastic);
+            return;
+        }
         m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
         m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
         m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
@@ -1159,7 +1165,7 @@ struct Game::WallMeshBuilder {
                     x0, y0, 0, x1, y1, top)) return;
         const bool warehouseRow = A1 - A0 >= 200 && game.zoneAt(cxw, cyw) == ZoneType::Warehouse;
         const float dx = cxw - static_cast<float>(game.player.x), dy = cyw - static_cast<float>(game.player.y);
-        if (warehouseRow && dx * dx + dy * dy < 700 * 700 && appendWarehouseBays()) return;
+        if (warehouseRow && (worldmodel::recordingPlacements() || dx * dx + dy * dy < 700 * 700) && appendWarehouseBays()) return;
         const float post = 6;
         const uint32_t postColor = warehouseRow ? 0x89674a : 0xd8781e;
         const uint32_t beamColor = warehouseRow ? 0x546372 : 0x2c56a6;
@@ -1232,8 +1238,8 @@ void Game::appendWorldWall(w3d::MeshData& m, size_t i, int hiddenUpper) const {
             const float d2 = dx * dx + dy * dy;
             band = d2 > 1000.0f * 1000.0f ? 2 : d2 > 350.0f * 350.0f ? 1 : 0;
         }
-        if (band < 2 && wallMat[i] == WallMat::Tree && worldmodel::recordingPlacements()) {
-            // A near tree is a scanned model the renderer places itself: the build must run to record it.
+        if (wallMat[i] == WallMat::Tree && worldmodel::recordingPlacements()) {
+            // An instanced tree is a scanned model the renderer places itself: the build must run to record it.
             WallMeshBuilder{*this, m, i, hiddenUpper}.append();
             return;
         }

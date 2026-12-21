@@ -122,12 +122,13 @@ const std::vector<std::string>& texturePaths() { return paths; }
 bool hasPackedSurface(size_t layer) { return layer < packedLayers.size() && packedLayers[layer]; }
 
 namespace {
+thread_local bool placementMode = false;
 thread_local std::vector<w3d::ModelPlacement>* recording = nullptr;
 } // namespace
 
-Recorder::Recorder(std::vector<w3d::ModelPlacement>* out) { recording = out; }
-Recorder::~Recorder() { recording = nullptr; }
-bool recordingPlacements() { return recording != nullptr; }
+Recorder::Recorder(std::vector<w3d::ModelPlacement>* out) { placementMode = true; recording = out; }
+Recorder::~Recorder() { placementMode = false; recording = nullptr; }
+bool recordingPlacements() { return placementMode; }
 
 bool modelSize(const std::string& file, float out[3]) {
     auto it = cache.find(file);

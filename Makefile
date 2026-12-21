@@ -129,7 +129,13 @@ build/obj/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-$(TEST_TARGET): $(HEADLESS_OBJS) $(TEST_OBJS) Makefile
+MESHOPT_OBJS := $(patsubst third_party/meshoptimizer/%.cpp,build/meshopt/%.o,$(wildcard third_party/meshoptimizer/*.cpp))
+-include $(MESHOPT_OBJS:.o=.d)
+build/meshopt/%.o: third_party/meshoptimizer/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(TEST_TARGET): $(MESHOPT_OBJS) $(HEADLESS_OBJS) $(TEST_OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(MINI_LIBS)
 
 $(UI_TEST_TARGET): build/obj/platform/GameLaunch.o $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
@@ -198,7 +204,7 @@ clean:
 OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(UI_SRCS) \
     $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp GameAmmoCheck.cpp GameNavigationRender.cpp) \
     src/platform/GameLaunch.cpp src/platform/ogre/GameUi.cpp
-OGRE_GAME_OBJS := $(OGRE_GAME_SRCS:src/%.cpp=build/ogre-obj/%.o)
+OGRE_GAME_OBJS := $(MESHOPT_OBJS) $(OGRE_GAME_SRCS:src/%.cpp=build/ogre-obj/%.o)
 -include $(OGRE_GAME_OBJS:.o=.d)
 build/ogre-obj/%.o: src/%.cpp
 	@mkdir -p $(dir $@)

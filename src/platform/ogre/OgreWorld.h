@@ -197,17 +197,24 @@ private:
     w3d::View lastView_;
     void placeViewmodel();
     Ogre::MeshPtr makeMesh(const std::string& prefix, const std::string& datablock, const worldgroups::Group& group);
-    struct ModelMeshes {
-        std::vector<std::pair<Ogre::MeshPtr, std::string>> meshes;   // one per datablock group, with its datablock
-        float size[3] = {1, 1, 1};
-        size_t triangles = 0;
+    struct ModelPart {
+        std::array<Ogre::MeshPtr, 3> levels;
+        std::array<size_t, 3> triangles{};
     };
-    std::map<std::string, ModelMeshes> models_;   // by model file (+ "#solid" without its cut-out parts)
+    struct ModelMeshes {
+        std::vector<ModelPart> parts;
+        float size[3] = {1, 1, 1};
+    };
+    std::map<std::string, ModelMeshes> models_;
     struct Instance {
+        w3d::ModelPlacement placement;
+        ModelMeshes* model = nullptr;
         Ogre::SceneNode* node = nullptr;
         std::vector<Ogre::Item*> items;
+        int band = -1;
     };
     std::vector<Instance> instances_;
+    void updateDetail(Instance& in, const w3d::View& view);
     struct DynamicGroup {
         Ogre::MeshPtr mesh;
         Ogre::Item* item = nullptr;

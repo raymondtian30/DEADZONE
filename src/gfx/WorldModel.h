@@ -20,7 +20,7 @@ bool hasPackedSurface(size_t layer);
 bool modelSize(const std::string& file, float out[3]);
 
 // W10: while a Recorder lives (on this thread), append() records each placement it would bake (when the model
-// loads) into `out` and adds no triangles. Recorders do not nest.
+// loads) into `out` and adds no triangles. Passing nullptr bakes the same full-detail sources for comparison. Recorders do not nest.
 class Recorder {
 public:
     explicit Recorder(std::vector<w3d::ModelPlacement>* out);
@@ -28,7 +28,7 @@ public:
     Recorder(const Recorder&) = delete;
     Recorder& operator=(const Recorder&) = delete;
 };
-// A Recorder is live on this thread (append() records placements instead of adding triangles).
+// Select stable source assets while a Recorder is live, including the baked reference mode.
 bool recordingPlacements();
 
 } // namespace worldmodel
