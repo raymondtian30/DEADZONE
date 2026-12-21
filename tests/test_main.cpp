@@ -9402,6 +9402,7 @@ TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     for (uint64_t k = 0; k < 200; k++) {
         const auto g = objective::pickGoals(k, 3);
         CHECK(g[0] == objective::Goal::Clear);   // the way in is always a clear
+        CHECK(g[2] == objective::Goal::Clear || g[2] != g[1]);   // never the same job twice running (#871)
         CHECK(g[1] != objective::Goal::Clear || g[2] != objective::Goal::Clear);
     }
     CHECK(objective::placeOf("CLEAR THE WAREHOUSES") == "WAREHOUSES");
@@ -9478,6 +9479,28 @@ TEST(one_section_maps_have_a_seeded_goal_and_an_optional_job) {
     }
     GameTest::freeRoamDefault = true;
     CHECK(seen[1] && seen[2] && seen[3]);
+}
+
+// #871: a seeded contract pays once with the last section, only while it holds.
+TEST(a_contract_is_seeded_and_pays_only_while_it_holds) {
+    bool seen[3] = {};
+    for (uint64_t k = 0; k < 60; k++) seen[static_cast<int>(objective::pickContract(k))] = true;
+    CHECK(seen[0] && seen[1] && seen[2]);
+    for (const bool hold : {true, false}) {
+        GameTest t(7, 2, true);
+        t.setContract(objective::Contract::Swift);
+        CHECK(t.objectiveLine().find("CONTRACT: CLEAR IN 12:00 +$200") != std::string::npos);
+        if (!hold) t.setAliveTime(13 * 60);
+        CHECK((t.objectiveLine().find("CONTRACT") != std::string::npos) == hold);
+        t.killStage(0);
+        t.killStage(1);
+        t.run(0.2);
+        const int before = t.objectiveMoney();
+        t.killStage(2);
+        t.run(0.2);
+        CHECK(t.stageDone(2));
+        CHECK(t.objectiveMoney() - before == (hold ? bal::CONTRACT_REWARD : 0));
+    }
 }
 
 TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
@@ -9574,17 +9597,18 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     CHECK(t.stageCount() == 3);
     const int money0 = t.money();
     const int G = bal::STAGE_GHOST_BONUS;   // (nobody saw you: each section pays the GHOST bonus on top, #99)
+    const int h0 = t.killBonus(0), h01 = h0 + t.killBonus(1), h = h01 + t.killBonus(2);
     t.killStage(0);
     t.run(0.2);
     CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));      // the gate is open
     CHECK(!t.stageDone(1) && t.gateSealed(1));                          // the next one is not
-    CHECK(t.money() + t.pot() == money0 + 150 + G);
+    CHECK(t.money() + t.pot() == money0 + 150 + G + h0);
     t.run(3.0);
     CHECK(t.stageDone(0) && t.stageLeft(1) > 0);
     t.killStage(1);
     t.run(0.2);
     CHECK(t.stageDone(1) && !t.gateSealed(1));
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G + h01);
     CHECK(!t.missionDone());
     // Soldiers upstairs and downstairs count: the last section is not clear while any are left.
     t.run(0.2);
@@ -9599,9 +9623,9 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus + h + t.objectiveMoney());
     t.run(1.0);
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);                 // paid once
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus + h + t.objectiveMoney());                 // paid once
 }
 
 // How a section was passed pays (#99): GHOST unseen, SILENT without the alarm, LOUD nothing. And the gate can be
@@ -21811,6 +21835,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     CHECK(t.stageCount() == 3);
     const int money0 = t.money(), xp0 = t.profile().xp;
     t.damage(0, 1000);   // one paid kill
+    const int h = t.killBonus(0) + t.killBonus(1) + t.killBonus(2);
     for (int s = 0; s < 3; s++) {
         t.killStage(s);
         t.run(0.2);
@@ -21822,7 +21847,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     const prog::MissionStats& m = t.game.missionStats();
     CHECK_MSG(m.moneyTotal() == t.money() - money0, "counted %d, profile gained %d", m.moneyTotal(), t.money() - money0);
     // (each section's pay, plus its stealth bonus: GHOST, SILENT or none, #99)
-    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + 3 * bal::STAGE_GHOST_BONUS
+    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 + h && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + h + 3 * bal::STAGE_GHOST_BONUS
           && m.money[prog::MONEY_EXTRACT] == 500 && m.money[prog::MONEY_KILLS] > 0);
     CHECK_MSG(m.xp == t.profile().xp - xp0, "counted %d, profile gained %d", m.xp, t.profile().xp - xp0);
     CHECK(m.xp >= bal::XP_KILL + bal::XP_STAGE * 6 + bal::XP_EXTRACT);

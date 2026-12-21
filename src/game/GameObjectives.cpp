@@ -300,6 +300,13 @@ std::string Game::objectiveSuffix(const std::string& prefix) const {
         intel.push_back(carried > 1 ? std::to_string(carried) + " INTEL TAKEN, EXTRACT WITH THEM" : "INTEL TAKEN, EXTRACT WITH IT");
     }
     parts.insert(parts.begin(), intel.begin(), intel.end());
+    if (currentStage() < static_cast<int>(stages.size()) && contractOpen()) {   // (#871)
+        const int par = contractPar(), sec = par % 60;
+        parts.push_back((contract_ == static_cast<uint8_t>(objective::Contract::Swift)
+                             ? "CONTRACT: CLEAR IN " + std::to_string(par / 60) + (sec < 10 ? ":0" : ":") + std::to_string(sec)
+                             : std::string("CONTRACT: STAY UNSEEN"))
+                        + " +$" + std::to_string(bal::CONTRACT_REWARD));
+    }
     std::string s;
     for (const std::string& p : parts) {
         s += s.empty() ? prefix : ", ";

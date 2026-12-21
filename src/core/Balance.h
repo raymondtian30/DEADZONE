@@ -840,6 +840,8 @@ inline constexpr int XP_HELI = 300;             // the reinforcement helicopter 
 inline constexpr int OBJ_INTEL_REWARD = 125, OBJ_CACHE_REWARD = 150;   // money, paid once; never more than a section pays (#868)
 inline constexpr int STAGE_PAY = 150;                                  // times the section's number
 inline constexpr int STAGE_HVT_BONUS = 200, STAGE_DATA_BONUS = 250, STAGE_RELAY_BONUS = 300;   // on top, for the section's own goal
+inline constexpr int CONTRACT_REWARD = 200;              // money, paid once with the last section (#871)
+inline constexpr int CONTRACT_PAR_PER_SECTION = 240;     // seconds: the SWIFT contract's time for each section
 inline constexpr double RETRY_MIN_HEALTH = 60;       // a checkpoint retry never starts below these (#842)
 inline constexpr int RETRY_MIN_MEDKITS = 1, RETRY_MIN_MAGS = 2;
 inline constexpr double OBJ_REACH = 90;           // how close you stand to the briefcase or the cache

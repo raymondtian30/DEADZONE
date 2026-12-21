@@ -147,6 +147,7 @@ void Game::setupStages(const MapLayout& layout) {
     for (size_t i = 0; i < stages.size(); i++) {
         stages[i].goal = static_cast<uint8_t>(goals[i]);
     }
+    contract_ = stages.empty() ? 0 : static_cast<uint8_t>(objective::pickContract(layout.objectiveKey()));
     stageDone.assign(stages.size(), 0);
     stageStart.assign(stages.size(), 0);
     missionDone = false;
@@ -385,6 +386,9 @@ void Game::completeStage(int stage, bool overridden) {
     if (!last && stage + 1 < static_cast<int>(stages.size()) && stages[static_cast<size_t>(stage) + 1].goal != 0) {
         bannerRadio += " NEXT: " + stageLine(stage + 1) + ".";   // the next section's job, on the radio
     }
+    if (last && contractOpen()) {
+        banner += "   CONTRACT +$" + std::to_string(earn(prog::MONEY_OBJECTIVE, bal::CONTRACT_REWARD));
+    }
     bannerT = 5.0;
     music_.calm();   // the fight is over: the score settles at once, under a resolving cue (#174)
     audio.playStinger(music::STING_CLEAR, static_cast<float>(bal::MUSIC_STING_VOL));
@@ -394,6 +398,14 @@ void Game::completeStage(int stage, bool overridden) {
         audio.playTone(660, 120, 0.2, 0, audiomix::CH_UI);
         audio.playTone(880, 160, 0.2, 130, audiomix::CH_UI);
         audio.playTone(1320, 220, 0.2, 280, audiomix::CH_UI);
+    }
+}
+
+bool Game::contractOpen() const {
+    switch (static_cast<objective::Contract>(contract_)) {
+        case objective::Contract::Swift: return aliveTime <= contractPar();
+        case objective::Contract::Quiet: return !mission_.raid && mission_.detections == 0;
+        default: return false;
     }
 }
 

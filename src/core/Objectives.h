@@ -54,6 +54,9 @@ inline std::vector<Goal> pickGoals(uint64_t key, int stages) {
     bool any = false;
     for (size_t i = 1; i < out.size(); i++) {
         out[i] = static_cast<Goal>(mix(key * 131 + i + 7) % 4);
+        if (out[i] != Goal::Clear && out[i] == out[i - 1]) {
+            out[i] = static_cast<Goal>(1 + static_cast<int>(out[i]) % 3);   // never the same job twice running (#871)
+        }
         any = any || out[i] != Goal::Clear;
     }
     if (!any && out.size() > 1) {
@@ -61,6 +64,10 @@ inline std::vector<Goal> pickGoals(uint64_t key, int stages) {
     }
     return out;
 }
+
+// A seeded extra on some maps (#871): more money for finishing the last section fast, or without ever being seen.
+enum class Contract : uint8_t { None = 0, Swift, Quiet };
+inline Contract pickContract(uint64_t key) { return static_cast<Contract>(mix(key ^ 0xc047ac7ull) % 3); }
 
 // The place a section title names: "CLEAR THE WAREHOUSES" -> "WAREHOUSES" (the whole title when it has no "THE").
 inline std::string placeOf(const std::string& title) {

@@ -722,6 +722,8 @@ struct GameTest {
     // ---- optional objectives ----
     const std::vector<Objective>& objectivesList() const { return game.objectives_; }
     std::vector<Objective>& objectivesMut() { return game.objectives_; }
+    void setContract(objective::Contract c) { game.contract_ = static_cast<uint8_t>(c); }
+    void setAliveTime(double s) { game.aliveTime = s; }
     int objectiveNear() const { return game.objectiveInReach(); }
     void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
     bool objectiveReachable(size_t i) const { return game.nav.componentAt(game.objectives_[i].x, game.objectives_[i].y) == game.nav.largestComponent(); }
@@ -732,6 +734,7 @@ struct GameTest {
     // ---- section goals (#97) ----
     int stageGoal(size_t i) const { return game.stages[i].goal; }
     bool stageGoalMet(int s) const { return game.stageGoalMet(s); }
+    int killBonus(size_t i) const { return game.stages[i].goal == 1 ? bal::STAGE_HVT_BONUS : 0; }   // killStage kills the officer too (#868)
     std::string stageLine(int s) const { return game.stageLine(s); }
     const Enemy* officer(int s) const { return game.stageOfficer(s); }
     int officerCount(int s) const {
