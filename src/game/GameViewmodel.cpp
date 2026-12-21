@@ -476,9 +476,10 @@ bool Game::heldItem(HeldItem& out) const {
         const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
         const RGBA sleeve(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18),
                           std::min(255, u.uniformDark.b + 18));
-        const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b};
+        const RGBA glove = cosmetics::gloveColor(profile_.gloves);
+        const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b, glove.r, glove.g, glove.b};
         if (meleeMeshKey_.size() != sizeof key || std::memcmp(meleeMeshKey_.data(), key, sizeof key) != 0) {
-            meleeModel_ = gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve);
+            meleeModel_ = gunmodel::buildMelee(player.melee, glove, sleeve);
             meleeMesh_ = heldgun::build(meleeModel_, false);
             meleeMeshKey_.assign(key, key + sizeof key);
         }

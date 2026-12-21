@@ -12872,6 +12872,38 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
 }
 
 // C06: the held gun's GPU mesh and its OGRE node land exactly where the legacy viewmodel draws it, hip and aimed.
+TEST(viewmodel_gloves_and_sleeves_keep_smooth_materials_through_pose_changes) {
+    auto checkArm = [](const m3::Model& model, int layer) {
+        bool cloth = false, leather = false, rubber = false;
+        for (const auto& face : model.polys) {
+            if (face.layer != layer || !face.smooth) continue;
+            cloth |= face.gloss == .035f;
+            leather |= face.gloss == .21f;
+            rubber |= face.gloss == .14f;
+            for (int i = 0; i < face.n; ++i) {
+                CHECK(std::isfinite(m3::length(face.p[i])));
+                CHECK(std::abs(m3::length(face.vn[i]) - 1) < 1e-5);
+            }
+        }
+        CHECK(cloth && leather && rubber);
+    };
+    gunmodel::Params p;
+    p.supportBehind = true;
+    for (int weapon : {loadout::M4, loadout::M9, loadout::SHOTGUN}) {
+        p.weapon = weapon;
+        for (double t : {-1., .3, .6, .92}) {
+            p.reload = t;
+            p.firingHand = t >= 0;
+            const auto gun = gunmodel::build(p);
+            checkArm(gun.model, -1);
+            if (p.firingHand) checkArm(gun.model, 1);
+            else for (const auto& face : gun.model.polys) CHECK(face.layer != 1);
+        }
+    }
+    checkArm(gunmodel::buildMelee(loadout::KNIFE, p.glove, p.sleeve), 1);
+    checkArm(gunmodel::buildThrowHand(p.glove, p.sleeve), 1);
+}
+
 TEST(ogre_held_gun_node_matches_the_viewmodel_projection) {
     m3::Camera cam;
     cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);

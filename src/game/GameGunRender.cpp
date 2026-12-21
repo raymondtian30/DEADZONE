@@ -17,60 +17,6 @@ namespace {
 // Java's (int) cast: viewmodel geometry snaps to whole pixels.
 inline double ii(double v) { return static_cast<double>(static_cast<int>(v)); }
 
-// Forearm: tapered sleeve from a hand out toward the screen edge, with a
-// lighter cuff next to the hand.
-RGBA gSleeve(40, 46, 38);  // set from the profile's uniform before the viewmodel is drawn
-
-void sleeve(Canvas& g, double x, double y, double vx, double vy, double len, double w0, double w1) {
-    double l = std::max(1e-6, std::hypot(vx, vy));
-    vx /= l;
-    vy /= l;
-    double ox = -vy;
-    double oy = vx;
-    {
-        const double xs[4] = {ii(x + ox * w0), ii(x - ox * w0), ii(x + vx * len - ox * w1), ii(x + vx * len + ox * w1)};
-        const double ys[4] = {ii(y + oy * w0), ii(y - oy * w0), ii(y + vy * len - oy * w1), ii(y + vy * len + oy * w1)};
-        g.setColor(gSleeve);
-        g.fillPolygon(xs, ys, 4);
-        // Shaded side and a seam / fold line give the fabric some form.
-        const double xs2[4] = {ii(x), ii(x - ox * w0), ii(x + vx * len - ox * w1), ii(x + vx * len)};
-        const double ys2[4] = {ii(y), ii(y - oy * w0), ii(y + vy * len - oy * w1), ii(y + vy * len)};
-        g.setColor(RGBA(24, 28, 24, 150));
-        g.fillPolygon(xs2, ys2, 4);
-        g.setColor(RGBA(70, 80, 64, 120));
-        g.setStroke(2);
-        g.drawLine(x + ox * w0 * 0.45 + vx * 50, y + oy * w0 * 0.45 + vy * 50,
-                   x + ox * w1 * 0.45 + vx * (len - 10), y + oy * w1 * 0.45 + vy * (len - 10));
-        g.setStroke(1);
-    }
-    {
-        // Glove cuff.
-        const double xs[4] = {ii(x + ox * w0), ii(x - ox * w0),
-                              ii(x + vx * 36 - ox * (w0 + 3)), ii(x + vx * 36 + ox * (w0 + 3))};
-        const double ys[4] = {ii(y + oy * w0), ii(y - oy * w0),
-                              ii(y + vy * 36 - oy * (w0 + 3)), ii(y + vy * 36 + oy * (w0 + 3))};
-        g.setColor(RGBA(26, 27, 30));
-        g.fillPolygon(xs, ys, 4);
-        g.setColor(RGBA(60, 62, 68));
-        g.setStroke(2);
-        g.drawLine(x + ox * (w0 + 2) + vx * 34, y + oy * (w0 + 2) + vy * 34,
-                   x - ox * (w0 + 2) + vx * 34, y - oy * (w0 + 2) + vy * 34);
-        g.setStroke(1);
-    }
-}
-
-// Gloved finger: round-capped segment with a knuckle highlight.
-void finger(Canvas& g, Vec2 a, Vec2 b, double w, RGBA glove) {
-    g.setColor(glove);
-    g.setStroke(w, Cap::Round);
-    g.drawLine(a.x, a.y, b.x, b.y);
-    g.setColor(RGBA(std::min(255, glove.r + 26), std::min(255, glove.g + 26), std::min(255, glove.b + 30), 160));
-    g.setStroke(w * 0.35, Cap::Round);
-    g.drawLine(a.x + (b.x - a.x) * 0.15, a.y + (b.y - a.y) * 0.15 - w * 0.22, a.x + (b.x - a.x) * 0.85,
-               b.y - w * 0.22 + (a.y - b.y) * 0.15 * 0);
-    g.setStroke(1);
-}
-
 } // namespace
 
 // ============================================================
@@ -412,7 +358,6 @@ void Game::drawThrowHand(Canvas& g) const {
     if (!flying && !(utilEquipped && equipAnim > 0.04)) {
         return;
     }
-    gSleeve = cosmetics::uniform(profile_.uniform).uniformDark;
     double x, y, r, roll, fade = 1.0;
     int kind;
     if (flying) {
@@ -434,16 +379,31 @@ void Game::drawThrowHand(Canvas& g) const {
         roll = timeNow * 0.4;
         kind = player.utilSel;
     }
-    sleeve(g, x + r * 0.7, y + r * 0.8, 0.55, 0.84, 340, r * 0.55, r * 0.95);
     drawGrenadeSprite(g, x, y, r, roll, 0, kind, heldItemLit());   // lit like the gun in hand, not full-bright
-    // Glove: palm under, fingers over the front, thumb on the lever.
-    RGBA glove(30, 31, 34, static_cast<int>(255 * fade));
-    g.setColor(glove);
-    g.fillRoundRect(x - r * 0.2, y + r * 0.1, r * 1.3, r * 0.9, r * 0.35, r * 0.35);
-    for (int k = 0; k < 4; k++) {
-        finger(g, {x - r * 0.1 + k * r * 0.26, y + r * 0.7}, {x - r * 0.35 + k * r * 0.26, y - r * 0.15}, r * 0.26, glove);
+    // Keep the utility sprite and its flight unchanged. Project the glove at the same scale,
+    // fading the completed image so hidden faces never show through during release.
+    const RGBA sleeve = cosmetics::uniform(profile_.uniform).uniformDark;
+    static thread_local m3::Model hand;
+    static thread_local int lastUniform = -1, lastGloves = -1;
+    if (hand.polys.empty() || lastUniform != profile_.uniform || lastGloves != profile_.gloves) {
+        hand = gunmodel::buildThrowHand(cosmetics::gloveColor(profile_.gloves), sleeve);
+        lastUniform = profile_.uniform;
+        lastGloves = profile_.gloves;
     }
-    finger(g, {x + r * 0.9, y + r * 0.6}, {x + r * 0.75, y - r * 0.35}, r * 0.3, glove);
+    m3::Camera cam;
+    cam.cx = x + .28 * r;
+    cam.cy = y + .69 * r;
+    const m3::Xform xf{{}, {0, 0, cam.f * .062 / r}};
+    auto light = heldLightM3(heldLight());
+    light.perPixel = true;
+    static thread_local m3::RasterOut out;
+    if (m3::rasterize(hand, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out, {})) {
+        if (fade < 1) {
+            for (auto& pixel : out.rgba)
+                pixel = (pixel & 0xffffffu) | (uint32_t((pixel >> 24) * fade) << 24);
+        }
+        g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+    }
 }
 
 // The throw path while G is held with a utility in hand: the arc (from the same simulation the thrown one runs), a
