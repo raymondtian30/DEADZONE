@@ -261,7 +261,7 @@ bool Settings::load(const std::string& path) {
         }
         if (key == "settings_version") {
             version = toIntClamped(v, 1, INT_MAX);
-            fileVersion = version;
+            fileVersion = v < INT_MAX ? version : 0;   // (a number no build ever wrote is damage, not a newer build)
         }
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;

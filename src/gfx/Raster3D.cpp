@@ -146,12 +146,12 @@ double surfaceShade(int surface, V3 uv) {
         case 1: {   // brushed metal: fine satin grain along Z, no blocky horizontal bars
             const double fine = smoothNoise3(uv.x * 900.0, uv.y * 900.0, uv.z * 160.0);
             const double micro = smoothNoise3(uv.x * 2200.0, uv.y * 2200.0, uv.z * 420.0);
-            return 0.965 + 0.045 * fine + 0.025 * micro;
+            return 0.93 + 0.11 * fine + 0.025 * micro;
         }
         case 2: {   // stippled polymer: fine, low-contrast matte micro-grain
             const double n = smoothNoise3(uv.x * 1600.0, uv.y * 1600.0, uv.z * 1600.0);
             const double macro = smoothNoise3(uv.x * 320.0, uv.y * 320.0, uv.z * 320.0);
-            return 0.96 + 0.05 * n + 0.03 * macro;
+            return 0.92 + 0.11 * n + 0.04 * macro;
         }
         case 3: {   // wood: smooth multi-frequency longitudinal walnut/laminated grain
             const double warp = smoothNoise3(uv.x * 60.0, uv.y * 60.0, uv.z * 18.0) * 3.5;
@@ -161,7 +161,7 @@ double surfaceShade(int surface, V3 uv) {
         }
         case 4: {   // anodised: subtle matte micro-finish
             const double n = smoothNoise3(uv.x * 1100.0, uv.y * 1100.0, uv.z * 1100.0);
-            return 0.97 + 0.06 * n;
+            return 0.94 + 0.12 * n;
         }
         default: return 1.0;
     }

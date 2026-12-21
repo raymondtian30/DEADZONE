@@ -1112,25 +1112,26 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     {
         double z0 = 1e18, z1 = -1e18;
         const double tol = 0.0015 * std::max(1.0, len / 0.8);   // (1.5 mm on a gun 80 cm long, in the file's units)
-        for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
-            for (const gltf::Tri& t : *part) {
-                for (const m3::V3& q : t.p) {
-                    if (q.z > zMax - 0.5 * len && std::fabs(q.x) < 0.006 * len && q.y >= sightY - tol) {
-                        z1 = std::max(z1, q.z);
-                    }
-                }
-            }
-        }
-        if (z1 > -1e17) {
+        // The post alone first. The protective ears beside it (AK-74, AKM, SAIGA-12) reach nearly as high and stand
+        // further back: counted as the post, they put the dot in the gap between them. Wider only when nothing is there.
+        for (const double half : {0.003 * len, 0.006 * len}) {
+            auto onSightLine = [&](const m3::V3& q) { return std::fabs(q.x) < half && q.y >= sightY - tol; };
             for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
                 for (const gltf::Tri& t : *part) {
                     for (const m3::V3& q : t.p) {
-                        if (q.z >= z1 - 0.03 * len && std::fabs(q.x) < 0.006 * len && q.y >= sightY - tol) {
-                            z0 = std::min(z0, q.z);
-                        }
+                        if (q.z > zMax - 0.5 * len && onSightLine(q)) z1 = std::max(z1, q.z);
                     }
                 }
             }
+            if (z1 <= -1e17) continue;
+            for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
+                for (const gltf::Tri& t : *part) {
+                    for (const m3::V3& q : t.p) {
+                        if (q.z >= z1 - 0.03 * len && onSightLine(q)) z0 = std::min(z0, q.z);
+                    }
+                }
+            }
+            break;
         }
         if (z1 >= z0) {
             frontRawZ = (z0 + z1) / 2;

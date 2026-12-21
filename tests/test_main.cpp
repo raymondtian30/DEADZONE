@@ -17567,7 +17567,18 @@ TEST(scopes_have_smooth_eyepiece_rims_and_no_blue_inner_rim_glass) {
         const std::string path = std::string("assets/models/attachments/") + attachmodel::folder(id) + "/"
                                  + attachmodel::folder(id) + ".glb";
         CHECK_MSG(gltf::load(path, tris), "load %s", path.c_str());
-        double zMin = 1e9, yLo = 1e9, yHi = -1e9;
+        // The open flip-up cap's hinge is the rearmost point, 4 mm behind the rim: the rim is the ring round the sight
+        // axis (12 to 24 mm out) within 6 mm of it.
+        double cy = 0.0, zMin = 1e9;
+        {
+            std::ifstream align(std::string("assets/models/attachments/") + attachmodel::folder(id) + "/align.txt");
+            std::string key;
+            double value = 0;
+            while (align >> key >> value) {
+                if (key == "sight_y") cy = value;
+            }
+        }
+        CHECK_MSG(cy > 0.0, "%s has no sight_y", attach::def(id).name);
         for (const gltf::Tri& t : tris) {
             for (const m3::V3& p : t.p) {
                 zMin = std::min(zMin, p.z);
@@ -17577,11 +17588,8 @@ TEST(scopes_have_smooth_eyepiece_rims_and_no_blue_inner_rim_glass) {
         for (const gltf::Tri& t : tris) {
             bool rear = false;
             for (const m3::V3& p : t.p) {
-                if (p.z < zMin + 0.004) {
-                    rear = true;
-                    yLo = std::min(yLo, p.y);
-                    yHi = std::max(yHi, p.y);
-                }
+                const double r = std::hypot(p.x, p.y - cy);
+                rear = rear || (p.z < zMin + 0.006 && r > 0.012 && r < 0.024);
             }
             if (rear) {
                 CHECK_MSG(!(t.color.b > t.color.r + 40 && t.color.b > 110),
@@ -17589,10 +17597,10 @@ TEST(scopes_have_smooth_eyepiece_rims_and_no_blue_inner_rim_glass) {
                           t.color.r, t.color.g, t.color.b);
             }
         }
-        const double cy = 0.5 * (yLo + yHi);
         for (const gltf::Tri& t : tris) {
             for (const m3::V3& p : t.p) {
-                if (p.z < zMin + 0.004) {
+                const double r = std::hypot(p.x, p.y - cy);
+                if (p.z < zMin + 0.006 && r > 0.012 && r < 0.024) {
                     const double ang = std::atan2(p.y - cy, p.x);
                     const int b = std::clamp(static_cast<int>((ang + 3.14159265358979) / (6.28318530717958 / 72.0)), 0, 71);
                     bins[static_cast<size_t>(b)] = 1;
@@ -17601,7 +17609,7 @@ TEST(scopes_have_smooth_eyepiece_rims_and_no_blue_inner_rim_glass) {
         }
         int covered = 0;
         for (int b : bins) covered += b;
-        CHECK_MSG(covered >= 36, "%s eyepiece rim covers only %d/72 angular bins", attach::def(id).name, covered);
+        CHECK_MSG(covered >= 54, "%s eyepiece rim covers only %d/72 angular bins", attach::def(id).name, covered);
     }
 }
 
@@ -17628,7 +17636,21 @@ TEST(front_sight_dots_and_surface_shade_stay_clean) {
     gp.weapon = M4;
     gp.fit[attach::OPTIC] = attach::IRON_SIGHTS;
     const gunmodel::Result m4 = gunmodel::build(gp);
-    CHECK_MSG(m4.sightHeight > 0.080 && m4.sightHeight < 0.086, "M4 iron sightHeight %.4f", m4.sightHeight);
+    // The sight line, measured from the bore, passes the top of the front post: the highest point on the centre line in
+    // the front third of the gun, the dot itself aside.
+    double front = -1e9, postTop = -1e9;
+    for (const m3::Poly3& q : m4.model.polys) {
+        if (q.layer != 0) continue;
+        for (int i = 0; i < q.n; i++) front = std::max(front, q.p[i].z);
+    }
+    for (const m3::Poly3& q : m4.model.polys) {
+        if (q.layer != 0 || (q.color.r == 200 && q.color.g == 255 && q.color.b == 200)) continue;
+        for (int i = 0; i < q.n; i++) {
+            if (std::fabs(q.p[i].x) < 0.003 && q.p[i].z > front * 0.6) postTop = std::max(postTop, q.p[i].y);
+        }
+    }
+    CHECK_MSG(std::fabs(postTop - m4.sightHeight) < 0.003, "M4 iron sights: line %.4f, front post top %.4f",
+              m4.sightHeight, postTop);
     for (const m3::Poly3& q : m4.model.polys) {
         if (q.layer != 0) continue;
         if (q.color.g > 220 && q.color.r > 180 && q.color.b > 180) {
@@ -20011,7 +20033,8 @@ TEST(procedural_world_materials_preserve_legacy_albedo_relief_gloss_and_coverage
         }
         CHECK_MSG(hi > lo && relief, "%s has colour and normal detail", w3d::kMatName[mat]);
         CHECK(minAlpha == (mat == w3d::kFoliage ? 0 : 255) && maxAlpha == 255);
-        const int gloss = mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kWater ? 255 : 63;
+        const int gloss = mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kWater ? 255
+                        : mat == w3d::kLeaves ? 25 : 35;   // leaves and leaf cards are matte (0.10, 0.14)
         CHECK(normal[3] == gloss);
     }
 }
