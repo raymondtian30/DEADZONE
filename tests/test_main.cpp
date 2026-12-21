@@ -20741,6 +20741,15 @@ TEST(ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground)
     CHECK(wet > 100 && dry > 1000);
 }
 
+// ---- #1141: exterior rain sheets stay visible from shelter on the ground floor (the shader drops indoor segments)
+TEST(rain_sheets_keep_falling_outside_when_the_camera_is_sheltered) {
+    CHECK(worldwet::rainSheet(0.8f, 0, 0.0) == 0.8f);
+    CHECK(worldwet::rainSheet(0.8f, 0, 1.0) == 0.8f);    // ground floor indoors: exterior rain through the window
+    CHECK(worldwet::rainSheet(0.0f, 0, 0.0) == 0.0f);    // clear weather keeps the bypass
+    CHECK(worldwet::rainSheet(0.8f, 1, 1.0) == 0.0f);    // upper floor: the zone test does not cover it, old fade
+    CHECK(worldwet::rainSheet(0.8f, -1, 0.25) == 0.4f);  // basement
+}
+
 // ---- F02f: mist banks and lamp dust reach the OGRE dynamic mesh as veils (Game::syncDynamicMesh)
 TEST(ogre_mist_and_dust_veils_reach_the_dynamic_mesh) {
     struct Sink final : w3d::WorldMeshSink {

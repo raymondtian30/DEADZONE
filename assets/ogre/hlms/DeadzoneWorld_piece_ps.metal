@@ -34,7 +34,7 @@
     @property( dz_grids )
     // F02c: legacy's falling rain (World3D.cpp rainSheets): four sheets of streaks at 90, 180, 360 and 720 units, fixed
     // in the world, none below the ground or inside a building (the zone grid's indoor flag, this floor, under 175).
-    // `eye` and `dir` are game space; `zones` false for the sky (legacy's sky has no zones).
+    // `eye` and `dir` are game space. The sky passes `zones` too (#1141): seen from a room, its near sheets are indoors.
     float dzRainSheets(float3 eye, float3 dir, float dist, float t, bool zones, texture2d<float> dzZones,
                        constant PassBuffer &passBuf) {
         float acc = 0.0;
@@ -456,7 +456,7 @@
         if (passBuf.dzSkyMisc.w > 0.0) {
             // F02c: against the sky the streaks show grey, a shade darker or lighter than what is behind them.
             const float rs = dzRainSheets(float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w),
-                                          float3(skyRay.x, skyRay.z, skyRay.y), 1e5, passBuf.dzSkyMisc.y, false,
+                                          float3(skyRay.x, skyRay.z, skyRay.y), 1e5, passBuf.dzSkyMisc.y, true,
                                           dzZones, passBuf) * passBuf.dzSkyMisc.w;
             sky = mix(sky, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
