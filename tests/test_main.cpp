@@ -16975,6 +16975,7 @@ TEST(soldiers_run_with_longer_quicker_strides_than_they_walk) {
     CHECK(runBlend(bal::SPEED_RUN) == 1.0);
     const double walkRate = gaitRate(bal::SPEED_PATROL, 0), runRate = gaitRate(bal::SPEED_RUN, 1);
     CHECK(gaitRate(0, 0) == 0.0);   // standing still, the legs do not tread air
+    for (double residual : {1.9e-322, 1e-200, 1e-6}) CHECK(gaitRate(residual, 0) == 0.0);   // eased velocity never reaches 0
     CHECK(runRate > walkRate * 1.2);   // quicker steps
     // Ground covered per cycle (two steps) is longer running than walking.
     CHECK(bal::SPEED_RUN / runRate > bal::SPEED_PATROL / walkRate * 1.3);

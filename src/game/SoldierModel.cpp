@@ -508,8 +508,9 @@ void setSoldierModelDir(const std::string& assetsDir) {
 double runBlend(double speed) { return std::max(0.0, std::min(1.0, (speed - 100.0) / 60.0)); }
 
 double gaitRate(double speed, double run) {
-    if (speed <= 0) return 0;
-    const double cycle = 4 * motion::reach(run) * motion::weight(speed) * 0.52 * cfg::WALL_WORLD_HEIGHT;
+    const double weight = motion::weight(speed);
+    if (weight < 1e-6) return 0;   // eased velocity decays to a subnormal, never 0: the cycle would underflow
+    const double cycle = 4 * motion::reach(run) * weight * 0.52 * cfg::WALL_WORLD_HEIGHT;
     return 2 * kPi * speed / cycle;
 }
 
