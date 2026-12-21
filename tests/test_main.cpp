@@ -12158,6 +12158,40 @@ TEST(cars_have_rounded_bodywork_and_wheel_arches) {
     CHECK(tris < 2400);                              // and it stays cheap
 }
 
+// #194: saloons, hatchbacks and estates, each with a curved roof, and the glass kept inside the cabin footprint that
+// cover and hit tests use.
+TEST(cars_come_in_three_body_styles_with_curved_roofs_inside_the_same_footprint) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, 0);
+    const float L = static_cast<float>(bal::CAR_LEN / 2), len = static_cast<float>(bal::CAR_LEN);
+    const float top = static_cast<float>(cfg::WALL_WORLD_HEIGHT * 0.36);
+    float tail[3] = {};
+    for (int style = 0; style < 3; ++style) {
+        t.carRef(ci).paint = static_cast<uint8_t>(style);
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh);
+        const Car& c = t.car(ci);
+        float rear = 1e9f, lo = 1e9f, hi = -1e9f, centre = 0, edge = 0;
+        for (const w3d::Vert& v : mesh.v) {
+            const float x = v.x - static_cast<float>(c.x), y = v.y - static_cast<float>(c.y);   // heading 0
+            if (std::fabs(x) > L + 6 || std::fabs(y) > bal::CAR_WID) continue;
+            if (v.mat == static_cast<float>(w3d::kGlass) && v.r == 0x24) {
+                lo = std::min(lo, x);
+                hi = std::max(hi, x);
+            }
+            if (v.mat == static_cast<float>(w3d::kCarPaint) && v.z > top - 4) {
+                if (std::fabs(y) < 1) rear = std::min(rear, x), centre = std::max(centre, v.z);
+                else if (std::fabs(y) > 20) edge = std::max(edge, v.z);
+            }
+        }
+        tail[style] = rear;
+        CHECK(lo >= -L + len * 0.18f - 0.1f && hi <= L - len * 0.22f + 0.1f);
+        CHECK(centre > edge + 0.5f && centre <= top + 0.1f);
+    }
+    CHECK(tail[2] < tail[1] - 3 && tail[1] < tail[0] - 3);   // estate roof longest, then hatchback, then saloon
+}
+
 TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
     GameTest t;
     // Ground pixels read as far away for the sprites standing on them; a soldier a storey down needs the ground.
@@ -16848,7 +16882,8 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         // #1136 mesh manifest: wall 4 is the plastic variant. Body and two rim boxes replace
         // the 92-triangle plank frame and its raised cap. The rims end flush at z=170.
         {WallMat::Crate, 32, {1999, 2161, 1999, 2061, 0, 170}, bit(kPlastic)},
-        {WallMat::Car, 2016, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
+        // #194: crowned bonnet and boot, and a curved glasshouse in place of the glass and roof slabs (2016 -> 2120).
+        {WallMat::Car, 2120, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber) | bit(kCarPaint)},
         {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
         {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
         // Lane props: an even planter holds a ribbed columnar cactus (kPlastic vertex colour) instead of leaf balls.
@@ -19311,8 +19346,8 @@ TEST(the_heli_lands_on_a_helipad_away_from_the_player_and_its_soldiers_step_out)
     CHECK(t.heli().dropped == 3);
 }
 
-// C08d: on the OGRE path the soldiers on the fast ropes are in the dynamic mesh, at their places on the ropes, hands up
-// above their heads (the legacy CPU model's rope pose), and gone when nobody is on a rope.
+// C08d, #211: on the OGRE path the soldiers on the fast ropes are skinned actors (hands up) at their places on the ropes.
+// Without the skinned body they fall back to the procedural figure in the dynamic mesh.
 TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
     GameTest t;
     t.setMap({});
@@ -19331,6 +19366,16 @@ TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
     CHECK(!m.v.empty() && m.idx.size() % 3 == 0);
     const size_t each = m.v.size() / t.heli().ropers.size();
     CHECK(each * t.heli().ropers.size() == m.v.size());
+    std::vector<w3d::SkinActor> skinned;
+    w3d::MeshData extra;
+    t.appendRopers(skinned, extra);
+    CHECK(skinned.size() == t.heli().ropers.size() && extra.v.empty());
+    for (size_t i = 0; i < skinned.size(); ++i) {
+        Vec2 at;
+        double feetZ = 0;
+        t.roperAt(i, at, feetZ);
+        CHECK(std::fabs(skinned[i].x - at.x) < 0.01 && std::fabs(skinned[i].y - at.y) < 0.01 && std::fabs(skinned[i].z - feetZ) < 0.01);
+    }
     for (size_t i = 0; i < t.heli().ropers.size(); ++i) {
         Vec2 at;
         double feetZ = 0;

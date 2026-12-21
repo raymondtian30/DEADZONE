@@ -476,7 +476,7 @@ struct Game::WallMeshBuilder {
         } else {
             carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top,
                     wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
-                    (tint & kTintCarGlassOut) != 0, ((tint & 7) % 5) % 2 != 0, wreck);
+                    (tint & kTintCarGlassOut) != 0, ((tint & 7) % 5) % 3, wreck);
         }
         placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
     }

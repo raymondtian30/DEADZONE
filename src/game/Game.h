@@ -983,7 +983,7 @@ private:
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
     helimesh::State heliMeshState() const;   // where and how it is drawn this frame (GameHeli.cpp; C08c)
     SoldierLook roperLook() const;           // the soldiers sliding down the fast ropes (GameHeli.cpp)
-    void appendRopers(w3d::MeshData& dynamic) const;   // C08d: them, for the OGRE sink (GameWorld3D.cpp)
+    void appendRopers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins = true) const;   // C08d: them, for the OGRE sink (GameWorld3D.cpp)
     w3d::MeshData gpuVehicles_;   // C08e: the helicopter for the OGRE sink, every frame (setVehicles)
     void drawHeli(Canvas& g) const;    // GameHeliRender.cpp
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
