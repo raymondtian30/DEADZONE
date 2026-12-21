@@ -505,16 +505,11 @@ void setSoldierModelDir(const std::string& assetsDir) {
     faceAttempted = false;
 }
 
-namespace {
-constexpr double kStrideWalk = 0.17, kStrideRun = 0.27;   // how far each foot reaches ahead, in soldier heights
-}
-
 double runBlend(double speed) { return std::max(0.0, std::min(1.0, (speed - 100.0) / 60.0)); }
 
 double gaitRate(double speed, double run) {
-    // A foot on the ground sweeps back twice its reach per step, two steps a cycle; the soldier is about 0.52 of
-    // a wall tall, and a little reach is lost where the leg cannot stretch that far.
-    const double cycle = 4 * lerp(kStrideWalk, kStrideRun, run) * 0.52 * cfg::WALL_WORLD_HEIGHT * 0.92;
+    if (speed <= 0) return 0;
+    const double cycle = 4 * motion::reach(run) * motion::weight(speed) * 0.52 * cfg::WALL_WORLD_HEIGHT;
     return 2 * kPi * speed / cycle;
 }
 
@@ -614,20 +609,24 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
     // Walking the hips ride highest as the legs pass; running they sink into each landing and rise in flight.
     const double passing = std::fabs(std::cos(w)) - 0.5;
     const double bob = lerp(passing * 0.024, -passing * 0.05, run) * sp;
-    const double pelvisY = 0.49 + bob - 0.2 * crouch - 0.025 * run;
+    double pelvisY = 0.49 + bob - 0.2 * crouch - 0.025 * run;
+    // Lower the hips at extension instead of dragging a planted boot toward the hip.
+    for (int s : {-1, 1}) {
+        const auto foot = motion::step(w + (s > 0 ? kPi : 0.), sp, run);
+        const double dx = s * .012 + foot.travel * p.stepRight - std::cos(w) * .013 * sp * (1 - .5 * run);
+        const double dz = foot.travel * p.stepForward + crouch * .05;
+        pelvisY = std::min(pelvisY, .055 + foot.lift + std::sqrt(std::max(0., .443*.443 - dx*dx - dz*dz)));
+    }
     // The hips carry the weight over the foot on the ground.
     const double shiftX = std::cos(w) * 0.013 * sp * (1 - 0.5 * run) + weightSide * 0.016 * still;
-    const double stride = lerp(kStrideWalk, kStrideRun, run) * sp;
-    for (int s = -1; s <= 1; s += 2) {   // -1 his left, +1 his right
+    for (int s = -1; s <= 1; s += 2) {
         const double ph = w + (s > 0 ? kPi : 0.0);
-        const double swing = std::sin(ph) * stride;
-        const double forward = std::max(0.0, std::cos(ph));   // the foot is travelling forward, off the ground
-        double lift = forward * lerp(0.06, 0.13, run) * sp;
-        lift += forward * std::max(0.0, -std::sin(ph)) * 0.16 * run;   // running: the heel kicks up behind
+        const auto step = motion::step(ph, sp, run);
+        const double swing = step.travel, lift = step.lift;
         const V3 hip{s * 0.058 + shiftX, pelvisY - 0.01 + s * hipTilt, 0};
         // Standing, the leg that bears no weight relaxes: knee a little bent, foot a touch forward and out.
         const double relaxed = still * std::max(0.0, -s * weightSide);
-        V3 ankle{s * (0.07 + 0.012 * relaxed), 0.045 + lift, swing + crouch * 0.05 + 0.035 * relaxed};
+        V3 ankle{s * (0.07 + 0.012 * relaxed) + swing * p.stepRight, 0.045 + lift, swing * p.stepForward + crouch * 0.05 + 0.035 * relaxed};
         V3 knee, foot;
         knee = bend(hip, ankle, 0.222, 0.222, V3{0, 0, 1}, &foot);   // standing, the leg is nearly straight
         trouserLeg(body, lk.pants, camo, hip, knee, foot, V3{0, 0, 1}, detail);

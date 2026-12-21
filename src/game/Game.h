@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Flashlight.h"
+#include "game/PoseMotion.h"
 
 #include <limits>
 #include <map>
@@ -1863,6 +1864,7 @@ private:
     };
     std::vector<Wreck> wrecks;
     double gait = 0;   // the third-person body's leg phase (see gaitRate)
+    motion::Spring gunBobX, gunBobY, gunRoll, gunKick, gunDrive;
     double bobX = 0;
     double bobY = 0;
     double swayX = 0;

@@ -4216,16 +4216,23 @@ void Game::updateViewmodel(double dt) {
     double currentSpeed = std::hypot(velX, velY);
     {
         // Match the foot sweep to distance travelled at the current pace.
-        const double run = player.sprinting ? 1.0 : 0.0;
-        const double ahead = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
-        gait += dt * gaitRate(currentSpeed, run) * (ahead < -0.3 * currentSpeed ? -1 : 1);
+        const double run = player.sprinting ? std::clamp((currentSpeed / std::max(1.0, player.speed) - .6) / .5, 0., 1.) : 0.;
+        const double face = player.angle - orbitYaw;
+        const double ahead = std::cos(face) * velX + std::sin(face) * velY;
+        gait += dt * gaitRate(currentSpeed, run) * (.52 / (.52 - .2 * player.crouchAmount)) * (ahead < -0.3 * currentSpeed ? -1 : 1);
     }
     // A complete lateral sway spans two footfalls. The downward dip peaks as each step sounds.
     const double phase = (player.stepAccum + (player.alternateStep ? 1 : 0)) * kPi;
     const double amplitude = std::min(1.35, currentSpeed / bal::WALK_SPEED) * (stairTread > 0 ? bal::STAIR_BOB : 1.0);
-    bobX = std::sin(phase) * 7 * amplitude;
+    gunBobX.follow(std::sin(phase) * 7 * amplitude, 34, dt);
+    bobX = gunBobX.x;
     const double dip = std::cos(phase);
-    bobY = dip * dip * 5 * amplitude;   // (cos^2, not |cos|: no sharp turn at the top of the stride)
+    // Spring the envelope so the vertical peak stays on the audible footfall.
+    gunBobY.follow(5 * amplitude, 32, dt);
+    bobY = dip * dip * gunBobY.x;
+    gunKick.follow(recoil, 38, dt);
+    const double forward = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
+    gunDrive.follow(std::clamp(forward / bal::WALK_SPEED, -1., 1.), 18, dt);
     swayX *= 1 - ease60(dt, 6);
     swayY *= 1 - ease60(dt, 6);
     {
@@ -4234,16 +4241,25 @@ void Game::updateViewmodel(double dt) {
         gunTuck += (want - gunTuck) * ease60(dt, want > gunTuck ? 18.0 : 7.0);
     }
     {
-        // The spring that brings a trailing gun back (semi-implicit: stable at the sub-step sizes used).
-        const double k = bal::GUN_SWAY_SPRING, c = 2.0 * bal::GUN_SWAY_DAMP * std::sqrt(k);
-        swayYawV += (-k * swayYaw - c * swayYawV) * dt;
-        swayYaw += swayYawV * dt;
-        swayPitchV += (-k * swayPitch - c * swayPitchV) * dt;
-        swayPitch += swayPitchV * dt;
+        // Exact underdamped return. Both axes share the same decay and phase.
+        constexpr double k = bal::GUN_SWAY_SPRING;
+        static_assert(bal::GUN_SWAY_DAMP < 1);
+        const double decay = bal::GUN_SWAY_DAMP * std::sqrt(k);
+        const double omega = std::sqrt(k - decay * decay);
+        const double envelope = std::exp(-decay * dt);
+        const double c = envelope * std::cos(omega * dt), s = envelope * std::sin(omega * dt) / omega;
+        const auto settle = [&](double& angle, double& velocity) {
+            const double start = angle;
+            angle = c * start + s * (velocity + decay * start);
+            velocity = c * velocity - s * (k * start + decay * velocity);
+        };
+        settle(swayYaw, swayYawV);
+        settle(swayPitch, swayPitchV);
         // Stepping sideways tilts the gun toward the step.
         const double side = -std::sin(player.angle) * velX + std::cos(player.angle) * velY;
         const double want = std::clamp(side / bal::WALK_SPEED, -1.0, 1.0) * bal::GUN_STRAFE_ROLL;
-        strafeRoll += (want - strafeRoll) * ease60(dt, 8);
+        gunRoll.follow(want, 19, dt);
+        strafeRoll = gunRoll.x;
     }
 }
 

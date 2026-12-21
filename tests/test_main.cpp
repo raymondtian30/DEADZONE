@@ -16930,6 +16930,46 @@ double lowestPoint(const m3::Model& m) {
 }
 } // namespace
 
+TEST(viewmodel_spring_is_stable_across_frame_rates_and_recovers) {
+    motion::Spring one, many;
+    one.follow(1, 19, .1);
+    for (int i = 0; i < 12; ++i) many.follow(1, 19, 1./120);
+    CHECK(std::abs(one.x - many.x) < 1e-10);
+    CHECK(std::abs(one.v - many.v) < 1e-10);
+    CHECK(one.x > 0 && one.x < 1);
+    one.follow(0, 19, 1);
+    CHECK(std::abs(one.x) < 1e-5 && std::abs(one.v) < 1e-5);
+}
+
+TEST(planted_boot_cancels_root_motion_and_stays_connected_to_shin) {
+    for (double speed : {38., 82., 130., 178.}) {
+        SoldierPose p;
+        p.speed01 = motion::weight(speed);
+        p.run = runBlend(speed);
+        const double rate = gaitRate(speed, p.run);
+        for (double angle : {0., cfg::kPi/2, cfg::kPi}) {
+            p.strideDirection(speed*std::cos(angle), speed*std::sin(angle), 0);
+            const double sign = angle == cfg::kPi ? -1 : 1;
+            for (int i = -8; i <= 8; ++i) {
+                const double dt = i * cfg::kPi / (16 * rate);
+                p.walk = sign * rate * dt;
+                const auto a = soldiergpu::actor(p, {}, 0, 0, 0, 0, .52f * cfg::WALL_WORLD_HEIGHT);
+                const float* foot = a.bones.data() + 16*11;
+                const float* shin = a.bones.data() + 16*10;
+                CHECK(std::abs(foot[12]*a.height + dt*speed*std::sin(angle)) < .0001);
+                CHECK(std::abs(foot[13]*a.height + dt*speed*std::cos(angle)) < .0001);
+                CHECK(std::abs(foot[14]) < .0001);
+                for (int axis = 0; axis < 3; ++axis) {
+                    const auto ankle = [axis](const float* m) {
+                        return .220*m[axis] - .001*m[4+axis] + .073*m[8+axis] + m[12+axis];
+                    };
+                    CHECK(std::abs(ankle(foot) - ankle(shin)) < .0001);
+                }
+            }
+        }
+    }
+}
+
 TEST(soldiers_run_with_longer_quicker_strides_than_they_walk) {
     CHECK(runBlend(bal::SPEED_PATROL) == 0.0);
     CHECK(runBlend(bal::SPEED_RUN) == 1.0);
