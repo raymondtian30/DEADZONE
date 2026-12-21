@@ -632,7 +632,7 @@ void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* win
     const bool sameSize = frame.width == window.width && frame.height == window.height;
     if (frame.pixelFormat == MTLPixelFormatRGBA16Float) {
         const bool adapting = p.adapt && !p.nvg;
-        if (adapting) I.adapt(buffer, frame, p.dt);
+        if (adapting && !p.holdAdapt) I.adapt(buffer, frame, p.dt);
         id<MTLTexture> hdr = frame;
         const bool direct = p.identity() && !smooth && sameSize;
         if (!direct) I.ldr = I.target(I.ldr, window.pixelFormat, frame.width, frame.height);

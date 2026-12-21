@@ -237,6 +237,7 @@ void MetalCanvasPass::setLens(LensFrame frame, LensParams params) {
 }
 
 void MetalCanvasPass::passPreExecute(Ogre::CompositorPass* pass) {
+    if (pass->getType() == Ogre::PASS_SCENE) sceneDrawn_ = true;
     if (pending_ || !focus_ || !lensFrame_ || width_ <= 0 || height_ <= 0) return;
     if (pass->getType() != Ogre::PASS_SCENE) return;
     const auto* def = static_cast<const Ogre::CompositorPassSceneDef*>(pass->getDefinition());
@@ -276,7 +277,8 @@ void MetalCanvasPass::drawLens() {
     Ogre::MetalDevice* device = nullptr;
     window_.getCustomAttribute("MetalDevice", &device);
     Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
-    const lens::Params params = lensParams_ ? lensParams_() : lens::Params{};
+    lens::Params params = lensParams_ ? lensParams_() : lens::Params{};
+    params.holdAdapt = !std::exchange(sceneDrawn_, false);
     static_cast<platform::MetalLens*>(lens_.get())->draw((__bridge void*)device->mDevice,
         (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)source, (__bridge void*)target, params, width_,
         height_, smooth_);

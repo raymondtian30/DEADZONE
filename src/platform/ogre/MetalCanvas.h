@@ -54,6 +54,7 @@ private:
     bool smooth_ = false;
     LensParams lensParams_;
     std::shared_ptr<void> lens_;   // platform::MetalLens (kept opaque: this header is included by C++ files)
+    bool sceneDrawn_ = false;      // a scene pass ran this frame (a frozen frame holds eye adaptation)
     void drawLens();
     struct GpuTimes {
         std::mutex lock;
