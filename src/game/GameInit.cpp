@@ -93,6 +93,7 @@ void Game::loadLevel(int layout) {
     setupStages(level);
     placeExtractionLz();
     buildNests();   // machine-gun nests (sandbags) on the ground floor, clear of doors, stairs and paths
+    setupObjectives(level);   // last, so they stand clear of the nests and the extraction where it ended up (#764)
     buildCameras();
     resetRound();
 }

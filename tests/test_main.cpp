@@ -9478,14 +9478,14 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
         Operation() { GameTest::freeRoamDefault = false; }
         ~Operation() { GameTest::freeRoamDefault = true; }
     } on;
-    const char* const titles[] = {"CLEAR THE COMPOUND", "SECURE THE WAREHOUSE", "CLEAR THE OFFICE BLOCK", "SWEEP THE TOWN"};
+    const char* const places[] = {"COMPOUND", "WAREHOUSE", "OFFICE BLOCK", "TOWN"};
     for (int layout = 0; layout < 4; ++layout) {
         GameTest t(layout, 3, true);
         CHECK_MSG(t.stageCount() == 1, "layout %d: %zu stages", layout, t.stageCount());
         if (t.stageCount() != 1) continue;
         CHECK(t.stageOf(t.player().x, t.player().y) == 0);
         const std::string line = t.objectiveLine();
-        CHECK_MSG(line.find(titles[layout]) == 0 && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
+        CHECK_MSG(line.find(std::string("IN THE ") + places[layout]) != std::string::npos && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
         CHECK(t.stageLeft(0) > 0 && !t.stageDone(0));
         // The extraction is where the player came in (snapped to open floor).
         const Vec2 ex = t.extraction();
@@ -9507,7 +9507,7 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     }
     // COMPLEX (layout 8) is a standard map too; the large maps keep their three sections.
     GameTest complex(8, 3, false);
-    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("CLEAR THE COMPLEX") == 0);
+    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("IN THE COMPLEX") != std::string::npos);
     GameTest harbor(4, 3, false);
     CHECK(harbor.stageCount() == 3);
     // In real play the helicopter is called in: its LZ is open ground outdoors on every standard map.
@@ -9607,10 +9607,11 @@ static bool findGoal(objective::Goal g, int& layout, uint64_t& seed, int& stage)
 TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     CHECK(objective::pickGoals(9, 3) == objective::pickGoals(9, 3));
     CHECK(objective::pickGoals(9, 0).empty());
-    CHECK(objective::pickGoals(9, 1) == std::vector<objective::Goal>{objective::Goal::Clear});
+    CHECK(objective::pickGoals(9, 1)[0] != objective::Goal::Clear);   // a lone section always has a goal (#864)
     for (uint64_t k = 0; k < 200; k++) {
         const auto g = objective::pickGoals(k, 3);
         CHECK(g[0] == objective::Goal::Clear);   // the way in is always a clear
+        CHECK(g[2] == objective::Goal::Clear || g[2] != g[1]);   // never the same job twice running (#871)
         CHECK(g[1] != objective::Goal::Clear || g[2] != objective::Goal::Clear);
     }
     CHECK(objective::placeOf("CLEAR THE WAREHOUSES") == "WAREHOUSES");
@@ -9648,6 +9649,69 @@ TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     CHECK(seen[1] && seen[2] && seen[3]);   // every kind turns up somewhere
 }
 
+// #764: placed after the nests are built and the landing zone has moved, so neither lands on a job.
+TEST(objectives_are_clear_of_the_nests_and_the_moved_landing_zone) {
+    GameTest::calledDefault = true;
+    for (int layout = 4; layout <= 7; layout++) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            GameTest t(layout, seed, false);
+            for (const Objective& o : t.objectivesList()) {
+                const Vec2 ex = t.extraction();
+                CHECK_MSG(t.isFree(o.x, o.y, 30) && std::hypot(o.x - ex.x, o.y - ex.y) > 600, "layout %d seed %llu: %.0f,%.0f",
+                          layout, static_cast<unsigned long long>(seed), o.x, o.y);
+            }
+        }
+    }
+    GameTest::calledDefault = false;
+}
+
+// #864: the one-section maps have a goal and an optional job too, the same every time for a seed.
+TEST(one_section_maps_have_a_seeded_goal_and_an_optional_job) {
+    bool seen[4] = {};
+    GameTest::freeRoamDefault = false;
+    for (const int layout : {0, 1, 2, 3, 8}) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            GameTest t(layout, seed, true), u(layout, seed, true);
+            CHECK(t.stageCount() == 1);
+            if (t.stageCount() != 1) continue;
+            CHECK(t.stageGoal(0) == u.stageGoal(0));
+            seen[t.stageGoal(0)] = true;
+            const auto& list = t.objectivesList();
+            CHECK_MSG(std::any_of(list.begin(), list.end(), [](const Objective& o) { return !o.primary; }),
+                      "layout %d seed %llu", layout, static_cast<unsigned long long>(seed));
+            CHECK(list.size() == u.objectivesList().size());
+            for (size_t i = 0; i < list.size() && i < u.objectivesList().size(); i++) {
+                CHECK(list[i].x == u.objectivesList()[i].x && list[i].y == u.objectivesList()[i].y);
+                CHECK(t.objectiveReachable(i));
+            }
+        }
+    }
+    GameTest::freeRoamDefault = true;
+    CHECK(seen[1] && seen[2] && seen[3]);
+}
+
+// #871: a seeded contract pays once with the last section, only while it holds.
+TEST(a_contract_is_seeded_and_pays_only_while_it_holds) {
+    bool seen[3] = {};
+    for (uint64_t k = 0; k < 60; k++) seen[static_cast<int>(objective::pickContract(k))] = true;
+    CHECK(seen[0] && seen[1] && seen[2]);
+    for (const bool hold : {true, false}) {
+        GameTest t(7, 2, true);
+        t.setContract(objective::Contract::Swift);
+        CHECK(t.objectiveLine().find("CONTRACT: CLEAR IN 12:00 +$200") != std::string::npos);
+        if (!hold) t.setAliveTime(13 * 60);
+        CHECK((t.objectiveLine().find("CONTRACT") != std::string::npos) == hold);
+        t.killStage(0);
+        t.killStage(1);
+        t.run(0.2);
+        const int before = t.objectiveMoney();
+        t.killStage(2);
+        t.run(0.2);
+        CHECK(t.stageDone(2));
+        CHECK(t.objectiveMoney() - before == (hold ? bal::CONTRACT_REWARD : 0));
+    }
+}
+
 TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
     int layout = 0, stage = 0;
     uint64_t seed = 0;
@@ -9677,6 +9741,8 @@ TEST(a_data_section_opens_when_its_download_finishes_and_progress_is_kept) {
     CHECK(i < t.objectivesList().size());
     if (i == t.objectivesList().size()) return;
     // (its garrison stays: a later section's soldiers are dormant until the sections before it are done)
+    for (int k = 0; k < stage; k++) t.killStage(k);   // sections complete in order (#869)
+    t.run(0.2);
     t.placeAtObjective(i);
     InputState hold;
     hold.interact = true;
@@ -9703,15 +9769,36 @@ TEST(a_relay_section_opens_when_its_charge_goes_off) {
     while (i < t.objectivesList().size() && !t.objectivesList()[i].primary) i++;
     CHECK(i < t.objectivesList().size());
     if (i == t.objectivesList().size()) return;
+    for (int k = 0; k < stage; k++) t.killStage(k);   // sections complete in order (#869)
+    t.run(0.2);
     t.placeAtObjective(i);
     InputState hold;
     hold.interact = true;
     t.run(bal::OBJ_PLANT_TIME + 0.2, hold);
     CHECK(t.objectivesList()[i].fuse >= 0 && !t.stageGoalMet(stage));
+    const int before = t.money() + t.pot();
     t.placePlayer(t.objectivesList()[i].x + 1500, t.objectivesList()[i].y, 0);
     t.run(bal::OBJ_FUSE + 0.5);
     CHECK(t.objectivesList()[i].done && t.stageGoalMet(stage) && t.stageDone(static_cast<size_t>(stage)));
+    // #868: a goal section pays its number plus the goal's bonus.
+    CHECK(t.money() + t.pot() - before >= bal::STAGE_PAY * (stage + 1) + bal::STAGE_RELAY_BONUS);
     CHECK(t.objectiveMoney() == 0);
+}
+
+// #869: a later section emptied early (a blast over the wall) does not complete, or pay, before the ones before it.
+TEST(sections_complete_in_order_only) {
+    GameTest t(7, 2, true);
+    const int money = t.money() + t.pot();
+    t.killStage(2);
+    t.run(0.2);
+    CHECK(!t.stageDone(0) && !t.stageDone(1) && !t.stageDone(2));
+    CHECK(t.money() + t.pot() == money);
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.stageDone(0) && !t.stageDone(1) && !t.stageDone(2));
+    t.killStage(1);
+    t.run(0.2);
+    CHECK(t.stageDone(1) && t.stageDone(2));
 }
 
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
@@ -9719,17 +9806,18 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     CHECK(t.stageCount() == 3);
     const int money0 = t.money();
     const int G = bal::STAGE_GHOST_BONUS;   // (nobody saw you: each section pays the GHOST bonus on top, #99)
+    const int h0 = t.killBonus(0), h01 = h0 + t.killBonus(1), h = h01 + t.killBonus(2);
     t.killStage(0);
     t.run(0.2);
     CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));      // the gate is open
     CHECK(!t.stageDone(1) && t.gateSealed(1));                          // the next one is not
-    CHECK(t.money() + t.pot() == money0 + 150 + G);
+    CHECK(t.money() + t.pot() == money0 + 150 + G + h0);
     t.run(3.0);
     CHECK(t.stageDone(0) && t.stageLeft(1) > 0);
     t.killStage(1);
     t.run(0.2);
     CHECK(t.stageDone(1) && !t.gateSealed(1));
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 2 * G + h01);
     CHECK(!t.missionDone());
     // Soldiers upstairs and downstairs count: the last section is not clear while any are left.
     t.run(0.2);
@@ -9744,9 +9832,9 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus + h + t.objectiveMoney());
     t.run(1.0);
-    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus);                 // paid once
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 3 * G + 500 + gradeBonus + h + t.objectiveMoney());                 // paid once
 }
 
 // How a section was passed pays (#99): GHOST unseen, SILENT without the alarm, LOUD nothing. And the gate can be
@@ -9856,6 +9944,34 @@ TEST(a_death_after_a_cleared_section_retries_from_the_checkpoint_past_its_gate) 
     // A new map has no checkpoint.
     t.game.replayLayout(7);
     CHECK(t.game.checkpointStage() == 0);
+}
+
+// #842: a checkpoint taken nearly dead and dry still retries with something to fight with, every time.
+TEST(a_checkpoint_retry_never_starts_below_the_supply_floor) {
+    GameTest t(7, 2, true);
+    const IRect gate0 = t.gateRect(0);
+    t.killStage(0);
+    t.run(0.2);
+    const double cx = gate0.x + gate0.width / 2.0, cy = gate0.y + gate0.height / 2.0;
+    const bool thinX = gate0.width < gate0.height;
+    for (int side : {-1, 1}) {
+        const double px = thinX ? cx + side * 80 : cx, py = thinX ? cy : cy + side * 80;
+        if (t.stageOf(px, py) == 1 && t.freeAt(px, py, 10)) t.placePlayer(px, py, 0);
+    }
+    t.player().health = 12;
+    t.player().medkits = 0;
+    for (int s = 0; s < 2; s++) t.player().reserve[s] = t.player().magsHeld[s] = 0;
+    t.run(1.0 / 60);
+    CHECK(t.game.checkpointStage() == 1);
+    for (int again = 0; again < 2; again++) {
+        t.player().health = 0;
+        t.run(0.2);
+        CHECK(t.game.retryFromCheckpoint());
+        CHECK(t.player().health == bal::RETRY_MIN_HEALTH && t.player().medkits == bal::RETRY_MIN_MEDKITS);
+        for (int s = 0; s < 2; s++) {
+            CHECK(t.player().magsHeld[s] == bal::RETRY_MIN_MAGS && t.player().reserve[s] > 0);
+        }
+    }
 }
 
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
@@ -22117,6 +22233,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     CHECK(t.stageCount() == 3);
     const int money0 = t.money(), xp0 = t.profile().xp;
     t.damage(0, 1000);   // one paid kill
+    const int h = t.killBonus(0) + t.killBonus(1) + t.killBonus(2);
     for (int s = 0; s < 3; s++) {
         t.killStage(s);
         t.run(0.2);
@@ -22128,7 +22245,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     const prog::MissionStats& m = t.game.missionStats();
     CHECK_MSG(m.moneyTotal() == t.money() - money0, "counted %d, profile gained %d", m.moneyTotal(), t.money() - money0);
     // (each section's pay, plus its stealth bonus: GHOST, SILENT or none, #99)
-    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + 3 * bal::STAGE_GHOST_BONUS
+    CHECK(m.money[prog::MONEY_STAGES] >= 150 + 300 + 450 + h && m.money[prog::MONEY_STAGES] <= 150 + 300 + 450 + h + 3 * bal::STAGE_GHOST_BONUS
           && m.money[prog::MONEY_EXTRACT] == 500 && m.money[prog::MONEY_KILLS] > 0);
     CHECK_MSG(m.xp == t.profile().xp - xp0, "counted %d, profile gained %d", m.xp, t.profile().xp - xp0);
     CHECK(m.xp >= bal::XP_KILL + bal::XP_STAGE * 6 + bal::XP_EXTRACT);

@@ -2326,6 +2326,9 @@ private:
     void queueHint(int hint);      // once ever: skipped when the profile has seen it (marked seen once shown)
     void updateHints(double dt);
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
+    uint8_t contract_ = 0;                // objective::Contract of this map (#871)
+    int contractPar() const { return bal::CONTRACT_PAR_PER_SECTION * static_cast<int>(stages.size()); }   // seconds
+    bool contractOpen() const;            // there is one and it has not been failed
     struct Checkpoint {
         int stage = 0;               // the section it is in (0: none)
         Player player;               // where you stood, your health and your kit
