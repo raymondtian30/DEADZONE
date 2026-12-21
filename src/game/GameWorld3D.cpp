@@ -1475,7 +1475,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
             float edge[8][3];
             for (int j = 0; j < 8; ++j) {
                 const float angle = turn + j * float(kPi / 4);
-                const float radius = r * (1 + roughness * (int((hs >> (j * 4)) & 15) - 7) / 8);
+                const float radius = r * (1 + roughness * (int((hs >> (j * 4)) & 15) - 7) / 8.0);
                 const float along = radius * std::cos(angle);
                 edge[j][0] = center[0] + tx * along;
                 edge[j][1] = center[1] + ty * along;

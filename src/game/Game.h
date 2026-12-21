@@ -3,6 +3,7 @@
 #include "core/Flashlight.h"
 #include "game/PoseMotion.h"
 
+#include <chrono>
 #include <limits>
 #include <map>
 #include <algorithm>
@@ -483,19 +484,22 @@ public:
                 || profile_.save(options.profilePath);
         profileDirty_ = !saved;
         profileSaveFailed_ = !saved;
+        if (!saved) profileRetryAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         return saved;
     }
     // In play: mark the profile changed; updateGame writes it once at the start of the next frame (a multi-kill
     // used to write the file once per kill, synchronously, in the same frame).
-    void requestProfileSave() { profileDirty_ = true; }
+    void requestProfileSave() { profileDirty_ = true; profileRetryAt_ = {}; }
     void flushProfile() {
-        if (profileDirty_) {
+        // A failed save is tried again every two seconds, not every frame.
+        if (profileDirty_ && std::chrono::steady_clock::now() >= profileRetryAt_) {
             saveProfile();
         }
     }
     bool profileDirty() const { return profileDirty_; }
     bool profileSaveFailed() const { return profileSaveFailed_; }
     mutable bool profileDirty_ = false;
+    mutable std::chrono::steady_clock::time_point profileRetryAt_{};
     mutable bool profileSaveFailed_ = false;   // the last save did not get through (it is retried)
 
     // ---- settings (sensitivity, volume, flash colour, ...) ----

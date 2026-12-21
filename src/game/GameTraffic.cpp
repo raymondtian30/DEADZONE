@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/Doppler.h"
 #include "core/WaitRing.h"
 #include "game/Game.h"
 
@@ -457,15 +456,9 @@ void Game::updateCars(double dt) {
         if (c.engineT <= 0) {
             // The 1.4 s run fades in and out over 120 ms at each end (equal power): the next copy starts as this
             // one fades out, so the loop has no click and no swell (#32). A little jitter keeps cars out of step.
-            const double jitter = rand.nextDouble() * 0.01;
+            c.engineT = 1.28 + rand.nextDouble() * 0.01;
             const double k = std::min(1.0, c.speed / bal::CAR_SPEED);
-            // Doppler: higher on the way in, lower on the way out. Close and fast, replay sooner (the fade lets
-            // copies overlap) so the pitch is heard as a slide rather than one step.
-            const double hx = std::cos(c.heading), hy = std::sin(c.heading);
-            const double shift = doppler::factor(c.x, c.y, hx * c.speed, hy * c.speed, player.x, player.y);
-            const bool nearFast = std::hypot(c.x - player.x, c.y - player.y) < 900 && c.speed > bal::CAR_SPEED * 0.5;
-            c.engineT = (nearFast ? 0.64 : 1.28) + jitter;
-            playAt(sfx.carEngine, c.x, c.y, 0.25 + 0.45 * k, 1600, (0.8 + 0.45 * k) * shift);
+            playAt(sfx.carEngine, c.x, c.y, 0.25 + 0.45 * k, 1600, 0.8 + 0.45 * k);
         }
     }
     // Bodies thrown by a car slide to a stop, and walls stop them.
