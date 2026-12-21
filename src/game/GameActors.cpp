@@ -669,7 +669,8 @@ void Game::pursueStep(Enemy& e) {
 // position, hold an ambush, or follow a flank order from the squad.
 void Game::thinkAlert(Enemy& e) {
     const Vec2 self{e.x, e.y};
-    const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.heardPos;
+    // (#857) With neither a sighting nor a sound to go on, he works from where he stands, not the map origin.
+    const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.hasHeard ? e.heardPos : e.hasLkp ? e.lkp : self;
     if (e.posted()) {
         // Holds the post and covers the threat from it.
         setTactic(e, Tactic::Ambush);

@@ -1485,6 +1485,27 @@ TEST(light_hits_do_not_stun_and_heavy_hits_stun_once_per_cooldown) {
     CHECK(std::fabs(e.stun - 0.25) < 1e-9);
 }
 
+// A soldier who only heard you keeps his ambush route out of sight of that spot, not of the map origin (#857).
+TEST(an_ambush_route_with_no_sighting_avoids_the_heard_position) {
+    GameTest t;
+    t.setMap({{1200, 1900, 800, 30}});
+    t.placePlayer(3200, 3200, 0);
+    Enemy& e = t.addEnemy(1100, 1800, 0, bal::Personality::Cautious);
+    e.tactic = Tactic::Ambush;
+    e.hasLkp = false;
+    e.hasHeard = true;
+    e.heardPos = {1600, 1300};
+    e.goal = {2100, 1800};
+    e.hasGoal = e.needPath = true;
+    e.thinkT = 100;
+    t.run(1.0 / 60);
+    double south = 0;
+    for (const Vec2& p : e.path) {
+        south = std::max(south, p.y);
+    }
+    CHECK_MSG(south > 1930, "path went no further south than %.0f", south);
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {
