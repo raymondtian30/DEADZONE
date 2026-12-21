@@ -18001,6 +18001,29 @@ TEST(machine_gun_nests_are_sandbag_cover_that_never_blocks_doors_stairs_or_paths
     CHECK(total >= 10);   // most maps get one
 }
 
+TEST(placing_nests_leaves_the_nav_grid_matching_the_walls) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed : {1ull, 5ull, 9ull}) {
+            GameTest t(layout, seed, false);
+            NavGrid& nav = t.nav();
+            const int w = nav.width(), h = nav.height();
+            std::vector<char> before(static_cast<size_t>(w) * h);
+            for (int cy = 0; cy < h; cy++) {
+                for (int cx = 0; cx < w; cx++) {
+                    before[static_cast<size_t>(cy) * w + cx] = nav.walkable(cx, cy) ? 1 : 0;
+                }
+            }
+            t.rebuildNav();
+            for (int cy = 0; cy < h; cy++) {
+                for (int cx = 0; cx < w; cx++) {
+                    CHECK_MSG(nav.walkable(cx, cy) == (before[static_cast<size_t>(cy) * w + cx] != 0),
+                              "layout %d seed %d at %d,%d", layout, static_cast<int>(seed), cx, cy);
+                }
+            }
+        }
+    }
+}
+
 TEST(shelving_racks_are_seen_through_both_ways_but_still_block_movement) {
     GameTest t;
     t.setMap({{1500, 1500, 60, 600}}, {}, ZoneType::Street, {0.82f});   // a warehouse rack between the two
