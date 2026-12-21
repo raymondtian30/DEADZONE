@@ -649,7 +649,15 @@ void forearm(B& b, V3 /*unused*/, double wx, double wy, double wz, double ex, do
             const int k = (i + 1) % sides;
             const V3 pos[] = {p[j-1][i], p[j-1][k], p[j][k], p[j][i]};
             const V3 normals[] = {n[j-1][i], n[j-1][k], n[j][k], n[j][i]};
-            b.M.face(4, pos, normals, B::tone(sleeve, .90 + .19 * (profile[j-1].ease + profile[j].ease)), layer);
+            const RGBA cloth = B::tone(sleeve, .90 + .19 * (profile[j-1].ease + profile[j].ease));
+            // The bias twists each quad. Cull each triangle by its plane while retaining
+            // the shared smooth normals for shading on both sides of the diagonal.
+            for (int h = 1; h <= 2; ++h) {
+                const V3 tri[] = {pos[0], pos[h], pos[h+1]};
+                const V3 vn[] = {normals[0], normals[h], normals[h+1]};
+                b.M.face(3, tri, vn, cloth, layer);
+                b.M.polys.back().normal = normalized(cross(tri[1] - tri[0], tri[2] - tri[0]));
+            }
         }
     }
     // The gauntlet extends into the palm. A rubber closure cinches it above the rolled hem.
