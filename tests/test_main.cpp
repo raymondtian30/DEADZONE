@@ -23055,6 +23055,8 @@ TEST(a_surrendered_soldier_left_unwatched_gets_up_and_falls_back) {
     t.run(1.5);
     CHECK(!t.enemy(0).surrendered);
     CHECK(t.enemy(0).aw.atLeast(AwareState::Alert));
+    // He knows where he last saw you (1000), not where you went since (#862).
+    CHECK(t.enemy(0).hasLkp && std::fabs(t.enemy(0).lkp.x - 1000) < 1);
     CHECK_MSG(t.enemy(0).tactic == Tactic::Retreat, "tactic %d morale %.3f aw %d", static_cast<int>(t.enemy(0).tactic), t.enemy(0).morale, static_cast<int>(t.enemy(0).aw.state));
     SoldierPose kneel;
     kneel.armed = false;
