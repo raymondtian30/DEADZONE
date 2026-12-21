@@ -42,6 +42,9 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
 // The camouflage field: which of the three colours a point of cloth shows (0 base, 1 colour2, 2 colour3).
 int camoBand(V3 uv);
 
+// Surface shading factor near 1 for viewmodel materials (1 brushed metal, 2 stippled polymer, 3 wood, 4 anodised).
+double surfaceShade(int surface, V3 uv);
+
 // Mixes every drawn pixel (alpha > 0) of a RasterOut image toward the fog colour by `amount` (0..1), keeping alpha,
 // so a figure fades into the haze the way the world around it does.
 void fogPixels(std::vector<uint32_t>& rgba, double amount, uint8_t fogR, uint8_t fogG, uint8_t fogB);

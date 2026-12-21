@@ -2,10 +2,10 @@
  "name": "m24",
  "kind": "gun",
  "parts": {
-  "body": 6826,
+  "body": 4902,
   "bolt": 776,
   "trigger": 20,
-  "mag": 152,
-  "mag_extended": 152
+  "mag": 200,
+  "mag_extended": 224
  }
 }

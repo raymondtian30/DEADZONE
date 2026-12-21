@@ -12,7 +12,7 @@ REC_RAD = 17.0
 
 
 def build():
-    a = Asset("gun", "m24", "assets/models/guns/m24")
+    a = Asset("gun", "m24", "assets/models/guns/m24", wear=True)
     body = a.part("body", budget=9000)
 
     # ---- action ----
@@ -20,13 +20,11 @@ def build():
     rec = cut(rec, box(-10, 66, -REC_RAD - 2, -4, -2, REC_RAD + 2))      # ejection port, right top
     body.add(rec, "steel_black")
     body.add(tube(REC_F - 10, REC_F + 20, 18.5), "steel_black")           # recoil lug / barrel shank
-    body.add(picatinny(REC_R + 2, REC_F - 4, REC_RAD), "steel_black")    # one-piece scope base, top at 26 mm
+    body.add(picatinny(REC_R + 2, REC_F - 4, REC_RAD), "steel_black")     # one-piece scope base, top at 26.4 mm
     body.add(box(REC_R + 6, REC_F - 8, -9, 9, REC_RAD - 6, REC_RAD + 1), "steel_black")
-    body.add(box(-4, 62, -REC_RAD + 4, -REC_RAD + 6, -1, 9), "steel")    # bolt body seen through the port
+    body.add(box(-4, 62, -REC_RAD + 4, -REC_RAD + 6, -1, 9), "steel")     # bolt body seen through the port
 
-    # ---- stock ----
-    # (Matched to a reference photo: an H-S Precision stock with a near-vertical wrist, a straight comb level with the
-    # top of the action, a butt about 130 mm tall and a 14 in length of pull.)
+    # ---- stock (clean muted OD H-S Precision composite, no chunky checker texels) ----
     stock = slab([(REC_F + 180, -16), (REC_F + 190, -20), (REC_F + 190, -40), (REC_F + 150, -48), (60, -50),
                   (40, -48), (-24, -48), (-34, -74), (-40, -108), (-56, -114), (-80, -112), (-90, -72),
                   (-180, -78), (-300, -94), (-368, -108), (-380, -110), (-380, -6), (-220, -6), (-160, -10),
@@ -35,8 +33,14 @@ def build():
     stock = cut(stock, tube(REC_F, REC_F + 200, 15.5))                    # barrel channel (free floated)
     body.add(stock, "polymer_od")
     body.add(box(-392, -380, -21, 21, -112, -4), "rubber")                # recoil pad
-    for k in range(4):
-        body.add(box(-50 - k * 7, -46 - k * 7, -20.6, 20.6, -94 + k * 2, -54), "polymer_od")   # wrist stipple ribs
+    # Subtle palm-swell grip bands on wrist & clean recessed forend gripping flats.
+    for sd in (1, -1):
+        y0, y1 = sorted((sd * 19.6, sd * 20.8))
+        body.add(bevel(box(195, 325, y0, y1, -38, -20), 0.7, axis="x"), "polymer_od")
+        body.add(pin_heads([(-300, -20), (-260, -20)], sd * 20.0, side=sd, r=2.6, h=0.7), "steel_dark", tol=0.35, ang=0.7)
+    for k in range(3):
+        body.add(box(-50 - k * 8, -46 - k * 8, -20.5, 20.5, -92 + k * 2, -56), "polymer_od")
+    # Bottom metal trigger guard & action screws.
     guard = slab([(-28, -44), (44, -44), (40, -54), (24, -64), (-20, -64), (-30, -54)], -5, 5)
     guard = cut(guard, slab([(-24, -44), (36, -44), (22, -58), (-18, -58)], -6, 6))
     body.add(guard, "steel_black")
@@ -59,18 +63,16 @@ def build():
     trig.add(slab([(4, -44), (10, -44), (8, -52), (4, -60), (0, -62), (1, -54)], -2.5, 2.5), "steel")
     mag = a.part("mag", budget=900)
     mag.add(rounded(box(12, 84, -11, 11, -44, -70), 2.0, axis="y"), "steel_black")
+    mag.add(ridges(20, 76, -66, -48, 11.0, 2, side=1, h=0.7, t=2.0, along="x"), "steel_dark")
+    mag.add(ridges(20, 76, -66, -48, -11.0, 2, side=-1, h=0.7, t=2.0, along="x"), "steel_dark")
     mag.add(box(10, 86, -12, 12, -70, -76), "polymer_dark")
     ext = a.part("mag_extended", budget=900)
     ext.add(rounded(box(12, 84, -11, 11, -44, -104), 2.0, axis="y"), "steel_black")
+    ext.add(ridges(20, 76, -98, -52, 11.0, 3, side=1, h=0.7, t=2.0, along="x"), "steel_dark")
+    ext.add(ridges(20, 76, -98, -52, -11.0, 3, side=-1, h=0.7, t=2.0, along="x"), "steel_dark")
     ext.add(box(10, 86, -12, 12, -104, -110), "polymer_dark")
 
     # ---- extra detail ----
-
-    # Stock screws, forend stipple, barrel thread protector, cocking indicator.
-    for sd in (1, -1):
-        body.add(screw_heads([(-300, -20), (-270, -20), (-240, -20)], sd * 20.0, side=sd, r=2.4), "steel")
-        body.add(checker(200, 330, -42, -12, sd * 20.0, side=sd, nx=9, nz=4), "polymer_od")
-        body.add(checker(-82, -46, -94, -60, sd * 20.0, side=sd, nx=4, nz=4), "polymer_od")
     body.add(tube(704, 727, 11.8), "steel_dark")
     body.add(ring_marks(706, 724, 12.2, 3, width=1.6), "steel_black")
     body.add(cyl((-74, 0, 6), (-88, 0, 6), 3.2), "steel_bright")

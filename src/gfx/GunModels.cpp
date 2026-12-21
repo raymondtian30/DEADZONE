@@ -1046,8 +1046,18 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
             for (const gltf::Tri& t : *part) {
                 for (const m3::V3& q : t.p) {
                     if (q.z > zMax - 0.5 * len && std::fabs(q.x) < 0.006 * len && q.y >= sightY - tol) {
-                        z0 = std::min(z0, q.z);
                         z1 = std::max(z1, q.z);
+                    }
+                }
+            }
+        }
+        if (z1 > -1e17) {
+            for (const std::vector<gltf::Tri>* part : {&parts[0], &parts[kSights]}) {
+                for (const gltf::Tri& t : *part) {
+                    for (const m3::V3& q : t.p) {
+                        if (q.z >= z1 - 0.03 * len && std::fabs(q.x) < 0.006 * len && q.y >= sightY - tol) {
+                            z0 = std::min(z0, q.z);
+                        }
                     }
                 }
             }

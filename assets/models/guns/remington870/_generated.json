@@ -2,7 +2,7 @@
  "name": "remington870",
  "kind": "gun",
  "parts": {
-  "body": 5204,
+  "body": 3884,
   "pump": 1100,
   "trigger": 20
  }

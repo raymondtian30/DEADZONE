@@ -9,7 +9,8 @@ from build123d import Axis, Location
 __all__ = ["curved_mag", "a2_flash_hider", "folded_bipod", "swivel", "ak_brake"]
 
 
-def curved_mag(x_front, x_back, top, depth, half_w, sweep, ribs=3, floor_h=8.0, steps=8):
+def curved_mag(x_front, x_back, top, depth, half_w, sweep, ribs=3, floor_h=8.0, steps=8, rib_h=0.9, lip=True,
+               vertical_ribs=False):
     """A box magazine whose front and back edges curve forward by `sweep` mm over its depth (0 for a straight one).
     Returns (body, ribs, floorplate)."""
     front, back = [], []
@@ -27,12 +28,27 @@ def curved_mag(x_front, x_back, top, depth, half_w, sweep, ribs=3, floor_h=8.0, 
         z = top - depth * f
         s = sweep * f * f
         rib = slab([(x_back + 4 + s * 0.85, z), (x_front - 4 + s, z), (x_front - 4 + s, z - 3),
-                    (x_back + 4 + s * 0.85, z - 3)], -half_w - 0.6, half_w + 0.6)
+                    (x_back + 4 + s * 0.85, z - 3)], -half_w - rib_h, half_w + rib_h)
         rib_solid = union(rib_solid, rib)
+    if vertical_ribs:
+        for frac in (0.30, 0.70):
+            vfront, vback = [], []
+            for k in range(steps + 1):
+                f = k / steps
+                z = top - depth * f
+                s = sweep * f * f
+                xf = x_front + s
+                xb = x_back + s * 0.85
+                xc = xb + (xf - xb) * frac
+                vfront.append((xc + 2.0, z))
+                vback.append((xc - 2.0, z))
+            vrib = slab(vfront + vback[::-1], -half_w - rib_h * 0.65, half_w + rib_h * 0.65)
+            rib_solid = union(rib_solid, vrib)
     fb, ff = back[-1], front[-1]
-    plate = slab([(fb[0] - 3, fb[1] + 1), (ff[0] + 3, ff[1] + 1), (ff[0] + 3, ff[1] - floor_h),
-                  (fb[0] - 3, fb[1] - floor_h)], -half_w - 1.2, half_w + 1.2)
-    plate = rounded(plate, 1.5, axis="y")
+    pad = 3.2 if lip else 2.2
+    plate = slab([(fb[0] - pad, fb[1] + 1.5), (ff[0] + pad, ff[1] + 1.5), (ff[0] + pad, ff[1] - floor_h),
+                  (fb[0] - pad, fb[1] - floor_h)], -half_w - 1.5, half_w + 1.5)
+    plate = rounded(plate, 1.8, axis="y")
     return body, rib_solid, plate
 
 

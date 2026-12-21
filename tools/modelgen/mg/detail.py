@@ -2,7 +2,30 @@
 
 All of them return a solid to add to a part (raised features, so they never fail like a boolean cut can)."""
 
-from .shapes import box, cyl, sphere, slab, tube, union
+from .shapes import box, cyl, rot, sphere, slab, tube, union
+
+
+def pin_heads(points, y, side=1, r=1.6, h=0.6):
+    """Clean cross-pins / rivets on a flat face at y, each point (x, z)."""
+    out = []
+    for x, z in points:
+        out.append(cyl((x, y, z), (x, y + side * h, z), r))
+    return union(*out)
+
+
+def serrations(x0, step, count, y_surf, side, z0, z1, depth=1.0, width=1.6, tilt=0.0):
+    """Crisp cocking/grip serration cuts to subtract from a slide or charging handle."""
+    out = []
+    zc = (z0 + z1) * 0.5
+    for k in range(count):
+        x = x0 + k * step
+        y0 = y_surf - side * depth if side > 0 else y_surf - 1.5
+        y1 = y_surf + 1.5 if side > 0 else y_surf + abs(depth)
+        cut_box = box(x, x + width, min(y0, y1), max(y0, y1), z0, z1)
+        if abs(tilt) > 1e-3:
+            cut_box = rot(cut_box, "y", tilt, about=(x + width * 0.5, y_surf, zc))
+        out.append(cut_box)
+    return union(*out)
 
 
 def screw_heads(points, y, side=1, r=2.0, h=0.9):

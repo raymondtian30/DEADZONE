@@ -13,12 +13,12 @@ W_LO = 11.5                  # half width of the lower
 
 
 def build():
-    a = Asset("gun", "m4a1", "assets/models/guns/m4a1")
+    a = Asset("gun", "m4a1", "assets/models/guns/m4a1", wear=True)
     body = a.part("body", budget=9000)
 
     # ---- upper receiver ----
     upper = slab([(UP_R, -16), (UP_F, -16), (UP_F, RAIL_Z), (UP_R, RAIL_Z)], -W_UP, W_UP)
-    upper = rounded(upper, 2.5, axis="x")
+    upper = bevel(rounded(upper, 2.5, axis="x"), 0.8, axis="y")
     upper = cut(upper, box(-40, 20, -W_UP - 1, -W_UP + 3, -6, 8))          # ejection port (right side is -Y)
     body.add(upper, "alu_black")
     fa = union(cyl((-95, -W_UP + 2, 4), (-72, -W_UP - 5, 4), 6.0),         # forward assist
@@ -93,12 +93,12 @@ def build():
     muzzle.add(a2_flash_hider(462), "steel_black")
 
     # ---- moving parts ----
-    mag = a.part("mag", budget=1400)
-    mb, ribs, plate = curved_mag(86, 24, -30, 150, 11.5, 34)
-    mag.add(mb, "alu_black").add(ribs, "alu_black").add(plate, "polymer")
-    ext = a.part("mag_extended", budget=1400)
-    eb, eribs, eplate = curved_mag(86, 24, -30, 196, 11.5, 48, ribs=4)
-    ext.add(eb, "polymer_dark").add(eribs, "polymer_dark").add(eplate, "polymer_dark")
+    mag = a.part("mag", budget=1500)
+    mb, ribs, plate = curved_mag(86, 24, -30, 150, 11.5, 34, ribs=3, rib_h=1.0, vertical_ribs=True)
+    mag.add(mb, "alu_black").add(ribs, "steel_dark").add(plate, "polymer_dark")
+    ext = a.part("mag_extended", budget=1500)
+    eb, eribs, eplate = curved_mag(86, 24, -30, 196, 11.5, 48, ribs=4, rib_h=1.0, vertical_ribs=True)
+    ext.add(eb, "polymer_dark").add(eribs, "polymer").add(eplate, "polymer_dark")
 
     ch = a.part("charging_handle", budget=600)
     ch.add(box(UP_R - 22, UP_R + 30, -4, 4, RAIL_Z - 8, RAIL_Z - 2), "alu_black")

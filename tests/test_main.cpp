@@ -17033,6 +17033,100 @@ TEST(the_model_revolver_cocks_its_hammer_back_and_swings_its_cylinder_left) {
     CHECK_MSG(x1 < x0 - 0.03, "cylinder out left: %.4f -> %.4f", x0, x1);
 }
 
+TEST(scopes_have_smooth_eyepiece_rims_and_no_blue_inner_rim_glass) {
+    if (std::getenv("FPS_MODELS") != nullptr) {
+        return;
+    }
+    for (int id : {attach::SCOPE4, attach::SCOPE6, attach::SCOPE8, attach::LPVO, attach::PRISM_2X}) {
+        const attachmodel::Part* part = attachmodel::get(id);
+        CHECK_MSG(part != nullptr && part->model.polys.size() <= 3000, "%s budget: %zu",
+                  attach::def(id).name, part ? part->model.polys.size() : 0);
+        std::vector<gltf::Tri> tris;
+        const std::string path = std::string("assets/models/attachments/") + attachmodel::folder(id) + "/"
+                                 + attachmodel::folder(id) + ".glb";
+        CHECK_MSG(gltf::load(path, tris), "load %s", path.c_str());
+        double zMin = 1e9, yLo = 1e9, yHi = -1e9;
+        for (const gltf::Tri& t : tris) {
+            for (const m3::V3& p : t.p) {
+                zMin = std::min(zMin, p.z);
+            }
+        }
+        std::vector<int> bins(72, 0);
+        for (const gltf::Tri& t : tris) {
+            bool rear = false;
+            for (const m3::V3& p : t.p) {
+                if (p.z < zMin + 0.004) {
+                    rear = true;
+                    yLo = std::min(yLo, p.y);
+                    yHi = std::max(yHi, p.y);
+                }
+            }
+            if (rear) {
+                CHECK_MSG(!(t.color.b > t.color.r + 40 && t.color.b > 110),
+                          "%s has blue eyepiece rim glass (%d,%d,%d)", attach::def(id).name,
+                          t.color.r, t.color.g, t.color.b);
+            }
+        }
+        const double cy = 0.5 * (yLo + yHi);
+        for (const gltf::Tri& t : tris) {
+            for (const m3::V3& p : t.p) {
+                if (p.z < zMin + 0.004) {
+                    const double ang = std::atan2(p.y - cy, p.x);
+                    const int b = std::clamp(static_cast<int>((ang + 3.14159265358979) / (6.28318530717958 / 72.0)), 0, 71);
+                    bins[static_cast<size_t>(b)] = 1;
+                }
+            }
+        }
+        int covered = 0;
+        for (int b : bins) covered += b;
+        CHECK_MSG(covered >= 36, "%s eyepiece rim covers only %d/72 angular bins", attach::def(id).name, covered);
+    }
+}
+
+TEST(front_sight_dots_and_surface_shade_stay_clean) {
+    using namespace loadout;
+    // Surface shade stays subtle and smooth without harsh horizontal step jumps.
+    for (int s = 1; s <= 4; s++) {
+        for (int k = 0; k < 200; k++) {
+            const double v = m3::surfaceShade(s, {k * 0.0013, k * 0.0007, k * 0.0021});
+            CHECK_MSG(v >= 0.88 && v <= 1.08, "surface %d out of range: %.3f", s, v);
+        }
+    }
+    double maxStep = 0.0;
+    for (int k = 0; k < 200; k++) {
+        const double z0 = k * 0.0005, z1 = z0 + 0.0005;
+        maxStep = std::max(maxStep, std::fabs(m3::surfaceShade(1, {0.011, 0.023, z1}) - m3::surfaceShade(1, {0.011, 0.023, z0})));
+    }
+    CHECK_MSG(maxStep < 0.015, "brushed metal jump %.4f", maxStep);
+    if (std::getenv("FPS_MODELS") != nullptr) {
+        return;
+    }
+    // M4A1 iron sights: sight height matches front post and no stray green/white dot floats above muzzle.
+    gunmodel::Params gp;
+    gp.weapon = M4;
+    gp.fit[attach::OPTIC] = attach::IRON_SIGHTS;
+    const gunmodel::Result m4 = gunmodel::build(gp);
+    CHECK_MSG(m4.sightHeight > 0.080 && m4.sightHeight < 0.086, "M4 iron sightHeight %.4f", m4.sightHeight);
+    for (const m3::Poly3& q : m4.model.polys) {
+        if (q.layer != 0) continue;
+        if (q.color.g > 220 && q.color.r > 180 && q.color.b > 180) {
+            for (int i = 0; i < q.n; i++) {
+                CHECK_MSG(q.p[i].z < 0.40, "M4 stray dot floating at z=%.3f", q.p[i].z);
+            }
+        }
+    }
+    // Updated guns carry painted wear/AO vertex colors and stay within polygon budget.
+    for (int w : {DEAGLE, MACHINE_PISTOL, SMG, AK, AKM, SNIPER, REVOLVER, SHOTGUN}) {
+        const std::string base = std::string("assets/models/guns/") + traits(w).folder + "/";
+        const std::string file = std::filesystem::exists(base + "body.glb") ? base + "body.glb" : base + "frame.glb";
+        std::vector<gltf::Tri> tris;
+        CHECK_MSG(gltf::load(file, tris), "load %s", file.c_str());
+        int painted = 0;
+        for (const gltf::Tri& t : tris) painted += t.painted;
+        CHECK_MSG(painted > 500, "%s painted=%d", def(w).name, painted);
+    }
+}
+
 TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_part) {
     using namespace loadout;
     // Only the guns that come with a red dot or a scope have open sights to go back to; they are free and always owned.
