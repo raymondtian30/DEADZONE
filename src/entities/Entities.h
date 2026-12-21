@@ -182,6 +182,7 @@ struct Enemy {
     rag::Ragdoll rag;          // dead: the body as a physics skeleton (x, y follow its pelvis)
     double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
     double carHitT = 0;                // just hit by a car: no second hit until this runs out
+    double bleedDist = 0;              // wounded and moving: distance walked since his last blood drop
 
     // ---- morale (core/Morale.h) ----
     double morale = 1.0;       // 0..1: low and he falls back (Tactic::Retreat), lower and a shout makes him yield

@@ -13787,6 +13787,40 @@ TEST(blood_droplets_arc_down_and_stain_the_floor_where_they_land_and_gore_off_sh
     CHECK(off.bloodDroplets() == 0 && off.bloodCells() == 0);   // the setting really turns it off
 }
 
+TEST(bleed_interval_is_none_when_healthy_and_shorter_the_worse_the_wound) {
+    CHECK(!std::isfinite(bal::bleedInterval(1.0)));
+    CHECK(!std::isfinite(bal::bleedInterval(0.7)));
+    CHECK(bal::bleedInterval(0.5) < bal::bleedInterval(0.65));
+    CHECK(bal::bleedInterval(0.2) < bal::bleedInterval(0.5));
+    CHECK(bal::bleedInterval(0.1) == 35);
+    CHECK(bal::bleedInterval(0.0) == 35);
+}
+
+TEST(wounded_soldier_drips_blood_while_walking_only_with_gore_on) {
+    auto trail = [](bool gore, double health) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(3800, 3200, 0);
+        t.setGrace(0);
+        t.setGore(gore);
+        Enemy& e = t.addEnemy(1800, 1800, 0, bal::Personality::Cautious, false);
+        e.health = health;
+        const Vec2 goal{2300, 1800};
+        t.run(8.0, {}, [&]() {
+            Enemy& s = t.enemy(0);
+            if (s.x < 2250) {
+                s.aw.state = AwareState::Unaware;
+                t.goTo(s, goal, 3);
+            }
+        });
+        CHECK_MSG(t.enemy(0).x > 2000, "soldier did not walk (at %.0f,%.0f)", t.enemy(0).x, t.enemy(0).y);
+        return t.bloodCells();
+    };
+    CHECK(trail(true, 12) > 0);
+    CHECK(trail(false, 12) == 0);
+    CHECK(trail(true, 60) == 0);
+}
+
 TEST(appearance_options_are_saved_clamped_and_change_the_soldier_and_gloves) {
     Profile p;
     CHECK(p.skin == 0 && p.face == 0 && p.vestStyle == 0 && p.gloves == 0 && p.pack == 0);

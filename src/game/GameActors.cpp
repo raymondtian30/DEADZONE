@@ -181,7 +181,23 @@ void Game::simulateEnemies(double dt) {
         if (e.throwT > 0) {
             updateEnemyThrow(e, dt);
         }
+        const double px = e.x, py = e.y;
         moveEnemy(e, dt);
+        if (settings_.gore && !offFloorSim && !dormant(e) && e.maxHealth > 0) {
+            const double drip = bal::bleedInterval(e.health / e.maxHealth);
+            if (std::isfinite(drip)) {
+                e.bleedDist += std::hypot(e.x - px, e.y - py);
+                if (e.bleedDist >= drip) {
+                    e.bleedDist = 0;
+                    stainBlood(e.x + (fxRand.nextDouble() - 0.5) * 2 * bal::BLEED_DRIP_JITTER,
+                               e.y + (fxRand.nextDouble() - 0.5) * 2 * bal::BLEED_DRIP_JITTER, 0);
+                }
+            } else {
+                e.bleedDist = 0;
+            }
+        } else {
+            e.bleedDist = 0;
+        }
         updateFacing(e, dt);
         enemyWeapon(e, dt);
         enemyAudio(e, dt);
