@@ -36,6 +36,20 @@ void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
 
 void centered(Canvas& g, const std::string& s, int cx, int y) { g.drawString(s, cx - g.stringWidth(s) / 2, y); }
 
+// The same quad as Canvas::fillRect, for callers that put many rects in one beginTriangles/endTriangles batch:
+// each fillRect is its own draw call, and the maps have thousands of walls.
+void batchRect(Canvas& g, double x, double y, double w, double h, RGBA c) {
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    g.vertex(x, y, c);
+    g.vertex(x + w, y, c);
+    g.vertex(x + w, y + h, c);
+    g.vertex(x, y, c);
+    g.vertex(x + w, y + h, c);
+    g.vertex(x, y + h, c);
+}
+
 RGBA noiseColor(int mode, double db) { return statuspal::noise(mode, db); }
 
 RGBA zoneColor(ZoneType z, int alpha) {
@@ -586,33 +600,34 @@ void Game::drawMinimap(Canvas& g) const {
 
     panel(g, mapX, mapY, mapWidth, mapHeight);
 
+    // The level's geometry is static, but it is a lot of rects: one batch keeps it to one draw call (not one each).
+    g.beginTriangles();
     for (const Zone& z : zones) {
-        g.setColor(zoneColor(z.type, 150));
-        g.fillRect(mapX + z.r.x * scaleX, mapY + z.r.y * scaleY, z.r.width * scaleX, z.r.height * scaleY);
+        batchRect(g, mapX + z.r.x * scaleX, mapY + z.r.y * scaleY, z.r.width * scaleX, z.r.height * scaleY,
+                  zoneColor(z.type, 150));
     }
-    g.setColor(RGBA(120, 120, 120, 200));
     for (const IRect& wall : walls) {
-        g.fillRect(mapX + static_cast<int>(wall.x * scaleX), mapY + static_cast<int>(wall.y * scaleY),
-                   std::max(1, static_cast<int>(wall.width * scaleX)),
-                   std::max(1, static_cast<int>(wall.height * scaleY)));
+        batchRect(g, mapX + static_cast<int>(wall.x * scaleX), mapY + static_cast<int>(wall.y * scaleY),
+                  std::max(1, static_cast<int>(wall.width * scaleX)), std::max(1, static_cast<int>(wall.height * scaleY)),
+                  RGBA(120, 120, 120, 200));
     }
 
     // Doors (brown ticks).
-    g.setColor(pal::DoorLight);
     for (const Door& door : doors) {
         IRect r = door.rect();
-        g.fillRect(mapX + static_cast<int>(r.x * scaleX), mapY + static_cast<int>(r.y * scaleY),
-                   std::max(2, static_cast<int>(r.width * scaleX)),
-                   std::max(2, static_cast<int>(r.height * scaleY)));
+        batchRect(g, mapX + static_cast<int>(r.x * scaleX), mapY + static_cast<int>(r.y * scaleY),
+                  std::max(2, static_cast<int>(r.width * scaleX)), std::max(2, static_cast<int>(r.height * scaleY)),
+                  pal::DoorLight);
     }
 
     // Stairs: gold for up, blue for down.
     for (const Stair& st : stairs) {
-        g.setColor(st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
-        g.fillRect(mapX + static_cast<int>(st.rect.x * scaleX) - 1, mapY + static_cast<int>(st.rect.y * scaleY) - 1,
-                   std::max(4, static_cast<int>(st.rect.width * scaleX) + 2),
-                   std::max(4, static_cast<int>(st.rect.height * scaleY) + 2));
+        batchRect(g, mapX + static_cast<int>(st.rect.x * scaleX) - 1, mapY + static_cast<int>(st.rect.y * scaleY) - 1,
+                  std::max(4, static_cast<int>(st.rect.width * scaleX) + 2),
+                  std::max(4, static_cast<int>(st.rect.height * scaleY) + 2),
+                  st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
     }
+    g.endTriangles();
     if (!stages.empty() && curLevel == 0 && currentStage() >= static_cast<int>(stages.size())) {
         const double ex = mapX + extraction.x * scaleX, ey = mapY + extraction.y * scaleY;
         g.setColor(RGBA(90, 230, 255));
@@ -687,32 +702,32 @@ void Game::drawBigMap(Canvas& g) const {
     g.fillRect(0, 0, WIDTH, HEIGHT);
     panel(g, x - 8, y - 8, w + 16, h + 16, 18);
 
+    // The level's geometry is static, but it is a lot of rects: one batch keeps it to one draw call (not one each).
+    g.beginTriangles();
     for (const Zone& z : zones) {
-        g.setColor(zoneColor(z.type, 170));
-        g.fillRect(x + z.r.x * sx, y + z.r.y * sy, z.r.width * sx, z.r.height * sy);
+        batchRect(g, x + z.r.x * sx, y + z.r.y * sy, z.r.width * sx, z.r.height * sy, zoneColor(z.type, 170));
     }
-    g.setColor(RGBA(150, 150, 150, 220));
     for (const IRect& wall : walls) {
-        g.fillRect(x + static_cast<int>(wall.x * sx), y + static_cast<int>(wall.y * sy),
-                   std::max(1, static_cast<int>(wall.width * sx)),
-                   std::max(1, static_cast<int>(wall.height * sy)));
+        batchRect(g, x + static_cast<int>(wall.x * sx), y + static_cast<int>(wall.y * sy),
+                  std::max(1, static_cast<int>(wall.width * sx)), std::max(1, static_cast<int>(wall.height * sy)),
+                  RGBA(150, 150, 150, 220));
     }
 
-    g.setColor(pal::DoorLight);
     for (const Door& door : doors) {
         IRect r = door.rect();
-        g.fillRect(x + static_cast<int>(r.x * sx), y + static_cast<int>(r.y * sy),
-                   std::max(2, static_cast<int>(r.width * sx)),
-                   std::max(2, static_cast<int>(r.height * sy)));
+        batchRect(g, x + static_cast<int>(r.x * sx), y + static_cast<int>(r.y * sy),
+                  std::max(2, static_cast<int>(r.width * sx)), std::max(2, static_cast<int>(r.height * sy)),
+                  pal::DoorLight);
     }
-    g.setColor(RGBA(230, 130, 30));   // barricaded doors
     for (const Door& door : doors) {
         if (door.barricaded && !door.broken && !door.sealed) {
             const IRect r = door.rect();
-            g.fillRect(x + static_cast<int>(r.x * sx) - 1, y + static_cast<int>(r.y * sy) - 1,
-                       std::max(4, static_cast<int>(r.width * sx) + 2), std::max(4, static_cast<int>(r.height * sy) + 2));
+            batchRect(g, x + static_cast<int>(r.x * sx) - 1, y + static_cast<int>(r.y * sy) - 1,
+                      std::max(4, static_cast<int>(r.width * sx) + 2), std::max(4, static_cast<int>(r.height * sy) + 2),
+                      RGBA(230, 130, 30));   // barricaded doors
         }
     }
+    g.endTriangles();
 
     if (!stages.empty() && curLevel == 0) {
         // Sealed gates in red, and the extraction point once the last section is clear.
