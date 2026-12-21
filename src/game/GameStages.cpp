@@ -356,7 +356,14 @@ void Game::completeStage(int stage, bool overridden) {
     const Stage& s = stages[static_cast<size_t>(stage)];
     // How it was passed (#99): unseen, without the alarm, or loud; the quieter, the bigger the bonus on its pay.
     const prog::StageStealth how = prog::stageStealth(raid_, mission_.detections - stageDetect0_, stageBodies_);
-    const int reward = earn(prog::MONEY_STAGES, 150 * (stage + 1) + prog::stageStealthBonus(how));
+    // Passed by its goal (#97) rather than by the last of its garrison: say which, and pay for it (#868).
+    const objective::Goal goal = static_cast<objective::Goal>(s.goal);
+    const bool byGoal = !overridden && goal != objective::Goal::Clear && stageGoalMet(stage);
+    const int goalPay = !byGoal                         ? 0
+                        : goal == objective::Goal::Hvt  ? bal::STAGE_HVT_BONUS
+                        : goal == objective::Goal::Data ? bal::STAGE_DATA_BONUS
+                                                        : bal::STAGE_RELAY_BONUS;
+    const int reward = earn(prog::MONEY_STAGES, bal::STAGE_PAY * (stage + 1) + goalPay + prog::stageStealthBonus(how));
     const std::string tag = std::string("  -  ") + prog::stageStealthName(how);
     addPoints(bal::XP_STAGE * (stage + 1));
     requestProfileSave();
@@ -367,9 +374,6 @@ void Game::completeStage(int stage, bool overridden) {
         d.locked = false;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
-    // Passed by its goal (#97) rather than by the last of its garrison: say which.
-    const objective::Goal goal = static_cast<objective::Goal>(s.goal);
-    const bool byGoal = !overridden && goal != objective::Goal::Clear && stageGoalMet(stage);
     const char* head = overridden ? "GATE LOCK OVERRIDDEN"
                        : !byGoal  ? "STAGE CLEARED"
                        : goal == objective::Goal::Hvt  ? "OFFICER DOWN"
@@ -399,15 +403,18 @@ void Game::updateStages(double dt) {
         return;
     }
     bannerT = std::max(0.0, bannerT - dt);
-    for (size_t i = 0; i < stages.size(); i++) {
+    // #869: in order, the current section only. A later one whose men or target are already gone (a blast over the
+    // wall) waits its turn, then completes.
+    for (int i = currentStage(); i < static_cast<int>(stages.size()); i = currentStage()) {
         // Its garrison gone, or its goal done (#97): either opens the gate.
         // #773: a stage that started with no garrison (garrisonCount rounded it to 0) is cleared once nobody is in it,
         // instead of never: its gate stayed sealed for good. With enemies switched off (the test and screenshot
         // harnesses only) the gates stay as they are, sealed until a goal or a test opens them.
-        const bool garrisoned = stageStart[i] > 0 || options.enemies;
-        if (!stageDone[i] && ((garrisoned && stageEnemiesLeft(static_cast<int>(i)) == 0) || stageGoalMet(static_cast<int>(i)))) {
-            completeStage(static_cast<int>(i));
+        const bool garrisoned = stageStart[static_cast<size_t>(i)] > 0 || options.enemies;
+        if (!((garrisoned && stageEnemiesLeft(i) == 0) || stageGoalMet(i))) {
+            break;
         }
+        completeStage(i);
     }
     // In a section past a cleared one's gate for the first time: a checkpoint (#77).
     if (curLevel == 0 && player.health > 0 && !missionDone && difficulty::checkpoints(difficulty_)) {

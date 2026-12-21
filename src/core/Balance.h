@@ -837,7 +837,9 @@ inline constexpr int XP_GHOST = 750;            // mission complete and the raid
 inline constexpr int XP_OBJECTIVE = 400;        // an optional stage objective completed
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
 // ---- optional stage objectives (core/Objectives.h) ----
-inline constexpr int OBJ_INTEL_REWARD = 300, OBJ_CACHE_REWARD = 400;   // money, paid once
+inline constexpr int OBJ_INTEL_REWARD = 125, OBJ_CACHE_REWARD = 150;   // money, paid once; never more than a section pays (#868)
+inline constexpr int STAGE_PAY = 150;                                  // times the section's number
+inline constexpr int STAGE_HVT_BONUS = 200, STAGE_DATA_BONUS = 250, STAGE_RELAY_BONUS = 300;   // on top, for the section's own goal
 inline constexpr double RETRY_MIN_HEALTH = 60;       // a checkpoint retry never starts below these (#842)
 inline constexpr int RETRY_MIN_MEDKITS = 1, RETRY_MIN_MAGS = 2;
 inline constexpr double OBJ_REACH = 90;           // how close you stand to the briefcase or the cache
