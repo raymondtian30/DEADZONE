@@ -1,7 +1,7 @@
 #pragma once
 
 // F05: legacy's lens pass (gfx/LensPass.cpp) on Metal. The game's world and held item are drawn into an offscreen
-// sRGB frame (kLensFrame, main.mm); this copies it into a mipmapped texture, keeps its bright parts (half size,
+// linear half-float frame (kLensFrame, main.mm). This tone maps it once into sRGB, after eye adaptation, and copies it into a mipmapped texture, keeps its bright parts (half size,
 // mipmapped) when there is glare or dirt, and draws it into the window through legacy's lens shader, ported to MSL:
 // barrel distortion, colour fringing, vignette, glare and ghosts, lens dirt, sensor grain, the hurt look (desaturation,
 // blur, dimming, tunnel vision, drops on the lens) and the night vision tube with phosphor persistence. The shader

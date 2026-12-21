@@ -99,6 +99,7 @@ uint32_t Game::glassOnRayFrom(Vec2 e, double eyeZ, double dx, double dy, double 
 lens::Params Game::lensParams() const {
     lens::Params p = lens::params(settings_.lens, ads01, thirdPerson, timeNow);
     p.dt = static_cast<float>(lastDt_);
+    p.adapt = true;
     if (!p.on) {
         p.vigMax = 0;   // optics off: the canvas draws the old vignette under the gun, as before
     }

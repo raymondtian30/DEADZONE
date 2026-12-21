@@ -10,6 +10,7 @@
 #include "core/Hints.h"
 #include "core/Objectives.h"
 #include "core/FontFiles.h"
+#include "core/EyeAdapt.h"
 #include "core/ToneMap.h"
 #include <iterator>
 #include <regex>
@@ -20326,6 +20327,24 @@ TEST(ogre_cluster_lamps_use_game_positions_positive_reach_and_separate_room_and_
         CHECK(lamp.reach == 160 && lamp.indoor == (radius < 0));
     }
     CHECK(worldlighting::kMaxLamps == 32);
+}
+
+TEST(eye_adaptation_is_clamped_and_quicker_to_bright_than_to_dark) {
+    CHECK(eyeadapt::target(0.12f) == 1.0f);                  // an ordinary scene is left alone
+    CHECK(eyeadapt::target(0.0f) == eyeadapt::kMaxGain);     // a black room is lifted only this far
+    CHECK(eyeadapt::target(100.0f) == eyeadapt::kMinGain);
+    CHECK(eyeadapt::target(std::nanf("")) == 1.0f);          // no reading yet
+    CHECK(eyeadapt::target(0.03f) > 1.0f);
+    CHECK(eyeadapt::target(0.4f) < 1.0f);
+    CHECK(eyeadapt::step(1.0f, 1.2f, 0.0f) == 1.0f);         // paused
+    CHECK(eyeadapt::step(1.0f, 1.2f, 5.0f) == eyeadapt::step(1.0f, 1.2f, 0.1f));   // a hitch does not jump
+    float dark = 1.0f, bright = 1.0f;
+    for (int i = 0; i < 60; ++i) {   // one second
+        dark = eyeadapt::step(dark, 1.25f, 1.0f / 60);
+        bright = eyeadapt::step(bright, 0.8f, 1.0f / 60);
+    }
+    CHECK(dark > 1.0f && dark < 1.12f);
+    CHECK(bright < 0.82f && bright >= 0.8f);
 }
 
 TEST(the_tone_curve_rolls_off_highlights_instead_of_clipping) {

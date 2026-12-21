@@ -143,7 +143,7 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
     p = std::copy_n(wet_, worldwet::kFloats, p);   // dzWet, dzLampPos, dzLampCol (F02d/e)
     *p++ = exposure_;   // dzLook.xy, same curve as core/ToneMap.h
     *p++ = float(bal::TONE_KNEE);
-    *p++ = 0, *p++ = 0;
+    *p++ = hdr_ ? 1.0f : 0.0f, *p++ = 0;   // dzLook.z
     return p;
 }
 
