@@ -170,6 +170,11 @@ void Game::resetHeli() {
     heliCalled_.clear();
 }
 
+// The load for a section, scaled like the garrison it joins (#867).
+int Game::heliLoad(int stage) const {
+    return std::clamp(garrisonCount(bal::heliCargo(stage)), 1, bal::HELI_CAPACITY);
+}
+
 int Game::heliPending(int stage) const {
     return heli_.active() && heli_.stage == stage ? heli_.cargo + static_cast<int>(heli_.ropers.size()) : 0;
 }
@@ -190,7 +195,7 @@ void Game::callHeli(bool now) {
     heli_.phase = Phase::Waiting;
     heli_.t = now ? 0.0 : bal::HELI_DELAY_MIN + rand.nextDouble() * (bal::HELI_DELAY_MAX - bal::HELI_DELAY_MIN);
     heli_.stage = stage;
-    heli_.cargo = bal::heliCargo(stage);
+    heli_.cargo = heliLoad(stage);
     heli_.health = bal::HELI_HEALTH;
 }
 
@@ -745,7 +750,7 @@ void Game::heliDropOne() {
     for (const Heli::Roper& o : heli_.ropers) {
         same += o.type == r.type;
     }
-    const int total = bal::heliCargo(heli_.stage);
+    const int total = heliLoad(heli_.stage);
     if (r.type != EnemyType::Rifleman) {
         const int cap = std::max(1, static_cast<int>(total * bal::POSTED_TYPE_CAP));
         int landed = 0;

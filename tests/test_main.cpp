@@ -19038,6 +19038,26 @@ TEST(a_blast_on_another_floor_or_indoors_does_not_reach_the_heli) {
     CHECK(h.health < bal::HELI_HEALTH);
 }
 
+// The load follows the difficulty, and one not yet flown in is announced rather than counted in "N LEFT" (#867).
+TEST(heli_cargo_scales_with_difficulty_and_is_announced_while_it_waits) {
+    int load[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        GameTest t(7, 2, true);
+        t.game.setDifficulty(k == 0 ? difficulty::RECRUIT : difficulty::REALISM);
+        const std::string before = t.objectiveLine();
+        CHECK(!before.empty() && before.find("INBOUND") == std::string::npos);
+        t.game.callHeli(true);
+        load[k] = t.heli().cargo;
+        const std::string line = t.objectiveLine();
+        const size_t open = before.find('('), end = before.find(" LEFT)");
+        CHECK(open != std::string::npos && end != std::string::npos);
+        CHECK_MSG(line.find(before.substr(open, end - open) + " LEFT)") != std::string::npos, "\"%s\" then \"%s\"",
+                  before.c_str(), line.c_str());
+        CHECK(line.find("REINFORCEMENTS INBOUND") != std::string::npos);
+    }
+    CHECK_MSG(load[0] < bal::heliCargo(0) && load[1] > bal::heliCargo(0), "%d %d", load[0], load[1]);
+}
+
 TEST(a_heli_with_nowhere_to_hover_keeps_looking_then_frees_its_stage) {
     GameTest t;
     t.setMap({}, {}, ZoneType::Interior);   // all indoors: no hover spot anywhere

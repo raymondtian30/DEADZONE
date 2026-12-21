@@ -405,6 +405,7 @@ public:
     const std::vector<Vec2>& heliPads() const { return heliPads_; }
     // Soldiers aboard (or on a rope) who will join `stage`: they count toward the soldiers left there.
     int heliPending(int stage) const;
+    int heliLoad(int stage) const;   // soldiers aboard when called, by difficulty (#867)
     // Calls the heli now for the stage in play (normally a raid does it); the delay is skipped when `now`.
     void callHeli(bool now = false);
     // Damage to the heli (shots, blasts). Past zero it falls, killing everyone aboard. True if it was hit.
