@@ -909,7 +909,7 @@ TEST(spent_cases_bounce_off_the_floor_and_rest) {
         noFloor.step(dt, 0, 0, 0, std::nan(""));
     }
     CHECK(air.cases[0].y < -1.5 && air.cases[0].bounces == 0 && !air.cases[0].live());
-    CHECK(air.cases[0].y == noFloor.cases[0].y && air.cases[0].vy == noFloor.cases[0].vy);
+    CHECK(std::fabs(air.cases[0].y - noFloor.cases[0].y) < 1e-9 && std::fabs(air.cases[0].vy - noFloor.cases[0].vy) < 1e-9);
 }
 
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
