@@ -208,7 +208,8 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
     pose.front = enemy.dead ? 1.0 : std::cos(rel);
     pose.walk = enemy.walk;
-    pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
+    pose.speed01 = motion::weight(std::hypot(enemy.vx, enemy.vy));
+    pose.strideDirection(enemy.vx, enemy.vy, enemy.facing);
     pose.run = runBlend(std::hypot(enemy.vx, enemy.vy));
     pose.idle = timeNow + enemy.id * 7.31;
     if (enemy.dead) {   // a body lies still

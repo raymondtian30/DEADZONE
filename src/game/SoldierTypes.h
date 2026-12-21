@@ -27,6 +27,16 @@ struct SoldierPose {
     double front = 1;      // cos(facing vs camera): 1 facing us, -1 facing away
     double walk = 0;       // gait phase: one cycle is two steps (see gaitRate)
     double speed01 = 0;
+    double stepRight = 0, stepForward = 1;
+    void strideDirection(double vx, double vy, double facing) {
+        const double speed = std::hypot(vx, vy);
+        if (speed < 1e-5) return;
+        const double ahead = std::cos(facing) * vx + std::sin(facing) * vy;
+        // Backpedalling already reverses the gait clock.
+        const double signedSpeed = ahead < -.3 * speed ? -speed : speed;
+        stepForward = ahead / signedSpeed;
+        stepRight = (std::cos(facing) * vy - std::sin(facing) * vx) / signedSpeed;
+    }
     double run = 0;        // 0 walking .. 1 running: longer, higher strides, leaning in, arms pumping
     double idle = 0;       // seconds, offset per soldier: breathing, sway and shifting weight off the rifle
     double raise = 0;      // 0 low ready, 1 shouldered

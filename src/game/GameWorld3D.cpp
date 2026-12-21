@@ -1774,7 +1774,8 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         const double speed = std::hypot(enemy.vx, enemy.vy);
         SoldierPose pose;
         pose.walk = enemy.walk;
-        pose.speed01 = std::clamp(speed / 120.0, 0.0, 1.0);
+        pose.speed01 = motion::weight(speed);
+        pose.strideDirection(enemy.vx, enemy.vy, enemy.facing);
         pose.run = runBlend(speed);
         pose.idle = timeNow + enemy.id * 7.31;
         pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
@@ -1842,7 +1843,8 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         SoldierPose pose;
         pose.armed = !player.holstered;
         pose.walk = gait;
-        pose.speed01 = std::clamp(std::hypot(velX,velY)/bal::WALK_SPEED,0.0,1.0);
+        pose.speed01 = motion::weight(std::hypot(velX,velY));
+        pose.strideDirection(velX, velY, player.angle - orbitYaw);
         pose.run = player.sprinting ? std::clamp((std::hypot(velX,velY)/std::max(1.0,player.speed)-0.6)/0.5,0.0,1.0) : 0.0;
         pose.idle = timeNow;
         pose.raise = std::max(ads01,timeNow-firedT<0.6?1.0:0.35);

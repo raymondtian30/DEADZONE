@@ -184,6 +184,7 @@ void Game::resetRound() {
     unequipUtility();
     equipAnim = 0;
     sprint01 = sprintRecoverT = swapT = swapTotal = 0;
+    gunBobX = gunBobY = gunRoll = gunKick = gunDrive = {};
     swayYaw = swayYawV = swayPitch = swayPitchV = strafeRoll = gunTuck = 0;
     clearedSearchSpots.clear();
     sprintShotQueued = queuedSpace = false;

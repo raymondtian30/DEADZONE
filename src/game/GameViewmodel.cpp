@@ -146,7 +146,7 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
     aimBarrelAtCrosshair(hip, gun);
     const gunmodel::Pose ads = gunmodel::adsPose(player.slotWeapon[player.weapon], gun);
-    const double a = ads01;
+    const double a = motion::ease(ads01);
     V3 pos = hip.pos + (ads.pos - hip.pos) * a;
     double yaw = hip.yaw + (ads.yaw - hip.yaw) * a;
     double pitch = hip.pitch + (ads.pitch - hip.pitch) * a;
@@ -168,9 +168,11 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     }
 
     // Recoil: back along the bore and the muzzle climbs.
-    pos.z -= recoil * 0.0036;
-    pitch += recoil * 0.0048;   // +pitch lifts the muzzle (y' = y cos + z sin), so the front of the gun climbs, not the stock
-    pos.y += recoil * 0.0008;
+    // Keep immediate shot response, then let the stock settle into the shoulder.
+    const double kick = .65 * recoil + .35 * gunKick.x;
+    pos.z -= kick * 0.0036 + gunDrive.v * .0012 * (1 - a);
+    pitch += kick * 0.0048;   // +pitch lifts the muzzle (y' = y cos + z sin), so the front of the gun climbs, not the stock
+    pos.y += kick * 0.0008;
 
     // Equipping a utility: the gun drops away and tips. A reload brings it round toward the middle of the screen,
     // canted, so the magazine well or loading port faces you and the rounds can be seen going in.
@@ -195,7 +197,10 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
 
     // Sprinting: the gun is carried low and canted (#132).
     {
-        const double s = sprint01 * (1.0 - a);
+        const double s = motion::ease(sprint01) * (1.0 - a);
+        pitch -= .105 * s;
+        yaw += .08 * s;
+        roll += bobX * .003 * s * settings_.viewBob;
         pos.x -= 0.02 * s;
         pos.y -= 0.05 * s;
         roll += bal::SPRINT_GUN_ROLL * s;

@@ -82,6 +82,8 @@ Screenshot and testing flags skip the menu:
 ## Controls
 
 The held weapon dips with each footfall and sways side to side over two steps.
+It settles on springs as you change speed or fire, lowers into a sprint and eases up to the sights.
+Soldiers plant their boots through each step, including when strafing or backing away.
 
 Base forward speeds are 160 world units per second walking, 280 sprinting and 80 crouched. Equipment weight and weapon handling modify these speeds.
 
