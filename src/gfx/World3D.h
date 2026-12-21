@@ -13,6 +13,8 @@
 //
 // World space: x and y are the map plane (the map's units), z is up (a wall is cfg::WALL_WORLD_HEIGHT tall).
 
+namespace cover { struct Placement; }
+
 namespace w3d {
 
 // Surface materials: each is a tileable texture with a bump map, tinted by the vertex colour.
@@ -165,6 +167,8 @@ public:
     // which then leaves them out); otherwise their triangles are baked into the static mesh.
     virtual bool wantsWorldSprites() const { return false; }
     virtual bool wantsUpperPaint() const { return wantsWorldSprites(); }
+    virtual bool wantsGroundCover() const { return false; }
+    virtual void setGroundCover(const std::vector<cover::Placement>&) {}
     virtual bool wantsModelInstances() const { return false; }
     virtual void setModels(const std::vector<ModelPlacement>&) {}
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
