@@ -13100,7 +13100,9 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
     SoldierPose pose;
     pose.crouch = 1;
     const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
-    const double reference[] = {0.20253228, 0.14034160, 0.38096784};
+    // Double-precision law of cosines with the ankle planted and hip lowered 10 cm:
+    // knee (.19172949, .19824011, .39713293), then axis-angle skinning of vertex 4976.
+    const double reference[] = {0.23588969, 0.19676312, 0.40659060};
     for (int row = 0; row < 3; ++row) {
         double result = 0;
         for (int k = 0; k < 4; ++k) {
