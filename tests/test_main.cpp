@@ -21460,6 +21460,42 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     CHECK(effects().empty());
 }
 
+// #851: a hot core and a glare inside the first moments, dirt thrown up that comes back down, and nothing left over.
+TEST(a_blast_has_a_hot_core_and_throws_dirt_that_falls_back) {
+    std::vector<blastfx::Puff> at;
+    auto earth = [&](double t) {   // the highest dirt clod at time t
+        blastfx::puffs(1, t, 7, at);
+        double z = 0;
+        for (const auto& p : at)
+            if (p.airborneDebris && p.radius < 10 && p.color.r > p.color.b + 15) z = std::max(z, p.z);
+        return z;
+    };
+    CHECK(earth(0.3) > 100 && earth(0.3) > earth(0.05) && earth(1.0) < earth(0.3));
+    CHECK(earth(blastfx::DIRT_TIME) == 0);
+    auto biggestFire = [&](double t) {   // widest emissive puff
+        blastfx::puffs(1, t, 7, at);
+        double r = 0;
+        for (const auto& p : at)
+            if (!p.airborneDebris) r = std::max(r, p.radius);
+        return r;
+    };
+    CHECK(biggestFire(0.05) > cfg::WALL_WORLD_HEIGHT * 1.4);   // the glare of the flash
+    blastfx::puffs(1, 0.15, 7, at);
+    CHECK(std::any_of(at.begin(), at.end(), [](const auto& p) {
+        return !p.airborneDebris && p.dx == 0 && p.dy == 0 && p.alpha > 0.5;   // the core, past the flash
+    }));
+}
+
+// The grit and sparks of a blast land and are all cleared away again.
+TEST(blast_debris_is_bounded_and_cleared) {
+    GameTest t(0, 1);
+    const size_t before = t.particles().size();
+    t.explodeAt(t.playerSpot().x + 200, t.playerSpot().y);
+    CHECK(t.particles().size() - before < 100);
+    for (int i = 0; i < 300; i++) t.stepEffects(1.0 / 30);
+    CHECK(t.particles().empty());
+}
+
 TEST(blast_smoke_lingers_thin_and_does_not_block_sight) {
     SmokeCloud c = smoke::blastSmoke(500, 500, 0, 1.0);
     std::vector<SmokeCloud> clouds{c};

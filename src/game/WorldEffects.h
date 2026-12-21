@@ -45,6 +45,24 @@ class Draw {
         }
     }
 
+    // A puff with body (#851): full in the middle, still 70 % at 55 % of the radius, nothing at the rim (the canvas
+    // renderer's profile). The plain puff's straight fall to the rim leaves a fireball a faint haze.
+    void billow(m3::V3 p, double radius, RGBA c, double opacity, w3d::Mat mat) {
+        if (radius <= 0 || opacity <= 0) return;
+        const uint32_t center = vertex(p, c, opacity, mat);
+        constexpr unsigned sides = 16;
+        for (unsigned i = 0; i < sides; ++i) {
+            const double a = 2 * cfg::kPi * i / sides;
+            const auto dir = right * std::cos(a) + up * std::sin(a);
+            vertex(p + dir * (radius * 0.55), c, opacity * 0.7, mat);
+            vertex(p + dir * radius, c, 0, mat);
+        }
+        for (unsigned i = 0; i < sides; ++i) {
+            const uint32_t in = center + 1 + 2 * i, next = center + 1 + 2 * ((i + 1) % sides);
+            mesh.idx.insert(mesh.idx.end(), {center, in, next, in, in + 1, next + 1, in, next + 1, next});
+        }
+    }
+
     void line(m3::V3 a, m3::V3 b, double radius, RGBA c, double opacity) {
         if (opacity <= 0) return;
         const auto side = m3::normalized(m3::cross(b - a, eye - a)) * radius;
@@ -118,8 +136,8 @@ class Draw {
         static thread_local std::vector<blastfx::Puff> puffs;
         blastfx::puffs(size, age, seed, puffs);
         for (const blastfx::Puff& p : puffs)
-            puff({x + p.dx, y + p.dy, z0 + p.z}, p.radius, p.color, p.alpha, 1,
-                 p.airborneDebris ? w3d::kParticle : w3d::kEffect);
+            billow({x + p.dx, y + p.dy, z0 + p.z}, p.radius, p.color, p.alpha,
+                   p.airborneDebris ? w3d::kParticle : w3d::kEffect);
     }
 };
 } // namespace worldeffects
