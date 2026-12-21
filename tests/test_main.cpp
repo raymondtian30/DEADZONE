@@ -4912,7 +4912,7 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(veteran.load(path) && veteran.hintsSeen == hints::allBits());
     std::remove(path.c_str());
 
-    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is marked seen.
+    // In play: off by default (tests, screenshots); on, the first tip comes a few seconds in and is seen after a moment.
     GameTest off(0, 1, false);
     off.run(bal::HINT_FIRST_AT + 0.5);
     CHECK(off.hintNow() < 0 && off.hintsSeen() == 0);
@@ -4921,9 +4921,14 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     t.run(bal::HINT_FIRST_AT - 1.0);
     CHECK(t.hintNow() < 0);
     t.run(1.5);
-    CHECK(t.hintNow() == hints::START && (t.hintsSeen() & hints::bit(hints::START)));
+    CHECK(t.hintNow() == hints::START && !(t.hintsSeen() & hints::bit(hints::START)));
+    // Shown but not yet seen: quitting now would bring it back (#876).
+    t.run(bal::HINT_SEEN_AFTER - 0.6);
+    CHECK(t.hintNow() == hints::START && !(t.hintsSeen() & hints::bit(hints::START)));
+    t.run(0.5);
+    CHECK(t.hintsSeen() & hints::bit(hints::START));
     CHECK(t.hintsQueued() >= 1);   // the GPS tip waits its turn
-    t.run(bal::HINT_TIME + 0.2);
+    t.run(bal::HINT_TIME - bal::HINT_SEEN_AFTER + 0.2);
     CHECK(t.hintNow() == hints::GPS);
     // A profile that has seen them all shows none.
     GameTest seen(0, 1, false);
