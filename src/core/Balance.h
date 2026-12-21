@@ -838,6 +838,8 @@ inline constexpr int XP_OBJECTIVE = 400;        // an optional stage objective c
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
 // ---- optional stage objectives (core/Objectives.h) ----
 inline constexpr int OBJ_INTEL_REWARD = 300, OBJ_CACHE_REWARD = 400;   // money, paid once
+inline constexpr double RETRY_MIN_HEALTH = 60;       // a checkpoint retry never starts below these (#842)
+inline constexpr int RETRY_MIN_MEDKITS = 1, RETRY_MIN_MAGS = 2;
 inline constexpr double OBJ_REACH = 90;           // how close you stand to the briefcase or the cache
 inline constexpr double OBJ_PLANT_TIME = 3.0;     // seconds holding interact to plant the charge
 inline constexpr double OBJ_FUSE = 6.0;           // seconds from planting to the blast

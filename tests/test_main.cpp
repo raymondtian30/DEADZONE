@@ -9649,6 +9649,34 @@ TEST(a_death_after_a_cleared_section_retries_from_the_checkpoint_past_its_gate) 
     CHECK(t.game.checkpointStage() == 0);
 }
 
+// #842: a checkpoint taken nearly dead and dry still retries with something to fight with, every time.
+TEST(a_checkpoint_retry_never_starts_below_the_supply_floor) {
+    GameTest t(7, 2, true);
+    const IRect gate0 = t.gateRect(0);
+    t.killStage(0);
+    t.run(0.2);
+    const double cx = gate0.x + gate0.width / 2.0, cy = gate0.y + gate0.height / 2.0;
+    const bool thinX = gate0.width < gate0.height;
+    for (int side : {-1, 1}) {
+        const double px = thinX ? cx + side * 80 : cx, py = thinX ? cy : cy + side * 80;
+        if (t.stageOf(px, py) == 1 && t.freeAt(px, py, 10)) t.placePlayer(px, py, 0);
+    }
+    t.player().health = 12;
+    t.player().medkits = 0;
+    for (int s = 0; s < 2; s++) t.player().reserve[s] = t.player().magsHeld[s] = 0;
+    t.run(1.0 / 60);
+    CHECK(t.game.checkpointStage() == 1);
+    for (int again = 0; again < 2; again++) {
+        t.player().health = 0;
+        t.run(0.2);
+        CHECK(t.game.retryFromCheckpoint());
+        CHECK(t.player().health == bal::RETRY_MIN_HEALTH && t.player().medkits == bal::RETRY_MIN_MEDKITS);
+        for (int s = 0; s < 2; s++) {
+            CHECK(t.player().magsHeld[s] == bal::RETRY_MIN_MAGS && t.player().reserve[s] > 0);
+        }
+    }
+}
+
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
 // still break them.
 TEST(a_barricaded_door_cannot_be_picked) {

@@ -535,6 +535,13 @@ bool Game::retryFromCheckpoint() {
     }
     player.utilHeld = -1;
     player.utilSel = k.utilSel;
+    // #842: there is no resupply on the map, so a retry has a floor under it; a dry, bleeding checkpoint is a soft lock.
+    player.health = std::max(player.health, bal::RETRY_MIN_HEALTH);
+    player.medkits = std::max(player.medkits, bal::RETRY_MIN_MEDKITS);
+    for (int s = 0; s < 2; s++) {
+        player.reserve[s] = std::max(player.reserve[s], bal::RETRY_MIN_MAGS * slotDef[s].magSize);
+        player.magsHeld[s] = std::max(player.magsHeld[s], bal::RETRY_MIN_MAGS);
+    }
     nvgCharge = cp.nvgCharge;
     mission_ = cp.mission;
     resetAlert();   // Start quiet with the checkpoint’s detection count.
