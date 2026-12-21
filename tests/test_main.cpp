@@ -9984,6 +9984,30 @@ TEST(no_footsteps_are_heard_in_mid_air) {
 
 // Up against a prop too tall to jump onto, the jump key climbs it: a moment's mantle, then standing on top; with
 // nothing in reach it is a plain, lower jump (#147).
+// Recruit is slower to make you out and sees less far than Realism; Regular is as tuned (#841).
+TEST(difficulty_scales_how_fast_and_how_far_soldiers_see_you) {
+    auto seconds = [](int level, double dist) {
+        GameTest t;
+        t.setMap({});
+        t.game.setDifficulty(level);
+        t.addEnemy(1000 + dist, 1800, cfg::kPi, bal::Personality::Cautious);
+        t.placePlayer(1000, 1800, 0);
+        double s = 0;
+        while (s < 6 && t.enemy(0).aw.state != AwareState::Combat) {
+            t.run(1.0 / 60);
+            s += 1.0 / 60;
+        }
+        return s;
+    };
+    const double recruit = seconds(difficulty::RECRUIT, 600), regular = seconds(difficulty::REGULAR, 600),
+                 realism = seconds(difficulty::REALISM, 600);
+    CHECK_MSG(realism < regular && regular < recruit && recruit < 6, "%.2f %.2f %.2f", realism, regular, recruit);
+    CHECK(difficulty::scales(difficulty::REGULAR).detect == 1.0 && difficulty::scales(difficulty::REGULAR).sightRange == 1.0);
+    const double far = bal::VIEW_RANGE_UNAWARE * 0.92;
+    CHECK(seconds(difficulty::RECRUIT, far) >= 6);
+    CHECK(seconds(difficulty::REGULAR, far) < 6);
+}
+
 TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     GameTest regular(0, 711, true), veteran(0, 711, true);
     veteran.game.setDifficulty(difficulty::VETERAN);

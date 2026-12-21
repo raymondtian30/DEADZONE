@@ -1010,7 +1010,7 @@ void Game::updateWellFire(double dt) {
             // that night and fog shorten, a cone to look through, and how much of you shows.
             const double d = std::hypot(e.x - player.x, e.y - player.y);
             const bool alert = e.aw.atLeast(AwareState::Alert);
-            const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight;
+            const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight * diff().sightRange;
             const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
                     : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG : bal::FOV_ALERT_DEG;
             const double rel = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing));
@@ -1041,7 +1041,7 @@ void Game::updateWellFire(double dt) {
             }
             const double detect = e.aw.state == AwareState::Unaware ? bal::DETECT_TIME_UNAWARE
                     : e.aw.state == AwareState::Suspicious ? bal::DETECT_TIME_SUSPICIOUS : bal::DETECT_TIME_ALERT;
-            e.aw.see(vis / detect, dt);
+            e.aw.see(vis / (detect * diff().detect), dt);
             if (e.aw.atLeast(AwareState::Suspicious)) {
                 const double want = std::atan2(player.y - e.y, player.x - e.x);
                 const double rate = alert ? bal::TURN_RATE_ALERT : bal::TURN_RATE_CALM;

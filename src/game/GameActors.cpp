@@ -372,7 +372,7 @@ void Game::perceive(Enemy& e, double dt) {
     // Standing where the lights have been shot out makes you a little harder to pick out.
     const double shadow = darkness(player.x, player.y);
     const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight
-            * (lit ? bal::LIGHTNING_SIGHT_BOOST : 1.0) * (1.0 - bal::SHADOW_RANGE * shadow);
+            * (lit ? bal::LIGHTNING_SIGHT_BOOST : 1.0) * (1.0 - bal::SHADOW_RANGE * shadow) * diff().sightRange;   // (#841)
     const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
             : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
             : bal::FOV_ALERT_DEG;
@@ -457,7 +457,7 @@ void Game::perceive(Enemy& e, double dt) {
     double detect = e.aw.state == AwareState::Unaware ? bal::DETECT_TIME_UNAWARE
             : e.aw.state == AwareState::Suspicious ? bal::DETECT_TIME_SUSPICIOUS
             : bal::DETECT_TIME_ALERT;
-    e.aw.see(vis / detect, dt);
+    e.aw.see(vis / (detect * diff().detect), dt);   // (#841)
 
     if (e.aw.state == AwareState::Combat) {
         e.hasLkp = true;
