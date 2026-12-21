@@ -17,15 +17,15 @@ using namespace cfg;
 
 void Game::setupObjectives(const MapLayout& layout) {
     objectives_.clear();
-    if (layout.stages.empty()) {
+    if (stages.empty()) {   // (free roam)
         return;
     }
     // The key comes from the map itself, so one seed always gives the same objectives in the same places.
     const uint64_t key = layout.objectiveKey();
-    std::vector<objective::Kind> kinds = objective::pick(key, static_cast<int>(layout.stages.size()));
+    std::vector<objective::Kind> kinds = objective::pick(key, static_cast<int>(stages.size()));
     Rng r(key);
     auto place = [&](Objective& o, size_t i) {
-        IRect a = layout.stages[i].area;
+        IRect a = stages[i].area;
         if (compound.width > 0) {
             const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
             const int x1 = std::min(a.x + a.width, compound.x + compound.width), y1 = std::min(a.y + a.height, compound.y + compound.height);
@@ -82,7 +82,7 @@ void Game::setupObjectives(const MapLayout& layout) {
     }
     // A section's own goal (#97): the laptop to download from, or the radio relay to blow (a primary charge). One
     // that finds no place goes back to a plain clear.
-    for (size_t i = 0; i < stages.size() && i < layout.stages.size(); i++) {
+    for (size_t i = 0; i < stages.size(); i++) {
         const objective::Goal g = static_cast<objective::Goal>(stages[i].goal);
         if (g != objective::Goal::Data && g != objective::Goal::Destroy) {
             continue;

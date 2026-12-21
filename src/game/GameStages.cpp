@@ -137,15 +137,15 @@ const char* Game::standardOperationTitle(int layout) {
 // unless it is played free-roam.
 void Game::setupStages(const MapLayout& layout) {
     stages = layout.stages;
-    // Each section past the first may have a goal of its own (#97); a standard map's one section is a clear.
-    const std::vector<objective::Goal> goals = objective::pickGoals(layout.objectiveKey(), static_cast<int>(stages.size()));
-    for (size_t i = 0; i < stages.size(); i++) {
-        stages[i].goal = static_cast<uint8_t>(goals[i]);
-    }
     Vec2 exit = layout.extraction;
     if (stages.empty() && !options.freeRoam) {
         stages.push_back({IRect{0, 0, mapW, mapH}, standardOperationTitle(layout.layout), -1});
         exit = layout.spawn;
+    }
+    // Each section past the first may have a goal of its own (#97); a standard map's one section always has (#864).
+    const std::vector<objective::Goal> goals = objective::pickGoals(layout.objectiveKey(), static_cast<int>(stages.size()));
+    for (size_t i = 0; i < stages.size(); i++) {
+        stages[i].goal = static_cast<uint8_t>(goals[i]);
     }
     stageDone.assign(stages.size(), 0);
     stageStart.assign(stages.size(), 0);

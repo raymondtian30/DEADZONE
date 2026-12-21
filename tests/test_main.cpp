@@ -9269,14 +9269,14 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
         Operation() { GameTest::freeRoamDefault = false; }
         ~Operation() { GameTest::freeRoamDefault = true; }
     } on;
-    const char* const titles[] = {"CLEAR THE COMPOUND", "SECURE THE WAREHOUSE", "CLEAR THE OFFICE BLOCK", "SWEEP THE TOWN"};
+    const char* const places[] = {"COMPOUND", "WAREHOUSE", "OFFICE BLOCK", "TOWN"};
     for (int layout = 0; layout < 4; ++layout) {
         GameTest t(layout, 3, true);
         CHECK_MSG(t.stageCount() == 1, "layout %d: %zu stages", layout, t.stageCount());
         if (t.stageCount() != 1) continue;
         CHECK(t.stageOf(t.player().x, t.player().y) == 0);
         const std::string line = t.objectiveLine();
-        CHECK_MSG(line.find(titles[layout]) == 0 && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
+        CHECK_MSG(line.find(std::string("IN THE ") + places[layout]) != std::string::npos && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
         CHECK(t.stageLeft(0) > 0 && !t.stageDone(0));
         // The extraction is where the player came in (snapped to open floor).
         const Vec2 ex = t.extraction();
@@ -9298,7 +9298,7 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
     }
     // COMPLEX (layout 8) is a standard map too; the large maps keep their three sections.
     GameTest complex(8, 3, false);
-    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("CLEAR THE COMPLEX") == 0);
+    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("IN THE COMPLEX") != std::string::npos);
     GameTest harbor(4, 3, false);
     CHECK(harbor.stageCount() == 3);
     // In real play the helicopter is called in: its LZ is open ground outdoors on every standard map.
@@ -9398,7 +9398,7 @@ static bool findGoal(objective::Goal g, int& layout, uint64_t& seed, int& stage)
 TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     CHECK(objective::pickGoals(9, 3) == objective::pickGoals(9, 3));
     CHECK(objective::pickGoals(9, 0).empty());
-    CHECK(objective::pickGoals(9, 1) == std::vector<objective::Goal>{objective::Goal::Clear});
+    CHECK(objective::pickGoals(9, 1)[0] != objective::Goal::Clear);   // a lone section always has a goal (#864)
     for (uint64_t k = 0; k < 200; k++) {
         const auto g = objective::pickGoals(k, 3);
         CHECK(g[0] == objective::Goal::Clear);   // the way in is always a clear
@@ -9453,6 +9453,31 @@ TEST(objectives_are_clear_of_the_nests_and_the_moved_landing_zone) {
         }
     }
     GameTest::calledDefault = false;
+}
+
+// #864: the one-section maps have a goal and an optional job too, the same every time for a seed.
+TEST(one_section_maps_have_a_seeded_goal_and_an_optional_job) {
+    bool seen[4] = {};
+    GameTest::freeRoamDefault = false;
+    for (const int layout : {0, 1, 2, 3, 8}) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            GameTest t(layout, seed, true), u(layout, seed, true);
+            CHECK(t.stageCount() == 1);
+            if (t.stageCount() != 1) continue;
+            CHECK(t.stageGoal(0) == u.stageGoal(0));
+            seen[t.stageGoal(0)] = true;
+            const auto& list = t.objectivesList();
+            CHECK_MSG(std::any_of(list.begin(), list.end(), [](const Objective& o) { return !o.primary; }),
+                      "layout %d seed %llu", layout, static_cast<unsigned long long>(seed));
+            CHECK(list.size() == u.objectivesList().size());
+            for (size_t i = 0; i < list.size() && i < u.objectivesList().size(); i++) {
+                CHECK(list[i].x == u.objectivesList()[i].x && list[i].y == u.objectivesList()[i].y);
+                CHECK(t.objectiveReachable(i));
+            }
+        }
+    }
+    GameTest::freeRoamDefault = true;
+    CHECK(seen[1] && seen[2] && seen[3]);
 }
 
 TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
