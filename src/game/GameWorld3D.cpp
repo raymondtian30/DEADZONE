@@ -2097,11 +2097,11 @@ std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
         }
     };
     for (const Enemy& enemy : enemies) add(enemy);
-    const SoldierLook roper = roperLook();   // the helicopter's soldiers (appendRopers)
-    out.push_back({soldiergpu::colors(roper), soldiergpu::style(roper)});
     for (const LevelData& level : levels)
         for (const Enemy& enemy : level.enemies) add(enemy);
     if (options.reinforcements) {
+        const SoldierLook roper = roperLook();   // the helicopter's soldiers on the ropes (appendRopers)
+        out.push_back({soldiergpu::colors(roper), soldiergpu::style(roper)});
         Rng spare(1);
         Enemy probe(0, 0, spare);
         for (int type = 0; type <= static_cast<int>(EnemyType::Heavy); ++type)
