@@ -61,7 +61,8 @@ void LensDrops::splash(double relBearing, double severity, int kind) {
     // Straight from behind: both lower corners.
     const bool both = std::fabs(std::sin(relBearing)) < 0.25 && std::cos(relBearing) < 0;
     // Along the edge (tangent) and inward (toward the middle), worked out per drop below.
-    const int count = 3 + static_cast<int>(std::lround(severity * 5));
+    // A smear, not beads (#852): many small flecks packed along the edge so they run together.
+    const int count = 6 + static_cast<int>(std::lround(severity * 6));
     for (int i = 0; i < count; i++) {
         Drop d;
         if (both) {
@@ -71,15 +72,15 @@ void LensDrops::splash(double relBearing, double severity, int kind) {
         const double inX = -ex / len, inY = -ey / len;
         const double tX = -inY, tY = inX;
         const double along = (unit() * 2 - 1) * (0.25 + 0.2 * severity);
-        // Most land near the edge, a few further in; big ones nearer the edge.
-        const double in = std::pow(unit(), 1.8) * (0.18 + 0.12 * severity);
+        // Most land right at the edge, a few a little further in: the middle of the view stays clear.
+        const double in = std::pow(unit(), 2.2) * (0.10 + 0.06 * severity);
         d.x = static_cast<float>(std::max(-1.0, std::min(1.0, ex + tX * along + inX * in)));
         d.y = static_cast<float>(std::max(-1.0, std::min(1.0, ey + tY * along + inY * in)));
         const double big = unit();
-        d.r = static_cast<float>(0.010 + std::pow(big, 1.6) * (0.045 + 0.02 * severity));
+        d.r = static_cast<float>(0.008 + std::pow(big, 1.6) * (0.018 + 0.008 * severity));
         d.vy = 0;
         d.kind = kind;
-        d.maxLife = static_cast<float>(5.0 + unit() * 4.0);
+        d.maxLife = static_cast<float>(2.5 + unit() * 2.0);
         d.life = d.maxLife;
         add(d);
     }
@@ -90,12 +91,12 @@ void LensDrops::splash(double relBearing, double severity, int kind) {
         const double len = std::hypot(ex, ey);
         const double inX = -ex / len, inY = -ey / len;
         const double along = (unit() * 2 - 1) * (0.45 + 0.25 * severity);
-        const double in = unit() * (0.3 + 0.15 * severity);
+        const double in = unit() * (0.18 + 0.08 * severity);
         d.x = static_cast<float>(std::max(-1.0, std::min(1.0, ex - inY * along + inX * in)));
         d.y = static_cast<float>(std::max(-1.0, std::min(1.0, ey + inX * along + inY * in)));
         d.r = static_cast<float>(0.0025 + unit() * 0.004);
         d.kind = kind;
-        d.maxLife = static_cast<float>(4.0 + unit() * 4.0);
+        d.maxLife = static_cast<float>(2.5 + unit() * 2.0);
         d.life = d.maxLife;
         add(d);
     }
@@ -139,7 +140,8 @@ void LensDrops::update(double dt) {
         // Only drops heavy enough run; they stick and go on in fits (a rough, wet surface), slowing as they thin.
         // (Not below 0.6: they would run off under the slot bar and be gone before they were seen.)
         const double heavy = smooth(0.016, 0.034, d.r);
-        if (heavy > 0 && d.alpha() > 0.2f && d.y < 0.6f) {
+        // Only water runs: blood and grime stay as they struck (running, they read as red lollipops, #852).
+        if (d.kind == SWEAT && heavy > 0 && d.alpha() > 0.2f && d.y < 0.6f) {
             const double target = heavy * (0.05 + 0.25 * d.r / 0.05);
             const bool stuck = unit() < 1 - std::pow(0.96, dt * 60);   // the same per second at any frame rate
             d.vy = static_cast<float>(stuck ? 0.0 : d.vy + (target - d.vy) * std::min(1.0, dt * 3));

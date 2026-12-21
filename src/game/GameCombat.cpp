@@ -2674,7 +2674,9 @@ void Game::particlesFlash(double x, double y) {
 void Game::addBlastEffect(double x, double y, double size) {
     // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
     blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
-    fireballs.push_back({x, y, 0.0, size, blastSeed_, offFloorRise(), outdoor(zoneAt(x, y))});
+    // (on this floor it stands on the ground where it went off, hill or not)
+    const double rise = offFloorSim ? offFloorRise() : slopeHeightAt(x, y);
+    fireballs.push_back({x, y, 0.0, size, blastSeed_, rise, outdoor(zoneAt(x, y))});
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
@@ -2838,7 +2840,11 @@ void Game::explode(double x, double y, const char* cause) {
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.35 + rand.nextDouble() * 0.5,
                    i < 14 ? RGBA(255, 190 + rand.nextInt(50), 90) : RGBA(90, 86, 80, 200), 3 + rand.nextInt(5));
         p.vz = 0.4 + rand.nextDouble() * 1.6;
-        p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
+        // (gone off on another floor: drawn at its height from yours, and not landing on your ground)
+        p.height01 = 0.12 + (offFloorSim ? offFloorRise() : slopeHeightAt(x, y));
+        p.solid = !offFloorSim;   // sparks and grit arc down and land, not fly off upward for ever
+        p.spark = i < 14;
+        p.gravity = p.solid ? 2.8 : 0.0;
         particles.push_back(p);
     }
     // What the ground itself throws up: clods and grit coloured by the floor, arcing down under gravity.
@@ -2873,7 +2879,7 @@ void Game::explode(double x, double y, const char* cause) {
                 debris = RGBA(150 + fxRand.nextInt(30), 148 + fxRand.nextInt(28), 138 + fxRand.nextInt(26));
                 break;
         }
-        const double base = 0.05 + offFloorRise();
+        const double base = 0.05 + (offFloorSim ? offFloorRise() : slopeHeightAt(x, y));
         for (int i = 0; i < count; i++) {
             const double a = fxRand.nextDouble() * kPi * 2;
             const double sp = 150 + fxRand.nextDouble() * 230;
@@ -2881,6 +2887,7 @@ void Game::explode(double x, double y, const char* cause) {
             Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.8 + fxRand.nextDouble() * 0.6, debris, size);
             p.fragment = frag;
             p.gravity = 2.5;
+            p.solid = !offFloorSim && frag != Fragment::Water;
             p.vz = 0.8 + fxRand.nextDouble();
             p.height01 = base;
             particles.push_back(p);
@@ -4067,6 +4074,8 @@ void Game::updateEffects(double dt) {
                                RGBA(190 + rand.nextInt(50), 222 + rand.nextInt(30), 240, 210), 2 + rand.nextInt(3));
                     p.vz = -0.4 - rand.nextDouble() * 0.6;
                     p.height01 = windows::kHigh - rand.nextDouble() * (windows::kHigh - windows::kLow);
+                    p.solid = true;
+                    p.gravity = 2.8;
                     particles.push_back(p);
                 }
                 if (std::hypot(px - player.x, py - player.y) < 1500) {
@@ -4106,17 +4115,32 @@ void Game::updateEffects(double dt) {
         const double hNow = std::max(0.02, std::min(0.98, p.height01));
         const double step = std::hypot(p.x - ox, p.y - oy);
         const double reach = step > 1e-9 ? std::max(step, 2.0) / step : 0.0;
-        if (p.blood && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
-            p.x = ox;
-            p.y = oy;
-            p.vx = p.vy = 0;
+        if ((p.blood || p.solid) && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
+            if (p.blood) {
+                p.x = ox;
+                p.y = oy;
+                p.vx = p.vy = 0;
+            } else {
+                // solid debris bounces off the wall: work out which axis ran into it and reflect that one
+                const bool hitX = !los(ox, oy, ox + (p.x - ox) * reach, oy, hNow);
+                const bool hitY = !los(ox, oy, ox, oy + (p.y - oy) * reach, hNow);
+                p.x = ox;
+                p.y = oy;
+                if (hitX || !hitY) p.vx = -p.vx * 0.3;
+                if (hitY || !hitX) p.vy = -p.vy * 0.3;
+            }
         }
         p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
-        if (p.blood && p.height01 <= (p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt) + 0.03) {
-            p.age = p.life;   // landed: gone as a droplet, left as a stain
-            if (p.floorAt == 0) {
-                stainBlood(p.x, p.y, 2);
+        if (p.blood || p.solid) {
+            const double ground = p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt;
+            if (p.blood && p.height01 <= ground + 0.03) {
+                p.age = p.life;   // landed: gone as a droplet, left as a stain
+                if (p.floorAt == 0) {
+                    stainBlood(p.x, p.y, 2);
+                }
+            } else if (p.solid && p.height01 > ground - 0.25 && landSolid(p, ground) && particles.size() <= 600) {
+                p.life = std::max(p.life, p.age + 0.7);   // rests on the floor a moment before it fades
             }
         }
     }
@@ -4397,6 +4421,8 @@ void Game::createGroundSpray(double x, double y, double ground, double back) {
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
         p.fragment = fragment;
         p.gravity = gravity;
+        p.solid = fragment != Fragment::Water;
+        p.spark = fragment == Fragment::Spark;
         p.vz = vzLo + fxRand.nextDouble() * (vzHi - vzLo);
         p.height01 = h;
         particles.push_back(p);
@@ -4501,7 +4527,9 @@ void Game::createWallDebris(double x, double y, double height01, int wall, doubl
         const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
         p.fragment = fragments[kind];
-        p.gravity = kind == SOFT ? 1.8 : 3.6;
+        p.solid = kind != WATER;
+        p.spark = kind == METAL;
+        p.gravity = kind == SOFT ? 1.8 : kind == WATER ? 3.6 : 2.8;
         p.vz = vz * (0.5 + fxRand.nextDouble());
         p.height01 = height01;
         particles.push_back(p);
@@ -4612,6 +4640,8 @@ void Game::glassShards(double x, double y, const double* height) {
                    RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
         p.vz = -0.2 + rand.nextDouble() * 1.4;
         p.height01 = height ? *height : windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
+        p.solid = true;
+        p.gravity = 2.8;
         particles.push_back(p);
     }
 }

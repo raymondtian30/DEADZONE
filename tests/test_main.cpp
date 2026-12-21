@@ -4024,6 +4024,50 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     CHECK(sparks && !dust);
 }
 
+// Solid debris is ballistic: it arcs down, bounces once on the floor and comes to rest there; sparks die on landing.
+TEST(a_solid_chip_falls_bounces_once_and_rests) {
+    Particle p(0, 0, 60, 0, 2.0, RGBA(170, 165, 150), 2);
+    p.solid = true;
+    p.vz = 1.0;
+    p.gravity = 2.8;
+    p.height01 = 0.5;
+    const double ground = 0.0, dt = 1.0 / 240;
+    bool landed = false, lifted = false;
+    double minH = p.height01;
+    for (int i = 0; i < 480 && !p.rested; i++) {
+        p.age += dt;
+        p.vz -= p.gravity * dt;
+        p.height01 += p.vz * dt;
+        landSolid(p, ground);
+        lifted = lifted || (p.bounced && p.vz > 0);
+        landed = landed || p.height01 <= ground + 0.01;
+        minH = std::min(minH, p.height01);
+    }
+    CHECK(landed);
+    CHECK(lifted);
+    CHECK(p.rested);
+    CHECK(p.age < p.life);
+    CHECK(p.height01 >= ground && minH >= ground);
+    CHECK(p.vz == 0 && p.vx == 0 && p.vy == 0 && p.gravity == 0);
+    CHECK(!landSolid(p, ground));   // already at rest: no further bounce or life extension
+}
+
+TEST(a_solid_spark_dies_when_it_lands) {
+    Particle p(0, 0, 80, 0, 0.5, RGBA(255, 240, 170), 2);
+    p.solid = true;
+    p.spark = true;
+    p.vz = 0.6;
+    p.gravity = 2.8;
+    p.height01 = 0.4;
+    CHECK(!landSolid(p, 0.0));   // still in the air
+    CHECK(p.age < p.life);
+    p.height01 = 0.005;
+    p.vz = -0.3;
+    CHECK(!landSolid(p, 0.0));
+    CHECK(p.age == p.life);
+    CHECK(p.height01 == 0.0);
+}
+
 // A blast throws clods of the floor itself that arc down, and indoors it shakes plaster dust off the ceiling.
 TEST(a_blast_throws_floor_debris_and_indoors_ceiling_dust) {
     GameTest t(0, 1);
@@ -14749,16 +14793,22 @@ TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops big;
     big.splash(0, 2.0);
     CHECK(big.drops().size() > d.drops().size());
-    // The heavy ones run down and leave a streak; all of them dry up within ten seconds.
+    // Blood stays where it struck, no streaks (#852); water still runs; all of them dry up within ten seconds.
+    for (const injury::Drop& p : big.drops()) CHECK(p.r < 0.05f);
+    injury::LensDrops water;
+    for (int i = 0; i < 40; i++) water.rainDrop();
+    bool ran = false;
+    for (int i = 0; i < 45; i++) {
+        water.update(1.0 / 30);
+        for (const injury::Drop& p : water.drops()) ran = ran || p.trail > 0.01f;
+    }
+    CHECK(ran);
     std::vector<float> startY;
     for (const injury::Drop& p : big.drops()) startY.push_back(p.y);
     for (int i = 0; i < 60; i++) big.update(1.0 / 30);
-    bool ran = false;
     for (size_t i = 0; i < big.drops().size(); i++) {
-        CHECK(big.drops()[i].y >= startY[i]);
-        ran = ran || big.drops()[i].trail > 0.01f;
+        CHECK(big.drops()[i].y == startY[i] && big.drops()[i].trail == 0.0f);
     }
-    CHECK(ran);
     for (int i = 0; i < 300; i++) big.update(1.0 / 30);
     CHECK(big.drops().empty());
     // Never more than the shader takes.
@@ -14769,6 +14819,21 @@ TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops s;
     s.sweatBead();
     CHECK(s.drops().size() == 1 && s.drops()[0].kind == injury::SWEAT && s.drops()[0].y < -0.85f);
+}
+
+// #852: the edge glow lands on the side the hit came from and fades out at both ends.
+TEST(hurt_cue_sits_on_the_edge_toward_the_shooter) {
+    double x, y;
+    hurtcue::edgePoint(0, 1600, 900, 0, x, y);
+    CHECK(std::fabs(x - 800) < 1e-6 && std::fabs(y) < 1e-6);          // ahead: top
+    hurtcue::edgePoint(cfg::kPi / 2, 1600, 900, 0, x, y);
+    CHECK(std::fabs(x - 1600) < 1e-6 && std::fabs(y - 450) < 1e-6);   // right
+    hurtcue::edgePoint(-cfg::kPi / 2, 1600, 900, 100, x, y);
+    CHECK(std::fabs(x - 100) < 1e-6);                                 // left, pulled in
+    hurtcue::edgePoint(cfg::kPi, 1600, 900, 0, x, y);
+    CHECK(std::fabs(y - 900) < 1e-6);                                 // behind: bottom
+    CHECK(hurtcue::fade(0) == 1.0 && hurtcue::fade(1) < 1e-12 && hurtcue::fade(-1) < 1e-12);
+    CHECK(hurtcue::fade(0.3) > hurtcue::fade(0.7));
 }
 
 TEST(injury_look_heart_and_breath_grow_as_health_falls) {
@@ -21591,6 +21656,42 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     CHECK(!effects().empty());
     sniper.dead = true;
     CHECK(effects().empty());
+}
+
+// #851: a hot core and a glare inside the first moments, dirt thrown up that comes back down, and nothing left over.
+TEST(a_blast_has_a_hot_core_and_throws_dirt_that_falls_back) {
+    std::vector<blastfx::Puff> at;
+    auto earth = [&](double t) {   // the highest dirt clod at time t
+        blastfx::puffs(1, t, 7, at);
+        double z = 0;
+        for (const auto& p : at)
+            if (p.airborneDebris && p.radius < 10 && p.color.r > p.color.b + 15) z = std::max(z, p.z);
+        return z;
+    };
+    CHECK(earth(0.3) > 100 && earth(0.3) > earth(0.05) && earth(1.0) < earth(0.3));
+    CHECK(earth(blastfx::DIRT_TIME) == 0);
+    auto biggestFire = [&](double t) {   // widest emissive puff
+        blastfx::puffs(1, t, 7, at);
+        double r = 0;
+        for (const auto& p : at)
+            if (!p.airborneDebris) r = std::max(r, p.radius);
+        return r;
+    };
+    CHECK(biggestFire(0.05) > cfg::WALL_WORLD_HEIGHT * 1.4);   // the glare of the flash
+    blastfx::puffs(1, 0.15, 7, at);
+    CHECK(std::any_of(at.begin(), at.end(), [](const auto& p) {
+        return !p.airborneDebris && p.dx == 0 && p.dy == 0 && p.alpha > 0.5;   // the core, past the flash
+    }));
+}
+
+// The grit and sparks of a blast land and are all cleared away again.
+TEST(blast_debris_is_bounded_and_cleared) {
+    GameTest t(0, 1);
+    const size_t before = t.particles().size();
+    t.explodeAt(t.playerSpot().x + 200, t.playerSpot().y);
+    CHECK(t.particles().size() - before < 100);
+    for (int i = 0; i < 300; i++) t.stepEffects(1.0 / 30);
+    CHECK(t.particles().empty());
 }
 
 TEST(blast_smoke_lingers_thin_and_does_not_block_sight) {
