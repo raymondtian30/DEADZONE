@@ -10136,6 +10136,25 @@ TEST(a_body_on_another_floor_stays_out_of_that_floors_walls) {
     }
 }
 
+TEST(other_floor_wall_hits_come_from_the_floors_wall_grid) {
+    GameTest t;
+    t.setMap({});
+    const auto open = t.mapCopy();                               // the floor being played: only its border
+    t.setMap({{1030, 900, 200, 200}, {1150, 900, 200, 200}});    // floor 1: two walls, the first at x 1030
+    const auto walled = t.mapCopy();
+    t.setLevelData(0, open);
+    t.setLevelData(1, walled);
+    t.playMap(open);
+    const double nearHit = t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 0.5);
+    CHECK_MSG(std::fabs(nearHit - 30) < 0.01, "near %.2f", nearHit);   // the first wall, not the one behind it
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1020, 1000, 0.5) < 0);    // stops short of it
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 1.0) < 0);    // over both (a storey tall)
+    auto stepped = walled;
+    stepped.wallTint[4] = kTintStep;   // a stair tread: never stops a round
+    t.setLevelData(1, stepped);
+    CHECK(t.otherFloorWallHit(1, 1000, 1000, 1250, 1000, 0.5) > 0);    // ...but the wall behind it does
+}
+
 TEST(destroying_the_cover_under_a_body_wakes_it) {
     GameTest t;
     t.setMap({{960, 940, 120, 120}}, {}, ZoneType::Street, {0.235f});

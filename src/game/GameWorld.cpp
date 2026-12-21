@@ -1173,30 +1173,36 @@ double Game::otherFloorWallHit(int level, double x0, double y0, double x1, doubl
     const LevelData& g = levels[static_cast<size_t>(level)];
     const double dx = x1 - x0, dy = y1 - y0;
     const double len = std::hypot(dx, dy);
-    if (len < 1e-6) {
+    if (len < 1e-6 || g.gridStart.empty()) {
         return -1;
     }
     const double ca = dx / len, sa = dy / len;
     double best = -1;
-    for (size_t i = 0; i < g.walls.size(); i++) {
-        if (g.wallTint[i] & (kTintStep | kTintVoid)) {
-            continue;
+    // Along that floor's wall grid (it used to test every wall of the floor): the first cell with a hit in it, as
+    // far as that cell reaches, holds the nearest one.
+    traverseGrid(x0, y0, ca, sa, len, g.gridW, g.gridH, [&](int cell, double, double tExit) {
+        for (int j = g.gridStart[static_cast<size_t>(cell)]; j < g.gridStart[static_cast<size_t>(cell) + 1]; j++) {
+            const size_t i = static_cast<size_t>(g.gridItems[static_cast<size_t>(j)]);
+            if (g.wallTint[i] & (kTintStep | kTintVoid)) {
+                continue;
+            }
+            if (g.wallHeight[i] <= h) {
+                continue;   // over it
+            }
+            const IRect& r = g.walls[i];
+            if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
+                continue;
+            }
+            if (x0 >= r.x && x0 <= r.x + r.width && y0 >= r.y && y0 <= r.y + r.height) {
+                continue;   // it starts inside this one (a round just in through a window): on its way out of it
+            }
+            const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
+            if (best < 0 || t < best) {
+                best = t;
+            }
         }
-        if (g.wallHeight[i] <= h) {
-            continue;   // over it
-        }
-        const IRect& r = g.walls[i];
-        if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
-            continue;
-        }
-        if (x0 >= r.x && x0 <= r.x + r.width && y0 >= r.y && y0 <= r.y + r.height) {
-            continue;   // it starts inside this one (a round just in through a window): on its way out of it
-        }
-        const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
-        if (best < 0 || t < best) {
-            best = t;
-        }
-    }
+        return best >= 0 && best <= tExit;
+    });
     for (const DoorBox& d : g.doorBoxes) {   // a shut door over there stops it too
         if (d.solid && segmentHitsBox(x0, y0, ca, sa, len, d.r)) {
             const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, d.r));
