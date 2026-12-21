@@ -182,7 +182,7 @@ void Game::camAlarm(SecurityCam& c) {
     c.cooldown = bal::CAM_COOLDOWN;
     c.known = true;
     mission_.detections++;
-    emitSound(c.x, c.y, bal::NOISE_CAMERA_BEEP, sound::Category::Impact, -1, 0.4);
+    emitSound(c.x, c.y, bal::NOISE_CAMERA_BEEP, sound::Category::Impact, SOURCE_CAMERA, 0.4);   // (#863)
     if (!sfx.radioStatic.empty()) {
         playAt(pick(sfx.radioStatic), c.x, c.y, 0.7, 1800, 2.2);
     } else if (std::hypot(c.x - player.x, c.y - player.y) < 1800) {

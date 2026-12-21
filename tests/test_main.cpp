@@ -1529,6 +1529,20 @@ TEST(a_radio_call_never_replaces_fresher_knowledge) {
     CHECK(deliver(30, true) == 500);     // in a firefight: not heard
 }
 
+// The camera's own beep is not the player's noise: no HEARD warning, no sighting at the camera (#863).
+TEST(a_camera_beep_is_not_heard_as_the_player) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(3200, 3200, 0);
+    t.addEnemy(1100, 1000, cfg::kPi, bal::Personality::Cautious);
+    t.addCam(1000, 1000, 0);
+    t.camAlarm(0);
+    t.deliverSounds();
+    CHECK(t.heardT() <= 0);
+    CHECK(!t.enemy(0).hasLkp);
+    CHECK(t.enemy(0).hasHeard);   // still worth a look
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {

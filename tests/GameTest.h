@@ -1294,6 +1294,8 @@ struct GameTest {
         return game.cams.back();
     }
     std::vector<Game::SecurityCam>& cams() { return game.cams; }
+    void camAlarm(size_t i) { game.camAlarm(game.cams[i]); }
+    void deliverSounds() { game.processSoundEvents(1.0 / 60); }
     bool camSees(size_t i, double* rate = nullptr) { return game.camSees(game.cams[i], rate); }
     bool shootCams(double x0, double y0, double x1, double y1, double h) { return game.shootCamerasAlong(x0, y0, x1, y1, h); }
     void blastCams(double x, double y, double r) { game.breakCamerasNear(x, y, r); }

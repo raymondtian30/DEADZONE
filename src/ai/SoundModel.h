@@ -38,6 +38,9 @@ double directDb(double db, double distance, int walls, int closedDoors);
 
 // One noise in the world. Processed once by every enemy in range, then
 // kept until it expires so the HUD and debug views can show it.
+// A security camera's beep: not the player's noise (#863).
+inline constexpr int SOURCE_CAMERA = -2;
+
 struct SoundEvent {
     double x = 0;
     double y = 0;
@@ -46,6 +49,6 @@ struct SoundEvent {
     sound::Category cat = sound::Category::Footstep;
     double age = 0;
     double life = 0.5;   // seconds the event stays "in the air"
-    int source = -1;     // -1 = player, otherwise enemy id
+    int source = -1;     // -1 = player, SOURCE_CAMERA, otherwise enemy id
     bool processed = false;
 };
