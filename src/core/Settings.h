@@ -131,6 +131,10 @@ struct Settings {
     // notice until the KEYBINDS page is opened).
     bool upgraded = false;
     bool keysChanged = false;
+    // The version line of the last loaded file (0: none). A file written by a newer build is read (its known keys are
+    // kept) but never written back: this build would drop the keys it does not know (#812).
+    int fileVersion = 0;
+    bool fromNewerBuild() const { return fileVersion > kSettingsVersion; }
 
     Settings();
 

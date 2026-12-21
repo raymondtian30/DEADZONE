@@ -249,6 +249,7 @@ bool Settings::load(const std::string& path) {
     bool sawVertical = false, sawPadInvert = false;
     upgraded = false;
     keysChanged = false;
+    fileVersion = 0;
     bool inFile[ACTION_COUNT] = {};
     std::string line;
     while (std::getline(in, line)) {
@@ -258,7 +259,10 @@ bool Settings::load(const std::string& path) {
         if (!(ls >> key >> v)) {
             continue;
         }
-        if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
+        if (key == "settings_version") {
+            version = toIntClamped(v, 1, INT_MAX);
+            fileVersion = version;
+        }
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
         else if (key == "pad_deadzone") padDeadzone = v;
@@ -360,6 +364,9 @@ bool Settings::load(const std::string& path) {
 }
 
 bool Settings::save(const std::string& path) const {
+    if (fromNewerBuild()) {
+        return false;   // a newer build's settings: read, never written over (it has keys this build would drop, #812)
+    }
     // Written to a temporary file and renamed over the real one (core/SaveFile.h).
     return saveFileAtomically(path, [&](std::ostream& out) {
         out << "settings_version " << kSettingsVersion << "\n"
