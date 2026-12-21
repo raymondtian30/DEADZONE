@@ -166,7 +166,6 @@ void Game::setupStages(const MapLayout& layout) {
             || nearestOnMainAnywhere(nav, extraction.x, extraction.y, cx, cy))) {
         extraction = nav.center(cx, cy);
     }
-    setupObjectives(layout);
 }
 
 // A helicopter has to land on the extraction point: where it is indoors or cramped (the manor, the control room, a

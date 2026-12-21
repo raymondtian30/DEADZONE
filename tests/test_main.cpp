@@ -9439,6 +9439,22 @@ TEST(section_goals_are_seeded_and_their_targets_are_placed_in_their_section) {
     CHECK(seen[1] && seen[2] && seen[3]);   // every kind turns up somewhere
 }
 
+// #764: placed after the nests are built and the landing zone has moved, so neither lands on a job.
+TEST(objectives_are_clear_of_the_nests_and_the_moved_landing_zone) {
+    GameTest::calledDefault = true;
+    for (int layout = 4; layout <= 7; layout++) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            GameTest t(layout, seed, false);
+            for (const Objective& o : t.objectivesList()) {
+                const Vec2 ex = t.extraction();
+                CHECK_MSG(t.isFree(o.x, o.y, 30) && std::hypot(o.x - ex.x, o.y - ex.y) > 600, "layout %d seed %llu: %.0f,%.0f",
+                          layout, static_cast<unsigned long long>(seed), o.x, o.y);
+            }
+        }
+    }
+    GameTest::calledDefault = false;
+}
+
 TEST(an_officer_section_opens_when_its_officer_dies_and_not_before) {
     int layout = 0, stage = 0;
     uint64_t seed = 0;
