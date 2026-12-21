@@ -355,6 +355,14 @@ OgreWorld::~OgreWorld() {
     soldiers_.clear();
     for (auto& [look, mesh] : soldierMeshes_) Ogre::MeshManager::getSingleton().remove(mesh);
     soldierMeshes_.clear();
+    for (auto& pool : coverPools_) {
+        for (auto& slot : pool.slots) {
+            slot.node->detachObject(slot.item);
+            scene_.destroyItem(slot.item);
+            scene_.destroySceneNode(slot.node);
+        }
+        if (pool.mesh) Ogre::MeshManager::getSingleton().remove(pool.mesh);
+    }
     setModels({});   // instances and model meshes
     if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
     for (auto* light : lamps_) {
@@ -693,6 +701,40 @@ void OgreWorld::updateDetail(Instance& in, const w3d::View& view) {
         }
         item = scene_.createItem(mesh);
         in.node->attachObject(item);
+    }
+}
+
+void OgreWorld::setGroundCover(const std::vector<cover::Placement>& placements) {
+    std::array<size_t, cover::Count> used{};
+    for (const auto& p : placements) {
+        auto& pool = coverPools_[p.kind];
+        if (!pool.mesh) {
+            worldgroups::Stats stats;
+            const auto groups = worldgroups::split(cover::mesh(p.kind), stats);
+            if (groups.empty()) continue;
+            const auto& [name, group] = *groups.begin();
+            ensureDatablock(name);
+            pool.mesh = makeMesh("world/cover/", name, group);
+        }
+        const size_t index = used[p.kind]++;
+        if (index == pool.slots.size()) {
+            auto* node = node_->createChildSceneNode();
+            auto* item = scene_.createItem(pool.mesh);
+            item->setCastShadows(false);
+            node->attachObject(item);
+            pool.slots.push_back({node, item});
+        }
+        auto& slot = pool.slots[index];
+        if (index >= pool.active) slot.item->setVisible(true);
+        slot.node->setPosition(p.x, 0, p.y);
+        slot.node->setScale(p.size, p.size, p.size);
+        slot.node->setOrientation(Ogre::Quaternion(Ogre::Radian(p.lean), Ogre::Vector3::UNIT_Z) *
+                                  Ogre::Quaternion(Ogre::Radian(p.yaw), Ogre::Vector3::UNIT_Y));
+    }
+    for (size_t k = 0; k < coverPools_.size(); ++k) {
+        auto& pool = coverPools_[k];
+        for (size_t i = used[k]; i < pool.active; ++i) pool.slots[i].item->setVisible(false);
+        pool.active = used[k];
     }
 }
 

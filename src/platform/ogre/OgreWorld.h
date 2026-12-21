@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gfx/Model3D.h"
+#include "gfx/GroundCover.h"
 #include "gfx/World3D.h"
 #include "gfx/HeldGunMesh.h"
 #include "WorldGroups.h"
@@ -92,6 +93,8 @@ public:
     // W10: scanned models as instances: one mesh set per model file (at its own size), shared by every placement,
     // each placement a scene node that scales and moves it. Model meshes no longer placed are released.
     bool wantsWorldSprites() const override { return true; }
+    bool wantsGroundCover() const override { return true; }
+    void setGroundCover(const std::vector<cover::Placement>& placements) override;
     bool wantsModelInstances() const override { return true; }
     void setModels(const std::vector<w3d::ModelPlacement>& placements) override;
     struct ModelStats {
@@ -215,6 +218,13 @@ private:
     };
     std::vector<Instance> instances_;
     void updateDetail(Instance& in, const w3d::View& view);
+    struct CoverPool {
+        Ogre::MeshPtr mesh;
+        struct Slot { Ogre::SceneNode* node; Ogre::Item* item; };
+        std::vector<Slot> slots;
+        size_t active = 0;
+    };
+    std::array<CoverPool, cover::Count> coverPools_;
     struct DynamicGroup {
         Ogre::MeshPtr mesh;
         Ogre::Item* item = nullptr;

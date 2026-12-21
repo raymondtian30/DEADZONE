@@ -18,6 +18,7 @@
 #include "gfx/SoldierGpu.h"
 #include "gfx/WorldProjection.h"
 #include "gfx/WorldModel.h"
+#include "gfx/GroundCover.h"
 #include "world/Materials.h"
 
 using namespace cfg;
@@ -1958,6 +1959,22 @@ std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
 
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
+    if (sink.wantsGroundCover()) {
+        std::vector<cover::Placement> placements;
+        if (curLevel == 0 && !zoneGrid.empty()) {
+            placements.reserve(600);
+            const auto e = eye();
+            auto terrain = [&](float x, float y) {
+                for (const Stair& st : stairs)
+                    if (st.rect.contains(x, y)) return w3d::kTiles;  // no ground across a stair opening
+                const int gx = int(x) / GRID_CELL, gy = int(y) / GRID_CELL;
+                return floorMat(zoneAt(x, y), (hash2(gx / 2, gy / 2) & 7) == 0);
+            };
+            cover::scatter(placements, e.x, e.y, timeNow, mapW, mapH, uint32_t(options.seed ^ (options.seed >> 32)),
+                           terrain, [&](float x, float y) { return wallAt(x, y) >= 0; });
+        }
+        sink.setGroundCover(placements);
+    }
     if (sink.wantsWorldSprites()) {
         appendWorldEffects(gpuDynamic);
         // F02f: mist banks and lamp dust, which legacy draws in its own veil pass, marked for the world piece's veil

@@ -15,6 +15,7 @@
 #include <regex>
 #include <algorithm>
 #include "gfx/ClassicAtmosphere.h"
+#include "gfx/GroundCover.h"
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -19104,6 +19105,34 @@ TEST(ogre_axis_fixture_checker_accepts_the_legacy_picture_and_rejects_a_mirror) 
     CHECK_MSG(axisfixture::check(paint(false), report), "%s", report.c_str());
     report.clear();
     CHECK(!axisfixture::check(paint(true), report));
+}
+
+TEST(ground_cover_is_seeded_outdoor_only_and_wind_moves_only_plants) {
+    std::vector<cover::Placement> a, b;
+    auto terrain = [](float x, float) { return x < 750 ? w3d::kTiles : x < 1050 ? w3d::kGrass : w3d::kGravel; };
+    auto wall = [](float x, float) { return x > 950 && x < 1010; };
+    cover::scatter(a, 1000, 1000, 0, 2000, 2000, 35, terrain, wall);
+    cover::scatter(b, 1000, 1000, 1, 2000, 2000, 35, terrain, wall);
+    CHECK(!a.empty() && a.size() == b.size());
+    int moving = 0, inert = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const auto& p = a[i];
+        CHECK(p.x >= 750 && !wall(p.x, p.y));
+        CHECK(std::hypot(p.x - 1000, p.y - 1000) < 640 && p.size > 0);
+        CHECK(p.x == b[i].x && p.y == b[i].y && p.kind == b[i].kind && p.size == b[i].size && p.yaw == b[i].yaw);
+        if (p.kind == cover::Grass || p.kind == cover::Weed) moving += p.lean != b[i].lean;
+        else {
+            CHECK(p.lean == 0 && b[i].lean == 0);
+            ++inert;
+        }
+    }
+    CHECK(moving > 0 && inert > 0);
+    CHECK(cover::fade(420) == 1 && cover::fade(530) == .5f && cover::fade(640) == 0);
+    for (int k = 0; k < cover::Count; ++k) {
+        worldgroups::Stats stats;
+        const auto groups = worldgroups::split(cover::mesh(static_cast<cover::Kind>(k)), stats);
+        CHECK(groups.size() == 1 && !groups.begin()->second.idx.empty());
+    }
 }
 
 // ---- W02: the static world split into per-datablock groups (platform/ogre/WorldGroups.h)
