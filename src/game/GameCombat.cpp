@@ -413,13 +413,11 @@ void Game::shootOne() {
             * hipK * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel) * marksmanK;
     // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
     if (wd.pellets <= 1) {
-        bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
+        bloom = std::min(bal::BLOOM_MAX, bloom + loadout::bloomPerShot(gun));   // (a share of the gun's spread: a switch keeps it in scale)
     }
-    // Single rounds cluster toward the middle of the cone (the sum of two draws), with the odd flier at its edge;
-    // pellets fill their pattern evenly.
-    auto jitter = [&]() {
-        return wd.pellets > 1 ? rand.nextDouble() * 2.0 - 1.0 : rand.nextDouble() + rand.nextDouble() - 1.0;
-    };
+    // Single rounds cluster toward the middle of the cone (the sum of two draws), with the odd flier at its edge.
+    // Pellets fill a round pattern evenly (#847): one draw for how far out, one for which way round.
+    auto jitter = [&]() { return rand.nextDouble() + rand.nextDouble() - 1.0; };
 
     // Converging fire: spawn at the barrel tip but aim at whatever is under
     // the crosshair, so rounds leave the (offset) muzzle and fly toward the
@@ -461,13 +459,14 @@ void Game::shootOne() {
     auto feedback = wd.pellets > 1 ? std::make_shared<Bullet::Feedback>() : nullptr;
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
         // Pellets scatter in a cone; single rounds jitter inside the spread.
-        double angle = baseAim + jitter() * shotSpread;
+        const double out = wd.pellets > 1 ? std::sqrt(rand.nextDouble()) * shotSpread : 0.0;
+        const double angle = wd.pellets > 1 ? baseAim : baseAim + jitter() * shotSpread;
         // From the muzzle itself: barrelWorld() keeps it clear of what the gun is pressed against, and the first step is
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
         Bullet bullet(bx0, by0, angle);
         bullet.feedback = feedback;
-        bullet.damage = wd.damage * (suppressedNow() ? bal::SUPPRESSOR_DAMAGE : 1.0);
+        bullet.damage = suppressedNow() ? std::round(wd.damage * bal::SUPPRESSOR_DAMAGE) : wd.damage;   // whole hit points (#849)
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {
@@ -488,10 +487,17 @@ void Game::shootOne() {
         // crouched round 0.17 of a storey over the crosshair (#21).
         bullet.vConv = (eyeFrac() + 0.02 + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
-        const double vert = wd.pellets > 1 ? shotSpread : vertSingle;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
         // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
-        bullet.verticalSpread = jitter() * vert * adsTighten * (300.0 / focal());
+        // A pellet's second draw is read here, after the smoke's: the stream order is as before. shotSpread already
+        // carries the aiming-down-sights tightening, and the pattern is as tall as it is wide.
+        if (wd.pellets > 1) {
+            const double round = rand.nextDouble() * 2.0 * kPi;
+            bullet.angle = baseAim + out * std::cos(round);
+            bullet.verticalSpread = out * std::sin(round);
+        } else {
+            bullet.verticalSpread = jitter() * vertSingle * adsTighten * (300.0 / focal());
+        }
         bullet.vVel += bullet.verticalSpread / cfg::WALL_WORLD_HEIGHT * bullet.speed;
         // The one trail a shot leaves is the streak behind this round (drawTracers), from the muzzle on.
         bullet.oh = bullet.height01;
@@ -515,7 +521,7 @@ void Game::shootOne() {
     sinceShot = 0;
     const double stance = (player.crouched ? 0.8 : 1.0) * (1.0 - ads01 * 0.25);
     const double ramp = 1.0 + std::min(0.7, (burstShots - 1) * 0.06);
-    recoil = std::min(22.0, recoil + wd.recoil * kick * stance * ramp);
+    recoil = std::min(40.0, recoil + wd.recoil * kick * stance * ramp);   // the class spring brings it back
     // The gun's own pattern, round by round through the burst (#118), with a little noise on top.
     {
         const loadout::RecoilPattern& pat = loadout::recoilPattern(player.slotWeapon[player.weapon]);
@@ -610,10 +616,14 @@ void Game::strikeMelee() {
     if (best != nullptr) {
         Enemy& e = *best;
         const double ex = e.x, ey = e.y;
-        // Any melee hit that lands kills outright. (`e` is not read after a kill, #524. #746: so there is no
-        // "survived the hit" case: the stun-and-stop-firing branch that followed could never run, and MeleeDef::stun
-        // is gone with it. md.damage still breaks props and doors.)
-        const bool killed = damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
+        // #846: an unwary soldier, one taken from behind or one who has given up dies to any hit; one who is alert and
+        // facing you takes the weapon's damage. (`e` is not read after a kill, #524.)
+        const bool unwary = e.surrendered || e.aw.state == AwareState::Unaware || e.aw.state == AwareState::Suspicious;
+        const bool behind = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing)) > bal::MELEE_BEHIND_ANGLE;
+        const bool killed = damageEnemy(e, unwary || behind ? std::max(md.damage, e.health + 1.0) : md.damage, player.x, player.y, false);
+        if (!killed) {
+            e.stun = std::max(e.stun, bal::MELEE_STAGGER);
+        }
         hitMarkerT = 0.22;
         hitMarkerKill = killed;
         camFeel_.confirmHit(false, killed);
@@ -4268,7 +4278,7 @@ void Game::updateViewmodel(double dt) {
         }
     }
     throwT = std::max(0.0, throwT - dt);
-    recoil = std::max(0.0, recoil - dt * 34);
+    loadout::recoilSpring(player.slotWeapon[player.weapon]).step(recoil, recoilV, dt);
     recoilPitch *= std::max(0.0, 1 - dt * 7);
     // Recoil kicks the view up briefly, then settles.
     player.pitch += recoilPitch * dt * 2.0;

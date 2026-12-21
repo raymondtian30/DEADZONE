@@ -8733,9 +8733,9 @@ TEST(melee_weapons_are_defined_sensibly) {
     CHECK(melee(KNIFE).noiseDb < melee(CROWBAR).noiseDb);   // the knife is the quiet one
 }
 
-// Every melee hit that lands kills, whichever weapon, from the front or behind, aware or not.
-TEST(every_melee_hit_kills_outright) {
-    auto swing = [](bool fromBehind, bool aware, int kind, double health) {
+// #846: a hit kills an unwary soldier or one taken from behind; an alert one facing you takes the weapon's damage.
+TEST(melee_kills_the_unwary_and_from_behind_but_only_wounds_an_alert_man_facing_you) {
+    auto swing = [](bool fromBehind, bool aware, int kind, double health, double* left = nullptr) {
         GameTest t;
         t.setMap({});
         t.setMelee(kind);
@@ -8747,15 +8747,73 @@ TEST(every_melee_hit_kills_outright) {
             e.aw.state = AwareState::Alert;
         }
         t.melee();
-        t.run(1.0);
+        for (int i = 0; i < 60; i++) {   // (held facing: left alone, an alert man turns round during the swing)
+            t.enemy(0).facing = fromBehind ? 0.0 : cfg::kPi;
+            t.run(1.0 / 60);
+        }
+        if (left != nullptr) {
+            *left = t.enemy(0).health;
+        }
         return t.enemy(0).dead;
     };
     for (int kind = 0; kind < loadout::MELEE_COUNT; kind++) {
-        for (int k = 0; k < 4; k++) {
-            CHECK_MSG(swing(k & 1, k & 2, kind, 60), "melee %d, case %d", kind, k);
-        }
-        CHECK_MSG(swing(false, true, kind, 1000), "melee %d against a very tough soldier", kind);
+        CHECK_MSG(swing(false, false, kind, 1000), "melee %d on an unaware man from the front", kind);
+        CHECK_MSG(swing(true, false, kind, 1000), "melee %d on an unaware man from behind", kind);
+        CHECK_MSG(swing(true, true, kind, 1000), "melee %d from behind an alert man", kind);
+        double left = 0;
+        CHECK_MSG(!swing(false, true, kind, 160, &left), "melee %d killed a tough alert man head on", kind);
+        CHECK(std::fabs(left - (160 - loadout::melee(kind).damage)) < 1e-9);
     }
+}
+
+// #847: a shotgun's pattern is round, and aiming tightens it the same amount both ways.
+TEST(shotgun_pattern_is_round_hip_and_aimed) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::SHOTGUN;
+    t.applyKit(k);
+    t.select(0);
+    t.placePlayer(1000, 1800, 0);
+    t.seedRand(5);
+    double wide = 0, tall = 0, mean = 0;
+    std::vector<double> angles;
+    for (int i = 0; i < 200; i++) {
+        t.me().mag[0] = 6;
+        t.bullets().clear();
+        t.shoot();
+        for (const Bullet& b : t.bullets()) {
+            angles.push_back(b.angle);
+            tall = std::max(tall, std::fabs(b.verticalSpread));
+        }
+    }
+    CHECK(angles.size() == 1800);
+    for (double a : angles) mean += a / angles.size();
+    for (double a : angles) wide = std::max(wide, std::fabs(a - mean));
+    CHECK_MSG(tall > wide * 0.9 && tall < wide * 1.1, "wide %.4f, tall %.4f", wide, tall);
+}
+
+// #848, #849, #853, #854
+TEST(gun_balance_pump_suppressor_pistol_and_recoil_spring) {
+    using namespace loadout;
+    CHECK(def(SHOTGUN).damage * def(SHOTGUN).pellets > def(M1014).damage * def(M1014).pellets * 1.5);
+    CHECK(std::round(def(M9).damage * bal::SUPPRESSOR_DAMAGE) * 2 >= 60);   // still two rounds for a rifleman
+    CHECK(std::round(def(SMG).damage * bal::SUPPRESSOR_DAMAGE) * 4 >= 60);
+    for (int w : {M9, REVOLVER, DEAGLE, FIVESEVEN, USP}) {
+        CHECK(def(w).spread >= cfg::toRadians(0.25) && def(w).spread <= cfg::toRadians(0.5));
+        CHECK(bloomPerShot(w) > bloomPerShot(M4));
+    }
+    // Seconds for the same kick to fall under a twentieth: the heavier the class, the longer.
+    auto settle = [](int w) {
+        double x = 10, v = 0, s = 0;
+        for (; x > 0.5 && s < 3; s += 1.0 / 120) recoilSpring(w).step(x, v, 1.0 / 120);
+        CHECK(x >= 0);
+        return s;
+    };
+    CHECK(settle(SMG) < settle(M4));
+    CHECK(settle(M4) < settle(SHOTGUN));
+    CHECK(settle(SHOTGUN) < settle(SNIPER) + 0.2);
+    CHECK(settle(SNIPER) < 1.0);
 }
 
 TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
@@ -8773,7 +8831,7 @@ TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
     t.run(1.2);
     CHECK(t.enemy(0).health == 60);                                   // missed: too far
     CHECK(t.swingT() == 0);
-    // Close enough: it kills, and the whole neighbourhood hears the clang.
+    // Close enough: it hits, and the whole neighbourhood hears the clang. (Alert and facing you, he survives: #846.)
     GameTest u;
     u.setMap({});
     u.setMelee(loadout::CROWBAR);
@@ -8783,7 +8841,7 @@ TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
     u.sounds().clear();
     u.melee();
     u.run(0.6);
-    CHECK(u.enemy(0).dead);
+    CHECK(!u.enemy(0).dead && u.enemy(0).health == 60 - loadout::melee(loadout::CROWBAR).damage);
     double loudest = 0;
     for (const SoundEvent& e : u.sounds()) {
         loudest = std::max(loudest, e.db);

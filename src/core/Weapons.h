@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/Balance.h"
 #include "core/Config.h"
@@ -142,7 +143,7 @@ inline const WeaponDef& def(int id) {
          0.30, 0.95, 0.60, 0.85, 0.62},
         {"REMINGTON 870", "PUMP SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
          "Devastating at close range. Slow and loud; takes a suppressor.",
-         13, 9, 0.85, kSemi, 6, 36, 2.5,
+         16, 9, 0.85, kSemi, 6, 36, 2.5,
          cfg::toRadians(2.9), 1.4, 15, 0.030, 0.42,
          bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.98,
          0.95, 0.15, 0.30, 0.25, 0.10},
@@ -162,21 +163,21 @@ inline const WeaponDef& def(int id) {
         {"BERETTA M9", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
          "Accurate sidearm.",
          35, 1, 0.22, kSemi, 12, 72, 1.5,
-         0.0016, 1.0, 8, 0.014, 1.5,
+         0.0055, 1.0, 8, 0.014, 1.5,
          bal::NOISE_PISTOL, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.03,
-         0.48, 0.40, 0.90, 0.70, 0.45},
+         0.48, 0.40, 0.66, 0.70, 0.45},
         {"S&W 686", ".357 REVOLVER", false, GunStyle::Revolver, Report::Revolver,
          "Two shots drop most enemies. Six rounds, slow reload, very loud.",
          52, 1, 0.5, kSemi, 6, 36, 2.6,
-         0.0011, 1.0, 14, 0.030, 1.5,
+         0.0046, 1.0, 14, 0.030, 1.5,
          bal::NOISE_PISTOL + 7, 0, cfg::kPi / 3.4, 1.02,
-         0.63, 0.20, 0.95, 0.35, 0.15},
+         0.63, 0.20, 0.70, 0.35, 0.15},
         {"GLOCK 18", "MACHINE PISTOL", false, GunStyle::MachinePistol, Report::Smg,
          "Fully automatic sidearm. Eats ammo and climbs fast.",
          16, 1, 0.065, kAuto | kSemi, 20, 100, 1.5,
-         0.0045, 0.9, 5.5, 0.010, 1.5,
+         0.0070, 0.9, 5.5, 0.010, 1.5,
          bal::NOISE_PISTOL - 4, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.04,
-         0.22, 1.00, 0.35, 0.50, 0.55},
+         0.22, 1.00, 0.30, 0.50, 0.55},
         // ---- added primaries ----
         {"HK416", "ASSAULT RIFLE", true, GunStyle::Carbine, Report::Rifle,
          "Piston-driven AR: runs fast and clean, a long rail for everything. Flip-up iron sights.",
@@ -264,16 +265,16 @@ inline const WeaponDef& def(int id) {
          1.00, 0.16, 0.92, 0.10, 0.05},
         {"BENELLI M1014", "SEMI-AUTO SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
          "Semi-auto 12 gauge: as fast as you can pull the trigger, loaded shell by shell.",
-         12, 8, 0.30, kSemi, 7, 42, 2.6,
-         cfg::toRadians(3.2), 1.4, 13, 0.026, 0.42,
+         9, 8, 0.30, kSemi, 7, 42, 2.6,
+         cfg::toRadians(4.5), 1.4, 13, 0.026, 0.42,
          bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.98,
-         0.88, 0.45, 0.28, 0.32, 0.10},
+         0.72, 0.45, 0.22, 0.32, 0.10},
         {"SAIGA-12", "SEMI-AUTO SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
          "A 12 gauge on the AK action: eight-shell box magazines, quick to reload. Takes a mount.",
-         11, 8, 0.28, kSemi, 8, 40, 2.4,
-         cfg::toRadians(3.4), 1.4, 14, 0.028, 0.42,
+         9, 8, 0.28, kSemi, 8, 40, 2.4,
+         cfg::toRadians(4.5), 1.4, 14, 0.028, 0.42,
          bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.97,
-         0.84, 0.48, 0.26, 0.28, 0.10},
+         0.72, 0.48, 0.21, 0.28, 0.10},
         {"PKM", "MACHINE GUN", true, GunStyle::Lmg, Report::Rifle,
          "7.62x54R belt-fed: 100 rounds of heavy fire. The heaviest gun to carry.",
          34, 1, 0.092, kAuto, 100, 200, 5.0,
@@ -290,21 +291,21 @@ inline const WeaponDef& def(int id) {
         {"DESERT EAGLE", ".50 AE PISTOL", false, GunStyle::Pistol, Report::Revolver,
          ".50 AE: seven rounds, a brutal kick. Takes a red dot on its rail.",
          56, 1, 0.35, kSemi, 7, 42, 1.8,
-         0.0022, 1.1, 16, 0.034, 1.5,
+         0.0070, 1.1, 16, 0.034, 1.5,
          bal::NOISE_PISTOL + 8, 0, cfg::kPi / 3.0, 1.0,
-         0.67, 0.25, 0.80, 0.20, 0.10},
+         0.67, 0.25, 0.58, 0.20, 0.10},
         {"FIVE-SEVEN", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
          "5.7x28: twenty light, fast rounds; barely kicks.",
          28, 1, 0.16, kSemi, 20, 120, 1.5,
-         0.0018, 0.9, 6, 0.011, 1.5,
+         0.0048, 0.9, 6, 0.011, 1.5,
          bal::NOISE_PISTOL - 1, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.04,
-         0.40, 0.60, 0.88, 0.80, 0.48},
+         0.40, 0.60, 0.69, 0.80, 0.48},
         {"USP45", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
          ".45: hits harder than the M9, quiet with a can, twelve rounds.",
          40, 1, 0.24, kSemi, 12, 72, 1.6,
-         0.0015, 1.0, 9, 0.016, 1.5,
+         0.0052, 1.0, 9, 0.016, 1.5,
          bal::NOISE_PISTOL + 1, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.02,
-         0.55, 0.38, 0.92, 0.62, 0.50},
+         0.55, 0.38, 0.67, 0.62, 0.50},
     };
     return kDefs[id];
 }
@@ -453,6 +454,46 @@ inline double drawTime(int id) {
     return 0.55;
 }
 
+// The held gun's kick (#854) is a damped spring back to rest, its own for each class: `rate` in rad/s (higher returns
+// sooner), `damping` as a ratio under 1. A heavy gun comes back slowly, so a burst piles up higher.
+struct RecoilSpring {
+    double rate, damping;
+    // Exact for any dt. `x` is the kick (never below rest), `v` its speed.
+    void step(double& x, double& v, double dt) const {
+        const double a = damping * rate, wd = rate * std::sqrt(1.0 - damping * damping);
+        const double e = std::exp(-a * dt), c = e * std::cos(wd * dt), s = e * std::sin(wd * dt) / wd;
+        const double x0 = x, v0 = v;
+        x = c * x0 + s * (v0 + a * x0);
+        v = c * v0 - s * (rate * rate * x0 + a * v0);
+        if (x <= 0) {
+            x = v = 0;
+        }
+    }
+};
+inline RecoilSpring recoilSpring(int id) {
+    switch (def(id < 0 || id >= WEAPON_COUNT ? 0 : id).style) {
+        case GunStyle::Pistol: return {18, 0.65};
+        case GunStyle::Revolver: return {12, 0.75};
+        case GunStyle::MachinePistol: return {24, 0.70};
+        case GunStyle::Smg: return {22, 0.85};
+        case GunStyle::Carbine: return {14, 0.80};
+        case GunStyle::Ak: return {12, 0.75};
+        case GunStyle::Shotgun: return {10, 0.80};
+        case GunStyle::Lmg: return {11, 0.65};
+        case GunStyle::Sniper: return {8, 0.90};
+    }
+    return {14, 0.80};
+}
+
+// How much each round widens the next one's cone, as a share of the gun's spread (#853: handguns lose it faster).
+inline double bloomPerShot(int id) {
+    switch (def(id < 0 || id >= WEAPON_COUNT ? 0 : id).style) {
+        case GunStyle::Pistol: return bal::BLOOM_PER_SHOT_PISTOL;
+        case GunStyle::Revolver: return bal::BLOOM_PER_SHOT_REVOLVER;
+        default: return bal::BLOOM_PER_SHOT;
+    }
+}
+
 // ---- utilities ----
 
 enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_BREACH, UTIL_COUNT };
@@ -494,11 +535,11 @@ struct MeleeDef {
 
 inline const MeleeDef& melee(int id) {
     static const MeleeDef kMelee[MELEE_COUNT] = {
-        {"COMBAT KNIFE", "Fast and nearly silent. Every hit that lands kills.",
+        {"COMBAT KNIFE", "Fast and nearly silent. Kills the unwary, or from behind.",
          45, 108, 0.42, 40},
-        {"MACHETE", "Heavy chop, longer reach; a bit louder. Kills in one hit.", 70, 132, 0.72, 48},
-        {"CROWBAR", "Kills in one hit, but it is slow and it clangs.", 50, 122, 0.85, 70},
-        {"TOMAHAWK", "Quick, hard hit with decent reach. Kills in one hit and breaks crates in one swing.", 58, 116, 0.55, 45},
+        {"MACHETE", "Heavy chop, longer reach; a bit louder. One hit drops a rifleman.", 70, 132, 0.72, 48},
+        {"CROWBAR", "Slow and it clangs. Two hits on an alert man who faces you.", 50, 122, 0.85, 70},
+        {"TOMAHAWK", "Quick, hard hit with decent reach. Breaks crates in one swing.", 58, 116, 0.55, 45},
     };
     return kMelee[id];
 }

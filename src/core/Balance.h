@@ -71,6 +71,8 @@ inline constexpr double STEP_STOP_MIN_STRIDES = 0.5;
 // Spread bloom (#124): each round of a burst widens the next by BLOOM_PER_SHOT of the gun's base spread, up to
 // BLOOM_MAX of it; once the trigger rests for BLOOM_HOLD seconds it closes again at BLOOM_DECAY per second.
 inline constexpr double BLOOM_PER_SHOT = 0.15;
+inline constexpr double BLOOM_PER_SHOT_PISTOL = 0.35;     // #853: handguns open up quicker (loadout::bloomPerShot)
+inline constexpr double BLOOM_PER_SHOT_REVOLVER = 0.45;
 inline constexpr double BLOOM_MAX = 1.5;
 inline constexpr double BLOOM_HOLD = 0.12;
 inline constexpr double BLOOM_DECAY = 6.0;
@@ -344,7 +346,11 @@ inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sampl
 // ---- suppressor (a muzzle attachment) ----
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
-inline constexpr double SUPPRESSOR_DAMAGE = 0.85;   // a slower round hits a little softer
+inline constexpr double SUPPRESSOR_DAMAGE = 0.95;   // a slower round hits a little softer
+
+// ---- melee against a soldier who sees it coming (#846) ----
+inline constexpr double MELEE_BEHIND_ANGLE = 1.75;   // rad off his facing: from further round than this is from behind
+inline constexpr double MELEE_STAGGER = 0.35;        // seconds a frontal hit he survives stops him
 
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you

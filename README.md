@@ -264,7 +264,7 @@ Press the key of the gun in hand (**1** or **2**) again to put it away (or **0**
 
 ### Melee
 
-Press **3** to take out the blade or bar (pick it in the Loadout tab) and **click** to swing it; it stays out between swings. Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. **Every melee hit that lands kills outright**, from the front or behind; the weapons differ in reach, speed and noise. The damage column is what they do to props and doors.
+Press **3** to take out the blade or bar (pick it in the Loadout tab) and **click** to swing it; it stays out between swings. Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. **A soldier who has not spotted you (unaware or suspicious), one you take from behind, or one who has surrendered dies to any hit.** One who is alert and facing you takes the damage in the table and staggers for a moment, so only the machete drops a rifleman in one. The same damage applies to props and doors.
 
 | Melee | Damage | Reach | Swing | Noise | Notes |
 |---|---|---|---|---|---|

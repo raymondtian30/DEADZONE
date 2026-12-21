@@ -1846,6 +1846,7 @@ private:
     // The flash's triangles in the viewmodel's view space (empty when no flash shows this frame).
     void muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const;
     double recoil = 0;
+    double recoilV = 0;   // its speed on the class spring (loadout::recoilSpring)
     double recoilPitch = 0;
     double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst
     double climbed = 0;         // how far the muzzle has climbed since the burst began (partly pulled back after)
