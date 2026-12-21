@@ -1301,6 +1301,8 @@ struct GameTest {
     void blastCams(double x, double y, double r) { game.breakCamerasNear(x, y, r); }
     void buildCams() { game.buildCameras(); }
     int detections() { return game.mission_.detections; }
+    void raised(size_t i, AwareState from) { game.onEnemyStateRaised(game.enemies[i], from); }
+    void passTime(double s) { game.timeNow += s; }
     bool freeAt(double x, double y, double m) { return game.isFree(x, y, m); }
     using Cam = Game::SecurityCam;
     void hearGunshotAt(size_t i, double x, double y, double margin) {

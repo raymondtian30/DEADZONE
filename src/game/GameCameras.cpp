@@ -181,7 +181,7 @@ void Game::camAlarm(SecurityCam& c) {
     c.seen = 0;
     c.cooldown = bal::CAM_COOLDOWN;
     c.known = true;
-    mission_.detections++;
+    countDetection();
     emitSound(c.x, c.y, bal::NOISE_CAMERA_BEEP, sound::Category::Impact, SOURCE_CAMERA, 0.4);   // (#863)
     if (!sfx.radioStatic.empty()) {
         playAt(pick(sfx.radioStatic), c.x, c.y, 0.7, 1800, 2.2);

@@ -1544,6 +1544,28 @@ TEST(a_camera_beep_is_not_heard_as_the_player) {
     CHECK(t.enemy(0).hasHeard);   // still worth a look
 }
 
+// Five guards spotting you once is one detection, and so is losing them for a moment; a quiet spell ends it (#859).
+TEST(one_engagement_counts_one_detection) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    for (int i = 0; i < 5; ++i) {
+        t.addEnemy(1500, 1700 + 50 * i, cfg::kPi, bal::Personality::Cautious);
+    }
+    auto seenBy = [&t](size_t i) {
+        t.enemy(i).aw.see(1.0, 2.0);
+        t.raised(i, AwareState::Alert);
+    };
+    for (size_t i = 0; i < 5; ++i) seenBy(i);
+    CHECK(t.detections() == 1);
+    t.passTime(bal::ENGAGEMENT_QUIET - 5);
+    seenBy(0);
+    CHECK(t.detections() == 1);
+    t.passTime(bal::ENGAGEMENT_QUIET + 1);
+    seenBy(1);
+    CHECK(t.detections() == 2);
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {

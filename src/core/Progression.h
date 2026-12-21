@@ -277,7 +277,8 @@ struct MissionStats {
     int objectives = 0;       // optional objectives completed (intel brought out, caches destroyed)
     int headshots = 0;
     int undetectedKills = 0;
-    int detections = 0;       // times a soldier went to combat against you
+    int detections = 0;       // engagements you were spotted in (#859)
+    double lastCombatT = -1e9;   // when a soldier (or camera) last had you: within ENGAGEMENT_QUIET it is one fight
     int arrests = 0;          // soldiers restrained after surrendering
     int executions = 0;       // surrendered soldiers shot (nothing paid, costs grade points)
     bool raid = false;        // the raid alarm went off at some point

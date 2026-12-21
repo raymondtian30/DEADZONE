@@ -192,6 +192,7 @@ inline constexpr double ALERT_HOLD_AFTER_FIGHT = 90;   // s, after a firefight: 
 inline constexpr double SUSPICIOUS_HOLD_AFTER_FIGHT = 30;   // then this long on edge before he goes back to his post (#858)
 inline constexpr double WARY_HEARING_BONUS_DB = 4;          // ...where, having fought, he still listens harder (#858)
 inline constexpr double COMBAT_LOSE_SIGHT = 3.4;
+inline constexpr double ENGAGEMENT_QUIET = 30;    // s with nobody fighting you before being spotted counts again (#859)
 inline constexpr double EDGE_DECAY = 1.0 / 90.0;
 
 // ---- vision ----

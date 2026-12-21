@@ -1304,6 +1304,7 @@ private:
     void radioReport(Enemy& reporter);
     void radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude);
     void updateRadio(double dt);
+    void countDetection();
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     static void flinchEnemy(Enemy& e, double damage, double dx, double dy);
     // True when this damage killed him. Callers use that rather than reading `enemy` again afterwards (#524): the

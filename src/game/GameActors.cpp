@@ -158,6 +158,9 @@ void Game::simulateEnemies(double dt) {
             continue;
         }
         updateMorale(e, dt);
+        if (e.aw.state == AwareState::Combat) {
+            mission_.lastCombatT = timeNow;   // the fight goes on: no new detection (#859)
+        }
 
         const AwareState before = e.aw.state;
         perceive(e, dt);
@@ -229,6 +232,7 @@ void Game::resetAlert() {
     raid_ = false;
     alertStage_ = stages.empty() ? -1 : currentStage();
     stageDetect0_ = mission_.detections;   // (a new section: how it is passed starts over too, #99)
+    mission_.lastCombatT = -1e9;            // (and so does the engagement, #859)
     stageBodies_ = 0;
 }
 
@@ -475,6 +479,14 @@ void Game::perceive(Enemy& e, double dt) {
     }
 }
 
+// One detection per engagement, however many soldiers (or cameras) spot you in it or how often you duck away (#859).
+void Game::countDetection() {
+    if (timeNow - mission_.lastCombatT > bal::ENGAGEMENT_QUIET) {
+        mission_.detections++;
+    }
+    mission_.lastCombatT = timeNow;
+}
+
 void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
     e.thinkT = 0;
     e.markerT = 0;
@@ -490,7 +502,7 @@ void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
             }
             break;
         case AwareState::Combat:
-            mission_.detections++;   // (only ever raised into combat from below it)
+            countDetection();   // (only ever raised into combat from below it)
             e.duty = 0;
             enemyVoice(e, Voice::TargetEngaged, true);
             emitSound(e.x, e.y, bal::NOISE_ENEMY_SHOUT, sound::Category::Voice, e.id);
