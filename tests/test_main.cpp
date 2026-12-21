@@ -15366,6 +15366,34 @@ TEST(a_multi_kill_writes_the_profile_once_next_frame) {
     CHECK(!t.game.profileDirty());  // one write at the start of the next frame
 }
 
+TEST(profile_save_failure_keeps_dirty_and_retries) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "fpsgame_profile_retry_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "profile.txt").string();
+    Audio audio;
+    GameOptions opts;
+    opts.profilePath = path;
+    opts.layout = 0;
+    opts.seed = 1;
+    Game game(audio, "assets", opts);
+    game.profile().xp = 42;
+    CHECK(!game.saveProfile());        // the folder is not there: the write fails
+    CHECK(game.profileDirty());        // and the progress is still owed
+    CHECK(game.profileSaveFailed());   // so the HUD can say PROGRESS NOT SAVED
+    CHECK(!fs::exists(path));
+    game.flushProfile();               // still failing: the flag stays up for the next try
+    CHECK(game.profileDirty() && game.profileSaveFailed());
+    fs::create_directories(dir, ec);   // the disk problem is put right
+    game.flushProfile();               // the next flush retries and gets through
+    CHECK(!game.profileDirty());
+    CHECK(!game.profileSaveFailed());
+    Profile disk;
+    CHECK(disk.load(path) && disk.xp == 42);
+    fs::remove_all(dir, ec);
+}
+
 TEST(fps_models_dir_is_honoured_for_melee_grenades_and_attachments) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "fps_models_test";

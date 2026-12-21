@@ -360,6 +360,18 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         }
     }
 
+    // A failed profile write: what was earned is still only in memory (the save is retried every frame), so say so.
+    if (profileSaveFailed_) {
+        const std::string text = "PROGRESS NOT SAVED";
+        g.setFont(13, true);
+        const int w = g.stringWidth(text) + 30;
+        const int y = classic ? 110 : 80;   // under the classic objective line
+        g.setColor(RGBA(6, 8, 10, 200));
+        g.fillRoundRect(WIDTH / 2.0 - w / 2.0, y, w, 26, 13, 13);
+        g.setColor(RGBA(255, 90, 70));
+        g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, y + 18);
+    }
+
     drawFlashOverlay(g);
 
     if (fadeIn > 0) {

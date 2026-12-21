@@ -474,11 +474,15 @@ public:
     // ---- profile (money, uniform, helmet, night vision) ----
     Profile& profile() { return profile_; }
     const Profile& profile() const { return profile_; }
-    void saveProfile() const {
-        profileDirty_ = false;
-        if (!options.profileReadOnly) {
-            profile_.save(options.profilePath);
-        }
+    // Writes the profile now. A failed write keeps profileDirty_ set so the next flush retries it, and raises
+    // profileSaveFailed_ (the HUD says PROGRESS NOT SAVED) until one gets through. True when it was written, or when
+    // there is nothing to write to (no path, or a read-only profile file that must not be written over).
+    bool saveProfile() const {
+        const bool saved = options.profileReadOnly || options.profilePath.empty()
+                || profile_.save(options.profilePath);
+        profileDirty_ = !saved;
+        profileSaveFailed_ = !saved;
+        return saved;
     }
     // In play: mark the profile changed; updateGame writes it once at the start of the next frame (a multi-kill
     // used to write the file once per kill, synchronously, in the same frame).
@@ -489,7 +493,9 @@ public:
         }
     }
     bool profileDirty() const { return profileDirty_; }
+    bool profileSaveFailed() const { return profileSaveFailed_; }
     mutable bool profileDirty_ = false;
+    mutable bool profileSaveFailed_ = false;   // the last save did not get through (it is retried)
 
     // ---- settings (sensitivity, volume, flash colour, ...) ----
     const settings::Settings& settings() const { return settings_; }
