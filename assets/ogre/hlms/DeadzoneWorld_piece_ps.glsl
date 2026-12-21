@@ -551,9 +551,21 @@
         @end
         dzRadiance = res;
     }
-    // core/ToneMap.h, once before the sRGB target clamps. Includes sky and first-person PBS.
-    // Transparent fragments are mapped before blending. Display-authored effects and HUD bypass it.
-    if (dzScene) {
+    // HDR target (dzLook.z): leave linear light for MetalLens's one tone map. Display-authored effects are given the
+    // inverse of its curve so they come out as written (capped near white).
+    if (passBuf.dzLook.z > 0.5) {
+        if (dzScene) {
+            outPs_colour0.xyz = midf3_c(dzCover * dzRadiance * passBuf.dzLook.x);
+        } else {
+            float knee = passBuf.dzLook.y;
+            float width = 1.0 - knee;
+            float3 y = min(dzRadiance, float3(0.995));
+            float3 over = knee - width * log(1.0 - max(y - knee, float3(0.0)) / width);
+            outPs_colour0.xyz = midf3_c(dzCover * mix(over, y, step(y, float3(knee))));
+        }
+    } else if (dzScene) {
+        // core/ToneMap.h, once before the sRGB target clamps. Includes sky and first-person PBS.
+        // Transparent fragments are mapped before blending. Display-authored effects and HUD bypass it.
         float3 x = dzRadiance * passBuf.dzLook.x;
         float knee = passBuf.dzLook.y;
         float width = 1.0 - knee;

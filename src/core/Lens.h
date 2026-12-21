@@ -25,6 +25,8 @@ struct Params {
     float time = 0;         // seconds (grain and tube noise patterns)
     float dt = 1.0f / 60;   // the last frame's length (night vision persistence fades per second, not per frame)
 
+    bool adapt = false;     // eye adaptation (core/EyeAdapt.h): the game view only
+
     // Being hurt (core/Injury.h). These work with the optics OFF too: the pass runs when either is needed.
     float desat = 0, blur = 0, tunnel = 0, dim = 0;
     static constexpr int kMaxDrops = 64;

@@ -107,6 +107,7 @@ public:
     // F02a: legacy's sky behind the level (off until set, like the fog: fixtures keep their plain clear colour).
     void setSky(bool shown);
     void setFog(bool enabled) { grids_.setFog(enabled); }   // F01: the height fog (off until set)
+    void setHdr(bool enabled) { grids_.setHdr(enabled); }
     void setGlslNoConst(bool enabled) { grids_.setGlslNoConst(enabled); }   // F06: the macOS GL3Plus harness only
     // F06: the macOS GL3Plus harness only: OGRE's Forward+ light fetch needs texture buffers its GL 4.1 path lacks.
     void disableClusteredLights();

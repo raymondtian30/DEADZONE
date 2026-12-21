@@ -1,7 +1,11 @@
 #import <Metal/Metal.h>
 #include "MetalLens.h"
 
+#include "core/Balance.h"
+#include "core/EyeAdapt.h"
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -54,6 +58,28 @@ constexpr sampler bilinear(filter::linear, address::clamp_to_edge);
 
 fragment float4 directPixel(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]]) {
     return float4(src.read(uint2(in.pos.xy)).rgb, 1.0);
+}
+
+// HDR: the world frame is linear half float. The one tone map (core/ToneMap.h's curve) after eye adaptation; the sRGB
+// target encodes the result.
+fragment float4 resolvePixel(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]],
+                             constant float2& u [[buffer(0)]]) {   // gain, knee
+    const float3 x = max(src.read(uint2(in.pos.xy)).rgb * u.x, 0.0);
+    const float width = 1.0 - u.y;
+    const float3 excess = max(x - u.y, float3(0.0));
+    return float4(min(x, float3(u.y)) + width * (1.0 - exp(-excess / width)), 1.0);
+}
+
+// Log2 luminance of one cell of the frame (four taps); the mip chain's last level is the average.
+fragment float4 meterPixel(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    const float2 st = flip(in.uv), o = float2(0.25 / 64.0);
+    float sum = 0.0;
+    for (int j = -1; j <= 1; j += 2)
+        for (int i = -1; i <= 1; i += 2) {
+            const float3 c = src.sample(bilinear, st + o * float2(i, j)).rgb;
+            sum += log2(max(dot(c, float3(.2126, .7152, .0722)), 1e-3));
+        }
+    return float4(sum * 0.25);
 }
 
 // The sRGB frame is decoded on sample. Approximate perceptual brightness for
@@ -160,7 +186,7 @@ fragment float4 focusBox(Pixel in [[stage_in]], texture2d<float> src [[texture(0
     const float2 st = flip(in.uv);
     const float2 step = (u.k.y > 0.5 ? float2(1.0, 0.0) : float2(0.0, 1.0)) / u.size.zw;
     float3 c = src.sample(nearest, st - step).rgb + src.sample(nearest, st).rgb + src.sample(nearest, st + step).rgb;
-    return float4(floor(c / 3.0 * 255.0) / 255.0, 1.0);   // (legacy divides 8-bit channels)
+    return float4(c / 3.0, 1.0);
 }
 fragment float4 focusBlend(Pixel in [[stage_in]], texture2d<float> scene [[texture(0)]], texture2d<float> soft [[texture(1)]],
                            constant FocusU& u [[buffer(0)]]) {
@@ -169,7 +195,7 @@ fragment float4 focusBlend(Pixel in [[stage_in]], texture2d<float> scene [[textu
     const float2 n = in.uv * 2.0 - 1.0;
     const float t = (length(n) - 0.3) / 0.55;
     const float w = t > 0.0 ? smoothstep(0.0, 1.0, min(1.0, t)) * u.k.x : 0.0;
-    return float4(toLinear(mix(sharp, soft.sample(bilinear, st).rgb, w)), 1.0);
+    return float4(mix(sharp, soft.sample(bilinear, st).rgb, w), 1.0);   // linear HDR, tone mapped later
 }
 
 bool sweat0(float kind) { return kind > 0.5 && kind < 1.5; }
@@ -379,6 +405,14 @@ struct MetalLens::Impl {
     NSUInteger lastWidth = 0, lastHeight = 0;
     id<MTLRenderPipelineState> focusDown = nil, focusBox = nil, focusBlend = nil;
     id<MTLTexture> small[2] = {nil, nil};
+    id<MTLTexture> focusCopy = nil, ldr = nil, meterTex = nil;
+    id<MTLRenderPipelineState> resolve = nil, meter = nil;
+    static constexpr int kMeterSlots = 4;   // more than the frames in flight
+    id<MTLBuffer> meterOut[kMeterSlots] = {};
+    int meterSlot = 0;
+    float gain = 1;
+    // Written by the GPU's completion handler, so metering never waits on the GPU.
+    std::shared_ptr<std::atomic<float>> metered = std::make_shared<std::atomic<float>>(NAN);
     MTLPixelFormat windowFormat = MTLPixelFormatInvalid;
     id<MTLTexture> scene = nil, sceneView = nil, brightTex = nil, dirt = nil, history[2] = {nil, nil};
     int historyCur = 0;
@@ -415,10 +449,13 @@ struct MetalLens::Impl {
         direct = pipeline(lib, @"directPixel", format);
         smoothWindow = pipeline(lib, @"smoothPixel", format);
         smoothScene = pipeline(lib, @"smoothPixel", MTLPixelFormatBGRA8Unorm_sRGB);
-        contact = pipeline(lib, @"contactPixel", MTLPixelFormatBGRA8Unorm_sRGB, true);
+        contact = nil;   // made for the frame's format on first use
+        resolve = pipeline(lib, @"resolvePixel", format);
+        meter = pipeline(lib, @"meterPixel", MTLPixelFormatR16Float);
+        focusCopy = ldr = meterTex = nil;
         copy = pipeline(lib, @"copyPixel", format);
-        focusDown = pipeline(lib, @"focusDown", MTLPixelFormatRGBA8Unorm);
-        focusBox = pipeline(lib, @"focusBox", MTLPixelFormatRGBA8Unorm);
+        focusDown = pipeline(lib, @"focusDown", MTLPixelFormatRGBA16Float);
+        focusBox = pipeline(lib, @"focusBox", MTLPixelFormatRGBA16Float);
         focusBlend = nil;   // made for the frame's format on first use
         const std::vector<uint8_t> px = lens::dirtMap(kDirtW, kDirtH, 0x5EEDu);
         auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:kDirtW
@@ -431,6 +468,35 @@ struct MetalLens::Impl {
         library = lib;
     }
     id<MTLLibrary> library = nil;
+
+    id<MTLTexture> target(id<MTLTexture> old, MTLPixelFormat format, NSUInteger w, NSUInteger h, bool mips = false) {
+        if (old && old.pixelFormat == format && old.width == w && old.height == h) return old;
+        auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:mips];
+        desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+        desc.storageMode = MTLStorageModePrivate;
+        return [device newTextureWithDescriptor:desc];
+    }
+
+    // Eases the gain toward the last finished reading, then queues this frame's reading.
+    void adapt(id<MTLCommandBuffer> buffer, id<MTLTexture> frame, float dt) {
+        gain = eyeadapt::step(gain, eyeadapt::target(std::exp2(metered->load())), dt);
+        meterTex = target(meterTex, MTLPixelFormatR16Float, 64, 64, true);
+        pass(buffer, meterTex, meter, ^(id<MTLRenderCommandEncoder> e) { [e setFragmentTexture:frame atIndex:0]; });
+        if (!meterOut[meterSlot])
+            meterOut[meterSlot] = [device newBufferWithLength:sizeof(__fp16) options:MTLResourceStorageModeShared];
+        id<MTLBuffer> out = meterOut[meterSlot];
+        meterSlot = (meterSlot + 1) % kMeterSlots;
+        auto blit = [buffer blitCommandEncoder];
+        [blit generateMipmapsForTexture:meterTex];
+        [blit copyFromTexture:meterTex sourceSlice:0 sourceLevel:meterTex.mipmapLevelCount - 1
+                 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(1, 1, 1) toBuffer:out destinationOffset:0
+       destinationBytesPerRow:sizeof(__fp16) destinationBytesPerImage:sizeof(__fp16)];
+        [blit endEncoding];
+        std::shared_ptr<std::atomic<float>> into = metered;
+        [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+            into->store(float(*static_cast<const __fp16*>(out.contents)));
+        }];
+    }
 
     // The frame's copy (mipmapped, sRGB like the frame) and its display-value view; the bright parts at half the
     // logical size; night vision's two frames.
@@ -491,24 +557,18 @@ void MetalLens::focus(void* devicePtr, void* bufferPtr, void* framePtr, float st
     id<MTLDevice> device = (__bridge id<MTLDevice>)devicePtr;
     id<MTLCommandBuffer> buffer = (__bridge id<MTLCommandBuffer>)bufferPtr;
     id<MTLTexture> frame = (__bridge id<MTLTexture>)framePtr;
-    I.load(device, I.windowFormat == MTLPixelFormatInvalid ? frame.pixelFormat : I.windowFormat);
-    I.size(frame, logicalW, logicalH, false);
+    I.load(device, I.windowFormat == MTLPixelFormatInvalid ? MTLPixelFormatBGRA8Unorm_sRGB : I.windowFormat);
+    I.focusCopy = I.target(I.focusCopy, frame.pixelFormat, frame.width, frame.height);
     if (!I.focusBlend) I.focusBlend = I.pipeline(I.library, @"focusBlend", frame.pixelFormat);
     const NSUInteger sw = NSUInteger(std::max(1, logicalW / 4)), sh = NSUInteger(std::max(1, logicalH / 4));
     for (auto& t : I.small)
-        if (!t || t.width != sw || t.height != sh) {
-            auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:sw
-                                                                           height:sh mipmapped:NO];
-            desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
-            desc.storageMode = MTLStorageModePrivate;
-            t = [device newTextureWithDescriptor:desc];
-        }
+        t = I.target(t, MTLPixelFormatRGBA16Float, sw, sh);
     auto blit = [buffer blitCommandEncoder];
-    [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0 toTexture:I.scene destinationSlice:0 destinationLevel:0
-               sliceCount:1 levelCount:1];
+    [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0 toTexture:I.focusCopy destinationSlice:0
+         destinationLevel:0 sliceCount:1 levelCount:1];
     [blit endEncoding];
     struct { float size[4]; float k[4]; } u = {{float(logicalW), float(logicalH), float(sw), float(sh)}, {strength, 0, 0, 0}};
-    id<MTLTexture> view = I.sceneView, a = I.small[0], b = I.small[1];
+    id<MTLTexture> view = I.focusCopy, a = I.small[0], b = I.small[1];
     I.pass(buffer, a, I.focusDown, ^(id<MTLRenderCommandEncoder> e) {
         [e setFragmentTexture:view atIndex:0];
         [e setFragmentBytes:&u length:sizeof(u) atIndex:0];
@@ -537,7 +597,9 @@ void MetalLens::contacts(void* devicePtr, void* bufferPtr, void* framePtr, void*
     auto frame = (__bridge id<MTLTexture>)framePtr;
     auto depth = (__bridge id<MTLTexture>)depthPtr;
     Impl& I = *impl_;
-    I.load((__bridge id<MTLDevice>)devicePtr, I.windowFormat == MTLPixelFormatInvalid ? frame.pixelFormat : I.windowFormat);
+    I.load((__bridge id<MTLDevice>)devicePtr,
+           I.windowFormat == MTLPixelFormatInvalid ? MTLPixelFormatBGRA8Unorm_sRGB : I.windowFormat);
+    if (!I.contact) I.contact = I.pipeline(I.library, @"contactPixel", frame.pixelFormat, true);
     const float values[] = {q.nearZ, q.farZ, .5f * std::abs(q.projectionY) * frame.height, q.reverse ? 1.f : 0.f};
     const float* data = values;
     I.pass((__bridge id<MTLCommandBuffer>)bufferPtr, frame, I.contact, ^(id<MTLRenderCommandEncoder> e) {
@@ -567,9 +629,25 @@ void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* win
         I.historyCur = 0;
     }
 
+    const bool sameSize = frame.width == window.width && frame.height == window.height;
+    if (frame.pixelFormat == MTLPixelFormatRGBA16Float) {
+        const bool adapting = p.adapt && !p.nvg;
+        if (adapting) I.adapt(buffer, frame, p.dt);
+        id<MTLTexture> hdr = frame;
+        const bool direct = p.identity() && !smooth && sameSize;
+        if (!direct) I.ldr = I.target(I.ldr, window.pixelFormat, frame.width, frame.height);
+        const struct { float gain, knee; } r = {adapting ? I.gain : 1.0f, float(bal::TONE_KNEE)};
+        const auto* bytes = &r;
+        I.pass(buffer, direct ? window : I.ldr, I.resolve, ^(id<MTLRenderCommandEncoder> e) {
+            [e setFragmentTexture:hdr atIndex:0];
+            [e setFragmentBytes:bytes length:sizeof(r) atIndex:0];
+        });
+        if (direct) return;
+        frame = I.ldr;
+    }
+
     auto source = ^(id<MTLRenderCommandEncoder> e) { [e setFragmentTexture:frame atIndex:0]; };
-    if (p.identity() && frame.width == window.width && frame.height == window.height &&
-        frame.pixelFormat == window.pixelFormat) {
+    if (p.identity() && sameSize && frame.pixelFormat == window.pixelFormat) {
         I.pass(buffer, window, smooth ? I.smoothWindow : I.direct, source);
         return;
     }

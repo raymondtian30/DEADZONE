@@ -540,7 +540,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         node->addTextureSourceName("WindowRT", 0, Ogre::TextureDefinitionBase::TEXTURE_INPUT);
         if (lensFrame) {
             auto* frame = node->addTextureDefinition(platform::kLensFrame);
-            frame->format = Ogre::PFG_BGRA8_UNORM_SRGB;   // as the window's, so the lens can copy it
+            frame->format = Ogre::PFG_RGBA16_FLOAT;   // linear HDR; the lens pass tone maps it once
             frame->textureFlags = Ogre::TextureFlags::RenderToTexture;
             auto* view = node->addRenderTextureView(platform::kLensFrame);
             view->setForTextureDefinition(platform::kLensFrame, frame);
@@ -755,18 +755,21 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->setFog(true);   // F01
         world->setSky(true);   // F02a
     }
+    if (world) world->setHdr(lensFrame);   // fixtures drawing straight into the window keep the shader's tone map
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
     lens::Params fixtureLens;   // --lens-check sets it case by case
     if (lensFrame) {
         // F05: the world frame through the lens while the game view is on screen (otherwise a plain copy).
         Ogre::CompositorNode* node = workspace->findNode("world/node");
         canvas.setLens([node] { return node->getDefinedTexture(platform::kLensFrame); },
-                       [&game, &ui, &fixtureLens, &diagnostic]() -> lens::Params {
+                       [&game, &ui, &fixtureLens, &diagnostic, &launch]() -> lens::Params {
                            if (diagnostic == "--lens-check") return fixtureLens;
                            if (diagnostic == "--lensview" && gLensPreview)   // V08: tools/lensview's options
                                return lenspreview::params(*gLensPreview, float(cfg::WIDTH) / cfg::HEIGHT);
                            if (!game || !ui || !ui->showsGameView()) return {};
-                           return game->lensParams();   // optics (F05a), hurt (F05b), night vision (F05c)
+                           lens::Params p = game->lensParams();   // optics (F05a), hurt (F05b), night vision (F05c)
+                           if (launch.screenshotPath) p.adapt = false;   // captures do not depend on GPU timing
+                           return p;
                        });
         canvas.setQuality([node] { return node->getDefinedTexture(platform::kLensDepth); },
             [&game, &ui, &diagnostic, camera, governor = SmoothGovernor{},
