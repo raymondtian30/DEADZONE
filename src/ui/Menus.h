@@ -259,13 +259,17 @@ public:
     // only returned once it is confirmed. While the prompt is open Esc cancels it instead of resuming.
     MenuAction step(const MenuInput& in);
     const ConfirmPrompt& prompt() const { return prompt_; }
-    // `footer`: lines under the panel (the conditions and the key bindings, #127).
-    void draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer = {}) const;
+    // `footer`: lines under the panel (the conditions and the key bindings, #127). `bindings`: what CONTROLS lists.
+    void draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer = {},
+              const settings::Settings* bindings = nullptr) const;
+    bool controlsOpen() const { return controls_; }   // the CONTROLS reference (#879)
     static void itemCentre(int i, double& x, double& y);   // for hit tests
 
 private:
     int itemAt(double mx, double my) const;
     int hover_ = 0;
+    bool controls_ = false;
+    void drawControls(Canvas& g, const settings::Settings& s) const;
     ConfirmPrompt prompt_;
     MenuAction pending_ = MenuAction::None;
 };

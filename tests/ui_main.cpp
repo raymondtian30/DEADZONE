@@ -702,8 +702,8 @@ TEST(esc_on_the_main_menu_asks_before_quitting) {
 
 TEST(pause_quit_main_menu_and_restart_ask_first) {
     const struct { int item; MenuAction act; } cases[] = {
-        {1, MenuAction::Restart}, {2, MenuAction::NewMap}, {3, MenuAction::Loadout}, {5, MenuAction::MainMenu},
-        {6, MenuAction::Quit}};
+        {1, MenuAction::Restart}, {2, MenuAction::NewMap}, {3, MenuAction::Loadout}, {6, MenuAction::MainMenu},
+        {7, MenuAction::Quit}};
     for (const auto& c : cases) {
         PauseMenu p;
         pauseChoose(p, c.item);
@@ -738,6 +738,16 @@ TEST(pause_resume_and_settings_need_no_confirmation) {
         p.step(key(&MenuInput::down));
     }
     CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Settings && !p.prompt().isOpen());
+}
+
+// #879: CONTROLS opens a reference on the pause menu; Esc (or Enter, or a click) closes it without resuming.
+TEST(pause_controls_opens_and_closes_without_resuming) {
+    PauseMenu p;
+    pauseChoose(p, 5);
+    CHECK(p.controlsOpen() && !p.prompt().isOpen());
+    CHECK(p.step(key(&MenuInput::down)) == MenuAction::None && p.controlsOpen());
+    CHECK(p.step(key(&MenuInput::esc)) == MenuAction::None && !p.controlsOpen());
+    CHECK(p.step(key(&MenuInput::enter)) == MenuAction::None && p.controlsOpen());   // still on that item
 }
 
 // ---- backpack screen (#145) ----

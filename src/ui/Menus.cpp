@@ -2741,10 +2741,11 @@ void ConfirmPrompt::draw(Canvas& g) const {
 
 namespace {
 
-constexpr int kPauseCount = 7;
-const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
+constexpr int kPauseCount = 8;
+constexpr int kPauseControls = 5;   // the item that opens the reference on this screen (#879)
+const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "CONTROLS", "MAIN MENU", "QUIT"};
 constexpr int kPauseItemY = 270;
-constexpr int kPauseStep = 56;
+constexpr int kPauseStep = 52;
 
 } // namespace
 
@@ -2773,7 +2774,7 @@ MenuAction PauseMenu::update() {
 
 MenuAction PauseMenu::step(const MenuInput& in) {
     static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::NewMap, MenuAction::Loadout,
-                                                     MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
+                                                     MenuAction::Settings, MenuAction::None, MenuAction::MainMenu, MenuAction::Quit};
     if (prompt_.isOpen()) {
         if (prompt_.step(in) == ConfirmPrompt::Answer::Confirmed) {
             const MenuAction a = pending_;
@@ -2781,6 +2782,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
             hover_ = 0;
             return a;
         }
+        return MenuAction::None;
+    }
+    if (controls_) {
+        controls_ = !(in.esc || in.enter || in.click);
         return MenuAction::None;
     }
     int at = itemAt(in.mx, in.my);
@@ -2798,6 +2803,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
         hover_ = (hover_ + 1) % kPauseCount;
     }
     if (in.enter || (in.click && at >= 0)) {
+        if (hover_ == kPauseControls) {
+            controls_ = true;
+            return MenuAction::None;
+        }
         const MenuAction chosen = kActions[hover_];
         switch (chosen) {
             case MenuAction::Restart:
@@ -2824,7 +2833,12 @@ MenuAction PauseMenu::step(const MenuInput& in) {
     return MenuAction::None;
 }
 
-void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer) const {
+void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer,
+                     const settings::Settings* bindings) const {
+    if (controls_ && bindings) {
+        drawControls(g, *bindings);
+        return;
+    }
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRect(0, 0, WIDTH, HEIGHT);
     const double h = kPauseCount * kPauseStep + 150;
@@ -3702,6 +3716,29 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
     centered(g, padPage_ ? "TAB / RB  KEYBOARD BINDINGS      A / ENTER  BIND      HOLD LB OR VIEW FOR CHORDS      MENU / ESC  CANCEL      BACKSPACE  RESTORE"
                          : "TAB / RB  CONTROLLER BINDINGS      ENTER / CLICK  BIND THE ROW      ESC  BACK OR CANCEL      BACKSPACE  RESTORE DEFAULT",
               WIDTH / 2.0, HEIGHT - 12);
+}
+
+// The pause menu's CONTROLS (#879): every action and what it is bound to on the device in use, in the keybinds layout.
+void PauseMenu::drawControls(Canvas& g, const Settings& s) const {
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, kPanelX, kPanelY, kPanelW, kSettingsButtonY + kButtonH + 22 - kPanelY, 18, 235);
+    g.setFont(32, true);
+    g.setColor(pal::White);
+    centered(g, padPrompts() ? "CONTROLS  -  CONTROLLER" : "CONTROLS", WIDTH / 2.0, kPanelY + 50);
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        const double x = keyColX(a);
+        const double y = keyRowY(a);
+        g.setFont(13, true);
+        g.setColor(RGBA(255, 255, 255, 200));
+        g.drawString(settings::actionName(a), x, y + 19);
+        g.setColor(kGold);
+        rightAligned(g, promptName(s, a), x + kKeyColW, y + 19);
+    }
+    g.setFont(14, true);
+    g.setColor(pal::White);
+    centered(g, padPrompts() ? "RIGHT STICK  LOOK      MENU  PAUSE      B  BACK" : "MOUSE  LOOK      ESC  PAUSE / BACK",
+             WIDTH / 2.0, kSettingsButtonY + 26);
 }
 
 // ============================================================

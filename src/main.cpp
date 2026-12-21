@@ -680,7 +680,7 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (screen == Screen::Paused) {
-                    pauseMenu.draw(canvas, game.currentMapName(), {game.conditionsText(), game.keyHintText()});
+                    pauseMenu.draw(canvas, game.currentMapName(), {game.conditionsText(), game.keyHintText()}, &game.settings());
                 } else if (screen == Screen::Inventory) {
                     inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {

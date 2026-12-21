@@ -64,7 +64,7 @@ The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 The main menu shows the game's name, DEADZONE, and its version (the `version` line at the end of this file, built in by the Makefile); so does the window title of the standard (raylib) build.
 
-Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / main menu / quit), and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME. **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
+Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / controls / main menu / quit), and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME. **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 
 Screenshot and testing flags skip the menu:
 
@@ -466,6 +466,8 @@ The classic HUD reserves room for reload progress so the noise meter stays in pl
 Mouse look responds immediately by default. Enable **Mouse Smoothing** under Controls to ease turns over several frames.
 
 Menu and HUD panels use a thin top highlight so the backdrop stays even behind previews and text.
+
+**Controls and controllers.** Pause > **CONTROLS** lists what every action is bound to. After controller input, prompts, the slot bar and that list name the pad buttons; a key press or mouse movement brings the keys back. On the loadout, character and gunsmith tabs and in the backpack the left stick moves a pointer: **A**, **X** and **Y** are the left, right and middle mouse buttons and the right stick is the wheel (OGRE/Metal build). **REPLAY TIPS** (Settings) brings the first-run tips back.
 
 Open **Settings** from the start menu or the pause menu. The settings come on four pages, GAME (controls and comfort), AUDIO, CONTROLLER, and DISPLAY: click a tab under the title or press Tab (Shift+Tab goes back). Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
 
