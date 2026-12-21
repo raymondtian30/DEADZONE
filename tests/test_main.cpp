@@ -4020,6 +4020,50 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     CHECK(sparks && !dust);
 }
 
+// Solid debris is ballistic: it arcs down, bounces once on the floor and comes to rest there; sparks die on landing.
+TEST(a_solid_chip_falls_bounces_once_and_rests) {
+    Particle p(0, 0, 60, 0, 2.0, RGBA(170, 165, 150), 2);
+    p.solid = true;
+    p.vz = 1.0;
+    p.gravity = 2.8;
+    p.height01 = 0.5;
+    const double ground = 0.0, dt = 1.0 / 240;
+    bool landed = false, lifted = false;
+    double minH = p.height01;
+    for (int i = 0; i < 480 && !p.rested; i++) {
+        p.age += dt;
+        p.vz -= p.gravity * dt;
+        p.height01 += p.vz * dt;
+        landSolid(p, ground);
+        lifted = lifted || (p.bounced && p.vz > 0);
+        landed = landed || p.height01 <= ground + 0.01;
+        minH = std::min(minH, p.height01);
+    }
+    CHECK(landed);
+    CHECK(lifted);
+    CHECK(p.rested);
+    CHECK(p.age < p.life);
+    CHECK(p.height01 >= ground && minH >= ground);
+    CHECK(p.vz == 0 && p.vx == 0 && p.vy == 0 && p.gravity == 0);
+    CHECK(!landSolid(p, ground));   // already at rest: no further bounce or life extension
+}
+
+TEST(a_solid_spark_dies_when_it_lands) {
+    Particle p(0, 0, 80, 0, 0.5, RGBA(255, 240, 170), 2);
+    p.solid = true;
+    p.spark = true;
+    p.vz = 0.6;
+    p.gravity = 2.8;
+    p.height01 = 0.4;
+    CHECK(!landSolid(p, 0.0));   // still in the air
+    CHECK(p.age < p.life);
+    p.height01 = 0.005;
+    p.vz = -0.3;
+    CHECK(!landSolid(p, 0.0));
+    CHECK(p.age == p.life);
+    CHECK(p.height01 == 0.0);
+}
+
 // A blast throws clods of the floor itself that arc down, and indoors it shakes plaster dust off the ceiling.
 TEST(a_blast_throws_floor_debris_and_indoors_ceiling_dust) {
     GameTest t(0, 1);

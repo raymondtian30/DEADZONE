@@ -4057,6 +4057,8 @@ void Game::updateEffects(double dt) {
                                RGBA(190 + rand.nextInt(50), 222 + rand.nextInt(30), 240, 210), 2 + rand.nextInt(3));
                     p.vz = -0.4 - rand.nextDouble() * 0.6;
                     p.height01 = windows::kHigh - rand.nextDouble() * (windows::kHigh - windows::kLow);
+                    p.solid = true;
+                    p.gravity = 2.8;
                     particles.push_back(p);
                 }
                 if (std::hypot(px - player.x, py - player.y) < 1500) {
@@ -4096,17 +4098,32 @@ void Game::updateEffects(double dt) {
         const double hNow = std::max(0.02, std::min(0.98, p.height01));
         const double step = std::hypot(p.x - ox, p.y - oy);
         const double reach = step > 1e-9 ? std::max(step, 2.0) / step : 0.0;
-        if (p.blood && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
-            p.x = ox;
-            p.y = oy;
-            p.vx = p.vy = 0;
+        if ((p.blood || p.solid) && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
+            if (p.blood) {
+                p.x = ox;
+                p.y = oy;
+                p.vx = p.vy = 0;
+            } else {
+                // solid debris bounces off the wall: work out which axis ran into it and reflect that one
+                const bool hitX = !los(ox, oy, ox + (p.x - ox) * reach, oy, hNow);
+                const bool hitY = !los(ox, oy, ox, oy + (p.y - oy) * reach, hNow);
+                p.x = ox;
+                p.y = oy;
+                if (hitX || !hitY) p.vx = -p.vx * 0.3;
+                if (hitY || !hitX) p.vy = -p.vy * 0.3;
+            }
         }
         p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
-        if (p.blood && p.height01 <= (p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt) + 0.03) {
-            p.age = p.life;   // landed: gone as a droplet, left as a stain
-            if (p.floorAt == 0) {
-                stainBlood(p.x, p.y, 2);
+        if (p.blood || p.solid) {
+            const double ground = p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt;
+            if (p.blood && p.height01 <= ground + 0.03) {
+                p.age = p.life;   // landed: gone as a droplet, left as a stain
+                if (p.floorAt == 0) {
+                    stainBlood(p.x, p.y, 2);
+                }
+            } else if (p.solid && landSolid(p, ground) && particles.size() <= 600) {
+                p.life = std::max(p.life, p.age + 0.7);   // rests on the floor a moment before it fades
             }
         }
     }
@@ -4387,6 +4404,8 @@ void Game::createGroundSpray(double x, double y, double ground, double back) {
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
         p.fragment = fragment;
         p.gravity = gravity;
+        p.solid = fragment != Fragment::Water;
+        p.spark = fragment == Fragment::Spark;
         p.vz = vzLo + fxRand.nextDouble() * (vzHi - vzLo);
         p.height01 = h;
         particles.push_back(p);
@@ -4491,7 +4510,9 @@ void Game::createWallDebris(double x, double y, double height01, int wall, doubl
         const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
         p.fragment = fragments[kind];
-        p.gravity = kind == SOFT ? 1.8 : 3.6;
+        p.solid = kind != WATER;
+        p.spark = kind == METAL;
+        p.gravity = kind == SOFT ? 1.8 : kind == WATER ? 3.6 : 2.8;
         p.vz = vz * (0.5 + fxRand.nextDouble());
         p.height01 = height01;
         particles.push_back(p);
@@ -4602,6 +4623,8 @@ void Game::glassShards(double x, double y, const double* height) {
                    RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
         p.vz = -0.2 + rand.nextDouble() * 1.4;
         p.height01 = height ? *height : windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
+        p.solid = true;
+        p.gravity = 2.8;
         particles.push_back(p);
     }
 }

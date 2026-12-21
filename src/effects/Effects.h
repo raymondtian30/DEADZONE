@@ -25,10 +25,47 @@ struct Particle {
     bool blood = false;       // a droplet: drawn as a streak, and it stains the floor where it lands
     bool dust = false;        // a soft puff of dust that swells and fades where a round struck (#121)
     double floorAt = 0;       // height of the ground under it: -1 on the street seen from an upper floor (no stain)
+    bool solid = false;       // a chip, splinter, spark or shard: bounces off walls, falls, lands and rests
+    bool spark = false;       // a solid spark: dies where it lands instead of resting
+    bool bounced = false;     // has touched the ground once already
+    bool rested = false;      // has come to rest on the ground
 
     Particle(double x_, double y_, double vx_, double vy_, double life_, RGBA color_, int size_)
         : x(x_), y(y_), vx(vx_), vy(vy_), life(life_), color(color_), size(size_) {}
 };
+
+// A solid particle meeting the ground at `ground`: a spark dies there; anything else bounces once with a quarter
+// of its fall and comes to rest on the next contact. Returns true at the moment it comes to rest.
+inline bool landSolid(Particle& p, double ground) {
+    if (p.rested || p.vz > 0 || p.height01 > ground + 0.01) {
+        return false;
+    }
+    if (p.spark) {
+        p.height01 = ground;
+        p.age = p.life;
+        return false;
+    }
+    p.height01 = ground + 0.005;
+    if (!p.bounced) {
+        p.bounced = true;
+        p.vz = -p.vz * 0.25;
+        p.vx *= 0.4;
+        p.vy *= 0.4;
+        if (p.vz < 0.05) {   // too slow to lift off again: it just settles
+            p.vz = 0;
+            p.vx = p.vy = 0;
+            p.gravity = 0;
+            p.rested = true;
+            return true;
+        }
+        return false;
+    }
+    p.vz = 0;
+    p.vx = p.vy = 0;
+    p.gravity = 0;
+    p.rested = true;
+    return true;
+}
 
 // Enemy gunfire marker on the minimap.
 struct Ping {
