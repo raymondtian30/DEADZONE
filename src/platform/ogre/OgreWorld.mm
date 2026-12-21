@@ -24,6 +24,9 @@
 #include "OgreHlmsSamplerblock.h"
 #include "OgreLight.h"
 #include "OgreRenderSystem.h"
+#include "OgreImage2.h"
+#include "OgreTextureGpu.h"
+#include "OgreTextureGpuManager.h"
 #include "OgreHlmsUnlit.h"
 #include "OgreHlmsUnlitDatablock.h"
 #include "OgreItem.h"
@@ -132,7 +135,15 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
     sunNode_ = scene_.getRootSceneNode()->createChildSceneNode();
     sunNode_->attachObject(sun_);
     sun_->setType(Ogre::Light::LT_DIRECTIONAL);
+    skyCube_ = root_.getRenderSystem()->getTextureGpuManager()->createTexture(
+        "world/sky-cube", Ogre::GpuPageOutStrategy::Discard, Ogre::TextureFlags::ManualTexture,
+        Ogre::TextureTypes::TypeCube);
+    skyCube_->setResolution(envcube::kSize, envcube::kSize, 6u);
+    skyCube_->setPixelFormat(Ogre::PFG_RGBA8_UNORM_SRGB);
+    skyCube_->setNumMipmaps(envcube::kMips);
+    skyCube_->scheduleTransitionTo(Ogre::GpuResidency::Resident);
     setLighting(w3d::View());
+    skyCubeFrame_ -= kSkyCubeFrames;   // that was a placeholder sky: the game's first one replaces it at once
     makeSky();
 }
 
@@ -286,6 +297,12 @@ void OgreWorld::ensureDatablock(const std::string& name) {
                 db->setDetailMapOffsetScale(0, Ogre::Vector4(0, 0, scale, scale));
             }
             db->setRoughness(1.0f);   // the map's value
+            if (w3d::metalness(mat) > 0) {   // metal mirrors the sky cube (EnvCube.h)
+                Ogre::HlmsSamplerblock cube = clamp;
+                cube.setFiltering(Ogre::TFO_TRILINEAR);
+                db->setTexture(Ogre::PBSM_REFLECTION, skyCube_, &cube);
+                reflective_.push_back(db);
+            }
         } else {
             bindProcedural(db, static_cast<w3d::Mat>(mat), wrap);
         }
@@ -385,12 +402,32 @@ OgreWorld::~OgreWorld() {
     for (auto& [name, g] : vehicles_)
         if (g.item) destroy(g.mesh, g.item);
     scene_.destroySceneNode(node_);
+    // The datablocks outlive this world (Root owns them), so they let go of the cube first.
+    for (auto* db : reflective_) db->setTexture(Ogre::PBSM_REFLECTION, static_cast<Ogre::TextureGpu*>(nullptr));
+    root_.getRenderSystem()->getTextureGpuManager()->destroyTexture(skyCube_);
+}
+
+void OgreWorld::updateSkyCube(const w3d::View& view) {
+    const uint32_t frame = root_.getRenderSystem()->getVaoManager()->getFrameCount();
+    const envcube::Key key = envcube::key(view);
+    if (skyCubeFilled_ && (key == skyCubeKey_ || frame - skyCubeFrame_ < kSkyCubeFrames)) return;
+    const std::vector<uint8_t> texels = envcube::build(view);
+    auto* data = static_cast<uint8_t*>(OGRE_MALLOC_SIMD(texels.size(), Ogre::MEMCATEGORY_RESOURCE));
+    std::memcpy(data, texels.data(), texels.size());
+    Ogre::Image2 image;   // owns data
+    image.loadDynamicImage(data, envcube::kSize, envcube::kSize, 6u, Ogre::TextureTypes::TypeCube,
+                           Ogre::PFG_RGBA8_UNORM_SRGB, true, envcube::kMips);
+    image.uploadTo(skyCube_, 0, envcube::kMips - 1);
+    skyCubeKey_ = key;
+    skyCubeFrame_ = frame;
+    skyCubeFilled_ = true;
 }
 
 void OgreWorld::setLighting(const w3d::View& view) {
     // W07: the game's sun and sky light (WorldLighting.h). OGRE folds 1/pi into the diffuse colour (kD) for direct
     // light, so the sun carries pi to give legacy's albedo * light.
     grids_.setView(view);
+    updateSkyCube(view);
     const size_t count = std::min(view.lights.size(), worldlighting::kMaxLamps);
     while (lamps_.size() < count) {
         auto* light = scene_.createLight();
