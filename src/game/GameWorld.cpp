@@ -1612,7 +1612,14 @@ double Game::viewFov() const {
 }
 
 camfeel::CameraOffset Game::cameraFeelOffset() const {
-    return camFeel_.sample(settings_.cameraShake, settings_.viewBob, suppressionLevel, ads01);
+    camfeel::CameraOffset o = camFeel_.sample(settings_.cameraShake, settings_.viewBob, suppressionLevel, ads01);
+    // Both backends and every overlay (worldToScreen markers, hints, viewmodel depth) share only the roll and the
+    // screen shift, so the small pitch/yaw jolts become their equivalent screen shift and the eye never moves.
+    const double f = focal();
+    o.shiftX -= f * std::tan(o.yaw);
+    o.shiftY += f * std::tan(o.pitch);
+    o.right = o.up = o.pitch = o.yaw = 0.0;
+    return o;
 }
 
 // Camera roll in radians. Leaning left tilts the head left, which rotates

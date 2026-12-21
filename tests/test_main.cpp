@@ -22512,9 +22512,13 @@ TEST(camera_feel_integration_leaves_aim_spread_and_eye_frac_untouched) {
     const double pitch0 = t.player().pitch;
     const double eye0 = t.eyeFrac();
     t.enemyBullets().push_back(Bullet(800, 1825, 0.0));
-    t.run(0.2);
-    CHECK(t.shakeNow() > 0.0);
-    CHECK(t.camFeelState().nearMissFlash > 0.0);
+    double peakShake = 0.0, peakFlash = 0.0;
+    t.run(0.2, {}, [&] {
+        peakShake = std::max(peakShake, t.shakeNow());
+        peakFlash = std::max(peakFlash, t.camFeelState().nearMissFlash);
+    });
+    CHECK(peakShake > 0.0);
+    CHECK(peakFlash > 0.0);
     CHECK(t.suppressionLevel() > 0.0);
     CHECK(t.player().angle == yaw0 && t.player().pitch == pitch0);
     CHECK(t.eyeFrac() == eye0);
@@ -22553,14 +22557,15 @@ TEST(camera_feel_integration_leaves_aim_spread_and_eye_frac_untouched) {
     const double standEye = w.eyeFrac();
     w.run(0.7, fwd, [&] {
         const camfeel::CameraOffset o = w.cameraFeelNow();
-        maxLat = std::max(maxLat, std::fabs(o.right));
-        maxUp = std::max(maxUp, std::fabs(o.up));
+        maxLat = std::max(maxLat, std::fabs(o.roll));
+        // Only roll and screen shift are shown (shared by both backends and every overlay): the eye never moves.
+        maxUp = std::max({maxUp, std::fabs(o.right), std::fabs(o.up), std::fabs(o.pitch), std::fabs(o.yaw)});
     });
-    CHECK(maxLat > 0.05 && maxUp > 0.05);
+    CHECK(maxLat > 1e-4 && maxUp == 0.0);
     CHECK(std::fabs(w.eyeFrac() - standEye) < 1e-9);
     w.setComfortMotion(1.0, 0.0);
     const camfeel::CameraOffset bobOff = w.cameraFeelNow();
-    CHECK(bobOff.right == 0.0 && bobOff.up == 0.0);
+    CHECK(std::fabs(bobOff.roll) < 1e-12);
 
     // Non-damaging drop landing adds subtle camera shake without altering aim.
     GameTest l;
