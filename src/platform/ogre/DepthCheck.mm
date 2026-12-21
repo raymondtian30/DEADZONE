@@ -72,7 +72,7 @@ void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     st.z = 380;   // hovering, ropes out
     const Image hover = shot({}, heli(0.3, true));
     const Image hoverBare = shot({}, heli(0.3, false));
-    // C08d: a soldier halfway down the rope, as Game::appendRopers sends him (the CPU model, hands up on the rope).
+    // C08d: a soldier halfway down the rope, as Game::appendRopers' fallback sends him (the CPU model, hands up on the rope).
     double ropeTopX, ropeTopY;
     helimesh::local(st, s, hm.ropeX, hm.ropeY, ropeTopX, ropeTopY);
     const double roperFeet = (st.z + hm.ropeZ * s - 0.52 * cfg::WALL_WORLD_HEIGHT) * 0.5;

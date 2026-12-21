@@ -2029,9 +2029,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
 }
 
 // C08d: the soldiers sliding down the fast ropes (legacy drawRopes), for the OGRE sink only (the legacy renderers draw
-// them in drawRopes). Both hands up on the rope is a pose of the CPU soldier model only (SoldierModel handsUp), so they
-// come as that mesh in the dynamic geometry.
-void Game::appendRopers(w3d::MeshData& dynamic) const {
+// them in drawRopes). Skinned like every other soldier, both hands up on the rope (#211); the procedural figure is
+// only the fallback when there is no skinned body.
+void Game::appendRopers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins) const {
     if (curLevel == 0 && heli_.phase == Heli::Phase::Hover && !heli_.landed() && !heli_.friendly) {
         const SoldierLook look = roperLook();
         for (const Heli::Roper& r : heli_.ropers) {
@@ -2043,10 +2043,14 @@ void Game::appendRopers(w3d::MeshData& dynamic) const {
             pose.handsUp = true;
             pose.armed = false;
             pose.idle = timeNow;
-            soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1), static_cast<float>(at.x),
-                               static_cast<float>(at.y), static_cast<float>(feetZ),
-                               static_cast<float>(heli_.heading + r.side * kPi / 2),
-                               static_cast<float>(0.52 * WALL_WORLD_HEIGHT));
+            const float x = static_cast<float>(at.x), y = static_cast<float>(at.y), z = static_cast<float>(feetZ);
+            const float facing = static_cast<float>(heli_.heading + r.side * kPi / 2);
+            const float height = static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
+            if (skins) {
+                actors.push_back(soldiergpu::actor(pose, look, x, y, z, facing, height));
+            } else {
+                soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1), x, y, z, facing, height);
+            }
         }
     }
 }
@@ -2093,6 +2097,8 @@ std::vector<w3d::SkinAppearance> Game::soldierLooks() const {
         }
     };
     for (const Enemy& enemy : enemies) add(enemy);
+    const SoldierLook roper = roperLook();   // the helicopter's soldiers (appendRopers)
+    out.push_back({soldiergpu::colors(roper), soldiergpu::style(roper)});
     for (const LevelData& level : levels)
         for (const Enemy& enemy : level.enemies) add(enemy);
     if (options.reinforcements) {
@@ -2169,7 +2175,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
         gpuSoldierActors.clear();
         skinScratch_.clear();
         appendSoldiers(skinScratch_, gpuDynamic, true, VIEW_DIST, true);   // no CPU sprites to fall back to
-        appendRopers(gpuDynamic);
+        appendRopers(skinScratch_, gpuDynamic);
         sink.setSoldiers(skinScratch_);
     }
     sink.setDynamic(gpuDynamic);

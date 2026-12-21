@@ -19156,8 +19156,8 @@ TEST(the_heli_lands_on_a_helipad_away_from_the_player_and_its_soldiers_step_out)
     CHECK(t.heli().dropped == 3);
 }
 
-// C08d: on the OGRE path the soldiers on the fast ropes are in the dynamic mesh, at their places on the ropes, hands up
-// above their heads (the legacy CPU model's rope pose), and gone when nobody is on a rope.
+// C08d, #211: on the OGRE path the soldiers on the fast ropes are skinned actors (hands up) at their places on the ropes.
+// Without the skinned body they fall back to the procedural figure in the dynamic mesh.
 TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
     GameTest t;
     t.setMap({});
@@ -19176,6 +19176,16 @@ TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
     CHECK(!m.v.empty() && m.idx.size() % 3 == 0);
     const size_t each = m.v.size() / t.heli().ropers.size();
     CHECK(each * t.heli().ropers.size() == m.v.size());
+    std::vector<w3d::SkinActor> skinned;
+    w3d::MeshData extra;
+    t.appendRopers(skinned, extra);
+    CHECK(skinned.size() == t.heli().ropers.size() && extra.v.empty());
+    for (size_t i = 0; i < skinned.size(); ++i) {
+        Vec2 at;
+        double feetZ = 0;
+        t.roperAt(i, at, feetZ);
+        CHECK(std::fabs(skinned[i].x - at.x) < 0.01 && std::fabs(skinned[i].y - at.y) < 0.01 && std::fabs(skinned[i].z - feetZ) < 0.01);
+    }
     for (size_t i = 0; i < t.heli().ropers.size(); ++i) {
         Vec2 at;
         double feetZ = 0;
