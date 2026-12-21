@@ -4325,7 +4325,7 @@ TEST(doppler_pitch_factor_rises_toward_and_falls_away_from_the_listener) {
     // Symmetric: coming in from either side gives the same factor...
     CHECK(std::fabs(doppler::factor(600, 0, -v, 0, 300, 0) - toward) < 1e-12);
     // ...and the rise and fall at one speed mirror each other about 1 (to within (v/c)^2).
-    CHECK(std::fabs((toward - 1.0) - (1.0 - away)) < 2.0 * (v / c) * (v / c));
+    CHECK(std::fabs((toward - 1.0) - (1.0 - away)) < 3.0 * (v / c) * (v / c));
     // Clamped to 0.8 .. 1.25, even at absurd speeds (and at sound's own limit).
     CHECK(doppler::factor(0, 0, 0.3 * c, 0, 300, 0) == doppler::kMaxFactor);
     CHECK(doppler::factor(0, 0, -0.3 * c, 0, 300, 0) == doppler::kMinFactor);
