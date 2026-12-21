@@ -1385,7 +1385,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         centered(g, "RESET VIEW", kSmithStageX + kSmithStageW - 85, 240);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 110));
-        centered(g, "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
+        centered(g, padPrompts() ? "X + STICK TURN    Y + STICK MOVE    RIGHT STICK ZOOM" : "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
     }
     const bool rails = true;   // every gun wears the rails
     g.setClip(kSmithStageX + 4, 256, kSmithStageW - 8, 430);   // a zoomed or moved gun stays inside its stage
@@ -1460,7 +1460,9 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
     {
         // What to do, in words.
-        const std::string hint = "CLICK A DOT TO FIT A PART. CLICK A FITTED PART FOR FINISHES OR TO REMOVE IT. DRAG IT ALONG ITS RAIL.";
+        const std::string hint = padPrompts()
+                ? "A ON A DOT FITS A PART. A ON A FITTED PART: FINISHES OR REMOVE. HOLD A TO SLIDE IT ALONG ITS RAIL."
+                : "CLICK A DOT TO FIT A PART. CLICK A FITTED PART FOR FINISHES OR TO REMOVE IT. DRAG IT ALONG ITS RAIL.";
         const RGBA hintCol(255, 255, 255, 150);
         g.setFont(11, true);
         g.setColor(hintCol);
@@ -2075,7 +2077,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     const int* bound = game.settings().keys;
     auto ks = [&](std::initializer_list<settings::Action> acts) {
         std::string s;
-        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + keyShort(bound[a]);
+        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + promptName(game.settings(), a, true);
         return s;
     };
     std::string move;
@@ -2085,12 +2087,13 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     if (move.size() != 4) {
         move = "MOVE KEYS";   // not four single letters: the names would not fit
     }
+    const bool onPad = padPrompts();
     const std::string keys[10][2] = {
-        {move + " / MOUSE", "MOVE / LOOK"}, {ks({ACT_SPRINT, ACT_CROUCH}), "SPRINT / CROUCH"},
+        {onPad ? std::string("L STICK / R STICK") : move + " / MOUSE", "MOVE / LOOK"}, {ks({ACT_SPRINT, ACT_CROUCH}), "SPRINT / CROUCH"},
         {ks({ACT_FIRE, ACT_AIM}), "FIRE / AIM"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "PRIMARY / SECONDARY"},
         {ks({ACT_MELEE, ACT_UTIL1}), "MELEE / UTILITY"}, {ks({ACT_MEDKIT, ACT_FIRE}), "MEDKIT / USE"},
         {ks({ACT_INTERACT}), "OPEN DOOR / PICK UP"}, {ks({ACT_INVENTORY}), "BACKPACK"},
-        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "LASER / LIGHT / NVG"}, {"ESC", "PAUSE"},
+        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "LASER / LIGHT / NVG"}, {onPad ? "MENU" : "ESC", "PAUSE"},
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
@@ -2231,7 +2234,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
             centered(g, "RANK " + std::to_string(prog::requiredRank(prog::BACKPACK, i)), kColC + 130 + i * kPackChipStep + kPackChipW / 2.0, kPackY + 15);
         }
     }
-    label(("MEDKITS (" + keyName(game.settings().keys[settings::ACT_MEDKIT]) + ")").c_str(), kMedkitY);
+    label(("MEDKITS (" + promptName(game.settings(), settings::ACT_MEDKIT) + ")").c_str(), kMedkitY);
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         chip(kColC + 130 + i * 56, kMedkitY, 50, std::to_string(i), kit_.medkits == i, hoverMedkit_ == i);
     }
@@ -2319,8 +2322,8 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.setFont(11, false);
         const auto add = pack::utilityAdd(kit_, i);
         std::string hint = add == pack::UtilityAdd::PackFull ? "PACK FULL"
-                         : add == pack::UtilityAdd::AtLimit ? "AT LIMIT" : "CLICK +1";
-        if (sel) hint += "   RIGHT-CLICK -1";
+                         : add == pack::UtilityAdd::AtLimit ? "AT LIMIT" : padPrompts() ? "A +1" : "CLICK +1";
+        if (sel) hint += padPrompts() ? "   X -1" : "   RIGHT-CLICK -1";
         g.setColor(add == pack::UtilityAdd::Available ? RGBA(255, 255, 255, hot ? 200 : 140) : kGold);
         g.drawString(hint, kColR + 120 + g.stringWidth(cnt) + 10, y + kUtilH - 6);
         if (!profile.unlocked(prog::UTIL, i)) {
@@ -2331,7 +2334,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     // ---- melee ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("MELEE  (KEY " + keyName(game.settings().keys[settings::ACT_MELEE]) + " IN MISSION)", kColR, kMeleeY - 10);
+    g.drawString(std::string(padPrompts() ? "MELEE  (" : "MELEE  (KEY ") + promptName(game.settings(), settings::ACT_MELEE) + " IN MISSION)", kColR, kMeleeY - 10);
     for (int i = 0; i < MELEE_COUNT; i++) {
         const double x = kColR + (i % 2) * (kMeleeW + 8);
         const double y = kMeleeY + (i / 2) * kMeleeStep;
@@ -2536,7 +2539,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double /*time*/, const Profile& profi
 
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("NIGHT VISION  (" + keyName(game.settings().keys[settings::ACT_NVG]) + " IN MISSION)", kCharX, 544);
+    g.drawString("NIGHT VISION  (" + promptName(game.settings(), settings::ACT_NVG) + " IN MISSION)", kCharX, 544);
     for (int i = 0; i < cosmetics::kNvgCount; i++) {
         const cosmetics::NvgDef& n = cosmetics::nvg(i);
         const double y = kNvgY + i * kNvgStep;
@@ -2738,10 +2741,11 @@ void ConfirmPrompt::draw(Canvas& g) const {
 
 namespace {
 
-constexpr int kPauseCount = 7;
-const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
+constexpr int kPauseCount = 8;
+constexpr int kPauseControls = 5;   // the item that opens the reference on this screen (#879)
+const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "CONTROLS", "MAIN MENU", "QUIT"};
 constexpr int kPauseItemY = 270;
-constexpr int kPauseStep = 56;
+constexpr int kPauseStep = 52;
 
 } // namespace
 
@@ -2770,7 +2774,7 @@ MenuAction PauseMenu::update() {
 
 MenuAction PauseMenu::step(const MenuInput& in) {
     static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::NewMap, MenuAction::Loadout,
-                                                     MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
+                                                     MenuAction::Settings, MenuAction::None, MenuAction::MainMenu, MenuAction::Quit};
     if (prompt_.isOpen()) {
         if (prompt_.step(in) == ConfirmPrompt::Answer::Confirmed) {
             const MenuAction a = pending_;
@@ -2778,6 +2782,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
             hover_ = 0;
             return a;
         }
+        return MenuAction::None;
+    }
+    if (controls_) {
+        controls_ = !(in.esc || in.enter || in.click);
         return MenuAction::None;
     }
     int at = itemAt(in.mx, in.my);
@@ -2795,6 +2803,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
         hover_ = (hover_ + 1) % kPauseCount;
     }
     if (in.enter || (in.click && at >= 0)) {
+        if (hover_ == kPauseControls) {
+            controls_ = true;
+            return MenuAction::None;
+        }
         const MenuAction chosen = kActions[hover_];
         switch (chosen) {
             case MenuAction::Restart:
@@ -2821,7 +2833,12 @@ MenuAction PauseMenu::step(const MenuInput& in) {
     return MenuAction::None;
 }
 
-void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer) const {
+void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer,
+                     const settings::Settings* bindings) const {
+    if (controls_ && bindings) {
+        drawControls(g, *bindings);
+        return;
+    }
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRect(0, 0, WIDTH, HEIGHT);
     const double h = kPauseCount * kPauseStep + 150;
@@ -2852,7 +2869,7 @@ namespace {
 
 using settings::Settings;
 
-enum class RowKind { Slider, Choice };
+enum class RowKind { Slider, Choice, Action };
 
 struct SettingsRow {
     const char* label;
@@ -2869,7 +2886,7 @@ constexpr int kSettingsPages = sizeof(kPageNames) / sizeof(kPageNames[0]);
 constexpr int kSettingsSections = sizeof(kSectionNames) / sizeof(kSectionNames[0]);
 static_assert(sizeof(kSectionPage) / sizeof(kSectionPage[0]) == kSettingsSections);
 
-enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND,
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_REPLAY_TIPS,
     R_DISPLAY_MODE, R_WINDOW_RESOLUTION,
     R_COUNT };
 
@@ -2907,6 +2924,7 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
     {"COLOR BLIND PALETTE", RowKind::Choice, settings::CB_COUNT, 2},
+    {"REPLAY TIPS", RowKind::Action, 0, 2},
     {"WINDOW MODE", RowKind::Choice, settings::DISPLAY_MODE_COUNT, 4},
     {"WINDOWED RESOLUTION", RowKind::Choice, settings::kWindowResolutionCount, 4},
 };
@@ -3133,6 +3151,13 @@ bool SettingsMenu::keyLayoutFits() {
 }
 
 const char* menuFooterHint(int tab) {
+#ifdef DEADZONE_METAL_CANVAS
+    // On a controller (#873): past the map tab the left stick moves a pointer (platform/ogre/GameUi.cpp).
+    if (padPrompts()) {
+        return tab == 0 ? "RB  NEXT PAGE      A  DEPLOY      B  QUIT"
+                        : "RB  NEXT PAGE    LEFT STICK  POINT    A  CLICK    X  RIGHT CLICK    RIGHT STICK  SCROLL    B  QUIT";
+    }
+#endif
     return tab <= 1 ? "TAB  NEXT PAGE      ENTER  DEPLOY      ESC  QUIT"
                     : "TAB  NEXT PAGE      CLICK THE DEPLOY BUTTON      ESC  QUIT";
 }
@@ -3163,6 +3188,19 @@ int effectBar(const std::string& label) {
     if (label == "WALKING SPEED") return smith::MOBILITY;
     if (label == "REPORT" || label == "MUZZLE FLASH") return smith::STEALTH;
     return -1;   // MAGAZINE and ZOOM: no bar shows them
+}
+
+bool padPrompts() { return pad::reader().lastInputWasGamepad(); }
+
+std::string promptName(const settings::Settings& s, int action, bool brief) {
+    if (padPrompts()) {
+        if (action == settings::ACT_FORWARD || action == settings::ACT_BACK || action == settings::ACT_LEFT ||
+            action == settings::ACT_RIGHT) {
+            return "LEFT STICK";
+        }
+        return pad::codeName(s.padKeys[action]);
+    }
+    return brief ? keyShort(s.keys[action]) : keyName(s.keys[action]);
 }
 
 std::string keyName(int code) {
@@ -3260,7 +3298,7 @@ int SettingsMenu::pageCount() { return kSettingsPages; }
 int SettingsMenu::pageOfRow(int row) { return row >= 0 && row < R_COUNT ? rowPage(row) : -1; }
 int SettingsMenu::rowCount() { return R_COUNT; }
 
-MenuAction SettingsMenu::update(Settings& s) {
+MenuAction SettingsMenu::update(Settings& s, Profile* profile) {
     if (keysPage_) {
         return updateKeys(s);
     }
@@ -3290,6 +3328,11 @@ MenuAction SettingsMenu::update(Settings& s) {
         focus_ = at;
     }
 
+    // Enter (pad A) presses a focused button row; on any other row it leaves, as Esc does.
+    if (IsKeyPressed(KEY_ENTER) && kRows[focus_].kind == RowKind::Action && rowPage(focus_) == page_ && profile) {
+        profile->replayTips();
+        return MenuAction::ProfileChanged;
+    }
     if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) {
         drag_ = -1;
         return MenuAction::Back;
@@ -3312,6 +3355,11 @@ MenuAction SettingsMenu::update(Settings& s) {
             const bool coarse = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
             const double step = sliderStep(focus_) * (coarse ? 10 : 1) / (sliderMax(focus_) - sliderMin(focus_));
             setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * step);
+        } else if (kRows[focus_].kind == RowKind::Action) {
+            if (profile) {
+                profile->replayTips();
+                return MenuAction::ProfileChanged;
+            }
         } else {
             const int n = kRows[focus_].options;
             setChoice(s, focus_, (choiceValue(s, focus_) + dir + n) % n);
@@ -3350,6 +3398,11 @@ MenuAction SettingsMenu::update(Settings& s) {
                 if (m.x >= kControlX - 12 && m.x <= kControlX + kTrackW + 12) {
                     drag_ = at;
                 }
+            } else if (kRows[at].kind == RowKind::Action) {
+                if (profile) {
+                    profile->replayTips();
+                    return MenuAction::ProfileChanged;
+                }
             } else {
                 const int n = kRows[at].options;
                 for (int i = 0; i < n; i++) {
@@ -3374,7 +3427,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     for (int row = 0; row < R_COUNT; ++row) {
         const bool changed = kRows[row].kind == RowKind::Slider
             ? sliderRef(before, row) != sliderRef(s, row)
-            : choiceValue(before, row) != choiceValue(s, row);
+            : kRows[row].kind == RowKind::Choice && choiceValue(before, row) != choiceValue(s, row);
         if (changed) return MenuAction::SettingsChanged;
     }
     return released ? MenuAction::SettingsChanged : MenuAction::None;
@@ -3444,6 +3497,12 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
             g.setFont(15, true);
             g.setColor(hot ? kGold : pal::White);
             rightAligned(g, sliderText(s, i), kControlX + kControlW, y + kSetRowH - 5);
+        } else if (kRows[i].kind == RowKind::Action) {
+            g.setColor(hot ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, 28));
+            g.fillRoundRect(kControlX, y, kControlW, kSetRowH, 18, 18);
+            g.setFont(12, true);
+            g.setColor(hot ? RGBA(20, 18, 12) : pal::White);
+            centered(g, "CLEAR", kControlX + kControlW / 2.0, y + kSetRowH - 6);
         } else {
             const int n = kRows[i].options;
             const int cur = choiceValue(s, i);
@@ -3494,7 +3553,8 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    centered(g, "TAB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      ESC  BACK", WIDTH / 2.0, HEIGHT - 12);
+    centered(g, padPrompts() ? "RB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      B  BACK"
+                         : "TAB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      ESC  BACK", WIDTH / 2.0, HEIGHT - 12);
 }
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {
@@ -3658,6 +3718,29 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
               WIDTH / 2.0, HEIGHT - 12);
 }
 
+// The pause menu's CONTROLS (#879): every action and what it is bound to on the device in use, in the keybinds layout.
+void PauseMenu::drawControls(Canvas& g, const Settings& s) const {
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, kPanelX, kPanelY, kPanelW, kSettingsButtonY + kButtonH + 22 - kPanelY, 18, 235);
+    g.setFont(32, true);
+    g.setColor(pal::White);
+    centered(g, padPrompts() ? "CONTROLS  -  CONTROLLER" : "CONTROLS", WIDTH / 2.0, kPanelY + 50);
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        const double x = keyColX(a);
+        const double y = keyRowY(a);
+        g.setFont(13, true);
+        g.setColor(RGBA(255, 255, 255, 200));
+        g.drawString(settings::actionName(a), x, y + 19);
+        g.setColor(kGold);
+        rightAligned(g, promptName(s, a), x + kKeyColW, y + 19);
+    }
+    g.setFont(14, true);
+    g.setColor(pal::White);
+    centered(g, padPrompts() ? "RIGHT STICK  LOOK      MENU  PAUSE      B  BACK" : "MOUSE  LOOK      ESC  PAUSE / BACK",
+             WIDTH / 2.0, kSettingsButtonY + 26);
+}
+
 // ============================================================
 // DEBRIEF
 // ============================================================
@@ -3667,8 +3750,8 @@ constexpr double kDebW = 820, kDebH = 600;
 constexpr double kDebX = WIDTH / 2.0 - kDebW / 2.0, kDebY = HEIGHT / 2.0 - kDebH / 2.0;
 constexpr double kDebButtonY = kDebY + kDebH - 70;
 constexpr double kDebButtonW = 200, kDebButtonGap = 24;
-const char* const kDebItems[DebriefMenu::kItems] = {"CONTINUE", "RETRY", "NEXT MAP"};
-const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"CONTINUE", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
+const char* const kDebItems[DebriefMenu::kItems] = {"MAIN MENU", "RETRY", "NEXT MAP"};
+const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"MAIN MENU", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
 
 // Four buttons are a little narrower, to stay inside the panel.
 double debButtonW(int n) {
@@ -3721,10 +3804,15 @@ MenuAction DebriefMenu::update(double dt) {
     }
     Vector2 m = menuInput::pointerPosition();
     const int at = itemAt(m.x, m.y);
-    if (at >= 0) {
+    const bool moved = pointerSeen_ && (m.x != lastMx_ || m.y != lastMy_);
+    pointerMoved_ = pointerMoved_ || moved;
+    if (at >= 0 && moved) {
         hover_ = at;
     }
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    pointerSeen_ = true;
+    lastMx_ = m.x;
+    lastMy_ = m.y;
+    if (IsKeyPressed(KEY_ESCAPE) && !lost_) {
         return MenuAction::MainMenu;
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
@@ -3733,7 +3821,10 @@ MenuAction DebriefMenu::update(double dt) {
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
         hover_ = (hover_ + 1) % n;
     }
-    if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0 && (!lost_ || pointerMoved_)) {
+        return actionAt(at);
+    }
+    if (IsKeyPressed(KEY_ENTER)) {
         return actionAt(hover_);
     }
     return MenuAction::None;

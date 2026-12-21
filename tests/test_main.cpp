@@ -5095,6 +5095,34 @@ TEST(first_run_tips_name_the_bound_keys_and_are_remembered_in_the_profile) {
     CHECK(seen.hintNow() < 0 && seen.hintsQueued() == 0);
 }
 
+// ---- #876: REPLAY TIPS clears the seen-tips bits so the first-run tips come back ----
+TEST(replay_tips_clears_the_seen_bits_and_tips_show_again) {
+    GameTest t(0, 1, false);
+    t.setHints(true);
+    t.hintsSeen() = hints::allBits();
+    t.run(bal::HINT_FIRST_AT + 0.5);
+    CHECK(t.hintNow() < 0 && t.hintsQueued() == 0);
+    // What the settings screen's REPLAY TIPS row calls.
+    t.profile().replayTips();
+    CHECK(t.profile().hintsSeen == 0);
+    t.run(0.5);
+    CHECK(t.hintNow() == hints::START);
+
+    // The cleared state is saved and loads back with the tips still unseen.
+    GameTest saved(0, 1, false);
+    saved.hintsSeen() = hints::allBits();
+    const std::string path = "build/test_profile_replay_tips.txt";
+    CHECK(saved.profile().save(path));
+    Profile profile;
+    CHECK(profile.load(path) && profile.hintsSeen == hints::allBits());
+    profile.replayTips();
+    CHECK(profile.hintsSeen == 0);
+    CHECK(profile.save(path));
+    Profile back;
+    CHECK(back.load(path) && back.hintsSeen == 0);
+    std::remove(path.c_str());
+}
+
 TEST(profile_version_and_checksum_reject_damage_before_mutating_progress) {
     const std::string path = "build/test_profile_schema.txt";
     auto write = [&](const std::string& s) { std::ofstream(path) << s; };
