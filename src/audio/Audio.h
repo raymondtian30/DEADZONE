@@ -100,6 +100,10 @@ public:
     void playStinger(int which, float volume);
     // Tests: how many times each stinger was asked for (counted even with no device).
     int stingerRequests(int which) const;
+    // Tests: start the music/stinger synthesis jobs (normally started by setMusic) without a device, and count the
+    // jobs still held. shutdown() cancels them and clears their futures, so quitting does not wait them out (#886).
+    void startMusicJobsForTest();
+    int pendingMusicJobs() const;
     int loadedSamples() const;
     int missingSamples() const;
 

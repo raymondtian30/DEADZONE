@@ -13922,6 +13922,15 @@ TEST(music_follows_the_fight_in_game_and_has_its_own_volume) {
     CHECK(std::fabs(t.audio.channelVolume(audiomix::CH_MUSIC) - 0.35) < 1e-6);
 }
 
+TEST(shutdown_cancels_pending_music_synthesis) {
+    // #886: synthesis jobs run on worker threads; quitting must cancel and drop them rather than wait them out.
+    Audio audio;
+    audio.startMusicJobsForTest();
+    CHECK(audio.pendingMusicJobs() == music::LAYER_COUNT + music::STING_COUNT);
+    audio.shutdown();
+    CHECK(audio.pendingMusicJobs() == 0);
+}
+
 TEST(display_settings_clamp_and_roundtrip) {
     using namespace settings;
     Settings display;
