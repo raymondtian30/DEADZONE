@@ -75,6 +75,8 @@
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
 #include "platform/ogre/MaterialCache.h"
+#include "platform/ogre/FrozenScene.h"
+#include "platform/GpuTiming.h"
 #include "platform/ogre/ModelDetail.h"
 #include "platform/ogre/FirstPerson.h"
 #include "core/DustMotes.h"
@@ -21035,6 +21037,33 @@ TEST(material_cache_rejects_changed_inputs_revisions_and_corrupt_outputs) {
     std::filesystem::remove(path);
     CHECK(!materialcache::hit(path, "v1-source"));
     std::filesystem::remove(path + ".stamp");
+}
+
+TEST(a_paused_scene_is_redrawn_only_when_something_visible_changes) {
+    FrozenScene f;
+    auto settle = [&](int screen, unsigned w, unsigned h, uint64_t rev) {
+        for (int i = 0; i <= FrozenScene::kSettle; ++i) CHECK(!f.hold(true, screen, w, h, rev, false));
+        CHECK(f.hold(true, screen, w, h, rev, false));
+    };
+    for (int i = 0; i < 10; ++i) CHECK(!f.hold(false, 1, 800, 600, 0, false));   // playing
+    settle(2, 800, 600, 0);
+    settle(2, 1024, 600, 0);   // resized
+    settle(2, 1024, 768, 0);
+    settle(2, 1024, 768, 1);   // gear or settings
+    settle(3, 1024, 768, 1);   // pause to backpack
+    CHECK(!f.hold(true, 3, 1024, 768, 1, true));   // textures still streaming
+    CHECK(!f.hold(true, 3, 1024, 768, 1, false));
+    CHECK(!f.hold(false, 1, 1024, 768, 1, false));   // resume
+}
+
+TEST(capture_gpu_samples_are_told_apart_by_frame) {
+    std::vector<gputiming::Sample> s;
+    for (size_t i = 0; i < 240; ++i)
+        if (i != 100) s.push_back({i, i == 239 ? 50.0 : double(240 - i)});
+    const auto r = gputiming::classify(s, 30, 240);
+    CHECK(r.warmup == 30 && r.ordinary.size() == 208 && r.missing == 1 && r.exported == 50.0);
+    CHECK(std::is_sorted(r.ordinary.begin(), r.ordinary.end()));
+    CHECK(gputiming::classify({}, 0, 1).missing == 0 && gputiming::classify({}, 0, 1).exported < 0);
 }
 
 TEST(prop_detail_is_stable_through_jitter_and_cell_crossings) {

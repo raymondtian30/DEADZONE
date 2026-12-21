@@ -45,6 +45,7 @@
 #include "FirstPerson.h"
 #include "ShadowPlan.h"
 #include "WorldGroups.h"
+#include "FrozenScene.h"
 
 #include <algorithm>
 #include <chrono>
@@ -106,6 +107,22 @@ void syncWorld(Game* game, platform::OgreWorld* world, bool gameView) {
     double r0 = 0, r1 = 1, vignette = 0;
     if (!gameView || !game->screenVignette(r0, r1, vignette)) vignette = 0;
     world->setVignette(float(r0), float(r1), float(vignette));
+}
+
+// #1147: compositor execution bits. A frozen frame runs only the passes that carry kPresentPass.
+constexpr Ogre::uint8 kPresentPass = 0x01, kScenePass = 0x02;
+
+// #1147: before each frame, keep the resident scene frame or bring the world up to date and draw it again.
+// Returns true when the scene is drawn.
+bool prepareScene(FrozenScene& frozen, const platform::GameUi* ui, Ogre::Root& root, Ogre::Window& target,
+                  Ogre::CompositorWorkspace& workspace, Game* game, platform::OgreWorld* world, bool mustDraw = false) {
+    auto* texture = target.getTexture();
+    const bool hold = ui && frozen.hold(ui->sceneFreezable() && !mustDraw, ui->screenId(), texture->getWidth(),
+                                        texture->getHeight(), ui->sceneRevision(),
+                                        !root.getRenderSystem()->getTextureGpuManager()->isDoneStreaming());
+    workspace.setExecutionMask(hold ? kPresentPass : kPresentPass | kScenePass);
+    if (!hold) syncWorld(game, world, !ui || ui->showsGameView());
+    return !hold;
 }
 
 // W02: every layout's level, uploaded and read back from OGRE's own objects, against the game's mesh.
@@ -370,7 +387,7 @@ bool checkWalk(Audio& audio, Ogre::Root& root, platform::OgreWorld& world, int l
 
 void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
                 Ogre::Window& target, MetalCanvasPass& canvas, int shadowSplits, bool exerciseFailedExport,
-                Game* game = nullptr, platform::OgreWorld* world = nullptr) {
+                Ogre::CompositorWorkspace& workspace, Game* game, platform::OgreWorld* world) {
     using Clock = std::chrono::steady_clock;
     platform::MetalScreenshots capture(root, target);
     platform::StbImages images;
@@ -378,6 +395,8 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
     std::vector<double> wall;
     std::vector<int> scales;
     double cpuMs = 0;
+    FrozenScene frozen;
+    int sceneFrames = 0;
     std::size_t firstHalfAllocations = 0;
     const size_t downloadsBefore = platform::MetalScreenshots::downloads();
     auto previous = Clock::now();
@@ -397,10 +416,11 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             const double dt = launch.fixedStep ? 1.0 / 60 : std::min(.05, std::chrono::duration<double>(start - previous).count());
             previous = start;
             if (ui) ui->advanceCapture(launch, frame, dt);
-            syncWorld(game, world, !ui || ui->showsGameView());
             std::optional<platform::Image> image;
             const bool last = frame == launch.screenshotFrames - 1;
             const bool badPath = exerciseFailedExport && frame == launch.screenshotFrames - 2;
+            // The exported frame is always drawn: textures may have finished streaming since the last one.
+            sceneFrames += prepareScene(frozen, ui, root, target, workspace, game, world, last);
             {
                 PERF_SCOPE("render (Metal+swap)");
                 if (last || badPath) {
@@ -429,14 +449,18 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
                 const bool ok = images.writePng(launch.screenshotPath, *image);
                 platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
                 if (launch.perf) {   // F07e: GPU time per frame (whole command buffer), warmed frames
-                    auto ms = canvas.takeGpuFrameMs();
-                    ms.erase(ms.begin(), ms.begin() + std::min(ms.size(), size_t(warmup)));
+                    const auto r = gputiming::classify(canvas.takeGpuFrames(), size_t(warmup), size_t(frame) + 1);
+                    const auto& ms = r.ordinary;
                     if (!ms.empty()) {
-                        std::sort(ms.begin(), ms.end());
                         std::cout << "GPU frame ms: median " << ms[ms.size() / 2] << ", p95 " << ms[ms.size() * 95 / 100]
                                   << " over " << ms.size() << " frames (" << shadowSplits << " shadow splits)\n";
                     }
+                    std::cout << "GPU command-buffer spans: " << r.warmup << " warm-up, " << ms.size() << " ordinary, "
+                              << r.missing << " incomplete; export ";
+                    if (r.exported < 0) std::cout << "incomplete\n";
+                    else std::cout << r.exported << " ms\n";
                 }
+                std::cout << "Scene frames drawn " << sceneFrames << " of " << frame + 1 << '\n';
                 if (world)   // F07b: the screen vignette's buffer, made once, rewritten only when it changes
                     std::cout << "Vignette buffers " << world->vignetteBuilds() << ", frame copies written "
                               << world->vignetteUploads() << '\n';
@@ -555,10 +579,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
             window->setNumPasses(1);
             auto* clear = static_cast<Ogre::CompositorPassClearDef*>(window->addPass(Ogre::PASS_CLEAR));
             clear->setAllClearColours(Ogre::ColourValue(0, 0, 0));
+            clear->mExecutionMask = kPresentPass;
         }
         auto* target = node->addTargetPass(lensFrame ? platform::kLensFrame : "WindowRT");
         target->setNumPasses(2);
         auto* world = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
+        world->mExecutionMask = kScenePass;
         world->mShadowNode = shadowNode;
         world->setAllClearColours(Ogre::ColourValue(.10f, .15f, .19f));
         world->setAllLoadActions(Ogre::LoadAction::Clear);
@@ -566,6 +592,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->mStoreActionStencil = Ogre::StoreAction::DontCare;
         world->mLastRQ = firstperson::kQueue;
         auto* held = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
+        held->mExecutionMask = kScenePass;
         held->setAllLoadActions(Ogre::LoadAction::Load);
         held->mLoadActionDepth = Ogre::LoadAction::Clear;
         held->mLoadActionStencil = Ogre::LoadAction::Clear;
@@ -756,6 +783,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->setSky(true);   // F02a
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
+    canvas.setTiming(launch.perf);
     lens::Params fixtureLens;   // --lens-check sets it case by case
     if (lensFrame) {
         // F05: the world frame through the lens while the game view is on screen (otherwise a plain copy).
@@ -772,8 +800,9 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
             [&game, &ui, &diagnostic, camera, governor = SmoothGovernor{},
              previous = std::chrono::steady_clock::now()]() mutable {
                 const auto now = std::chrono::steady_clock::now();
-                const double dt = std::chrono::duration<double>(now - previous).count();
+                double dt = std::chrono::duration<double>(now - previous).count();
                 previous = now;
+                if (dt > .5) dt = 1.0 / 60;   // a gap (#1147: no scene passes while frozen) is not a slow frame
                 if (!diagnostic.empty() || !game || !ui || !ui->showsGameView()) return platform::PostQuality{};
                 // Wall time includes vsync. Allow recovery on a steady 60 Hz display.
                 const bool high = governor.step(dt, game->settings().smoothing, 1.0 / 57) == 2;
@@ -795,7 +824,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     }
     if (launch.screenshotPath) {
         runCapture(launch, ui.get(), root, *target, canvas, shadows.splits, diagnostic == "--hud-recovery",
-                   game.get(), world.get());
+                   *workspace, game.get(), world.get());
         if (diagnostic == "--lensview" && gLensPreview) {   // V08: the picture at tools/lensview's size (--scale)
             const auto image = platform::StbImages().decode(launch.screenshotPath);
             if (!image) throw std::runtime_error("Lens view capture missing");
@@ -876,6 +905,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     applyDisplay();
     bool focused = (SDL_GetWindowFlags(parent) & SDL_WINDOW_INPUT_FOCUS) != 0;
     unsigned lastWidth = 0, lastHeight = 0;
+    FrozenScene frozen;
     for (;;) {
         @autoreleasepool {
             const auto frame = input.poll(ui->bindings());
@@ -898,7 +928,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                 SDL_Delay(16);
                 continue;
             }
-            syncWorld(game.get(), world.get(), ui->showsGameView());
+            prepareScene(frozen, ui.get(), root, *target, *workspace, game.get(), world.get());
             const bool rendered = root.renderOneFrame();
             canvas.rethrowPending();
             if (!rendered) return;

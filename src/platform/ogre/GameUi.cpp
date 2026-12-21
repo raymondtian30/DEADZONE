@@ -75,6 +75,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
             prefs.displayMode = settings::DISPLAY_FULLSCREEN;
         }
         game_.setSettings(prefs);
+        ++sceneRevision_;
         game_.saveSettings();
         return true;  // consume Enter before deployment or a menu selection
     }
@@ -167,7 +168,10 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
     }
     case Screen::Inventory: {
         auto result = inventory_.update(bag_, backpack);
-        if (result != InventoryScreen::Result::None) game_.setBackpackBag(bag_);
+        if (result != InventoryScreen::Result::None) {
+            game_.setBackpackBag(bag_);
+            ++sceneRevision_;   // the gear in hand may have changed
+        }
         if (result == InventoryScreen::Result::Close) screen_ = Screen::Playing;
         return true;
     }
@@ -182,6 +186,7 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
                                  game_.settings().windowResolution != edited.windowResolution;
             volumePreview_.observe(game_.settings(), edited);
             game_.setSettings(edited);
+            ++sceneRevision_;
             if (display || !menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
         } else if (action == MenuAction::Back) {
             game_.saveSettings();
