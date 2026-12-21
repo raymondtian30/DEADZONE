@@ -2,6 +2,7 @@
 #include "TestRunner.h"
 #include "ui/Menus.h"
 #include "ui/InventoryScreen.h"
+#include "core/Gamepad.h"
 #include "platform/GameLaunch.h"
 #include "core/GameVersion.h"
 #include "core/SmithStats.h"
@@ -31,6 +32,21 @@ TEST(key_hint_names_follow_the_bindings) {
     CHECK(keyName(s.keys[settings::ACT_MELEE]) == "3");
     s.rebind(settings::ACT_MEDKIT, 'K');
     CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "K");
+}
+
+// #874: on a controller a prompt names the pad button, and goes back to the key when the keyboard is used.
+TEST(prompts_name_the_pad_button_after_pad_input) {
+    settings::Settings s;
+    CHECK(promptName(s, settings::ACT_RELOAD) == "R");
+    pad::State state;
+    state.connected = true;
+    state.button[pad::FACE_A] = true;
+    pad::reader().next(state, 0.016);
+    CHECK(promptName(s, settings::ACT_RELOAD) == "X");
+    CHECK(promptName(s, settings::ACT_FORWARD) == "LEFT STICK");
+    pad::reader().keyboardMouseUsed();
+    CHECK(promptName(s, settings::ACT_RELOAD) == "R");
+    pad::reader() = pad::Reader();
 }
 
 // Both front ends pick the music from the screen (#558).

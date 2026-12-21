@@ -534,7 +534,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag, const settings::Settings& 
         drawUtilIcon(g, t, inv::utilTypeAt(bag, i), isDragged(r));
     }
     // The belt: three single-item slots (the utility key cycles through them in the mission).
-    label("BELT  (KEY " + keyName(keys.keys[settings::ACT_UTIL1]) + " CYCLES)", kColX[1], L.lowY);
+    label((padPrompts() ? "BELT  (" : "BELT  (KEY ") + promptName(keys, settings::ACT_UTIL1) + " CYCLES)", kColX[1], L.lowY);
     for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
         const Ref r{Kind::Equip, 0, i};
         Rect t;
@@ -600,18 +600,28 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag, const settings::Settings& 
             g.drawString(t, x, y);
             x += g.stringWidth(t) + gapAfter;
         };
-        x += keycap(g, x, y, "DRAG") + 6;
-        text("BOX ONTO MAG: LOAD", 18);
-        x += keycap(g, x, y, "SHIFT") + 3;
-        text("+", 3);
-        x += keycap(g, x, y, "CLICK") + 6;
-        text("TO BELT", 18);
-        x += keycap(g, x, y, "RIGHT-CLICK") + 6;
-        text("DROP", 18);
-        x += keycap(g, x, y, keyName(keys.keys[settings::ACT_INVENTORY])) + 3;
-        text("/", 3);
-        x += keycap(g, x, y, "ESC") + 6;
-        text("CLOSE", 0);
+        const bool onPad = padPrompts();
+        if (onPad) {   // the pointer of GameUi (#873): A is its left button, X its right
+            x += keycap(g, x, y, "HOLD A") + 6;
+            text("DRAG BOX ONTO MAG: LOAD", 18);
+            x += keycap(g, x, y, "X") + 6;
+            text("DROP", 18);
+            x += keycap(g, x, y, "B") + 6;
+            text("CLOSE", 0);
+        } else {
+            x += keycap(g, x, y, "DRAG") + 6;
+            text("BOX ONTO MAG: LOAD", 18);
+            x += keycap(g, x, y, "SHIFT") + 3;
+            text("+", 3);
+            x += keycap(g, x, y, "CLICK") + 6;
+            text("TO BELT", 18);
+            x += keycap(g, x, y, "RIGHT-CLICK") + 6;
+            text("DROP", 18);
+            x += keycap(g, x, y, keyName(keys.keys[settings::ACT_INVENTORY])) + 3;
+            text("/", 3);
+            x += keycap(g, x, y, "ESC") + 6;
+            text("CLOSE", 0);
+        }
     }
 
     // The hovered item's tooltip.

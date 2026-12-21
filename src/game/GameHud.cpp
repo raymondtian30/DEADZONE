@@ -105,7 +105,7 @@ std::string Game::keyHintText() const {
     // Follows the player's keybinds (Settings > KEYBINDS). Key, then what it does in capitals, as every HUD prompt (#1152).
     using namespace settings;
     const Settings& s = settings_;
-    auto k = [&](Action a) { return keyName(s.keys[a]); };
+    auto k = [&](Action a) { return promptName(s, a); };
     return k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " WEAPON  " + k(ACT_MELEE) + " MELEE  " + k(ACT_UTIL1) + " UTILITY  "
             + k(ACT_MEDKIT) + " MEDKIT  " + k(ACT_INVENTORY) + " BACKPACK  " + k(ACT_FIRE_MODE) + " FIRE MODE  " + k(ACT_RELOAD)
             + " RELOAD  " + k(ACT_INTERACT) + " DOOR  " + k(ACT_LASER) + " LASER  " + k(ACT_FLASHLIGHT) + " LIGHT  " + k(ACT_JUMP)
@@ -351,7 +351,8 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
             hudText(g, "HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
         } else {
             hudPill(g, cxp - 100, HEIGHT / 2 + 52, 200, 44, 17);
-            hudText(g, "CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
+            const std::string use = padPrompts() ? promptName(settings_, settings::ACT_FIRE) + "  TO USE" : std::string("CLICK TO USE");
+            hudText(g, use, cxp - g.stringWidth(use) / 2, HEIGHT / 2 + 64, RGBA(120, 230, 140));
             // With the kit in hand you look yourself over: a rough word, not a number.
             const char* w = injury::woundWord(player.health);
             hudText(g, w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84, RGBA(255, 255, 255, 220));
@@ -515,7 +516,7 @@ void Game::drawStatusCard(Canvas& g) {
     } else if (magNow == 0) {
         hudFont(g);
         g.setColor(pal::Yellow);
-        const std::string prompt = "PRESS " + keyName(settings_.keys[settings::ACT_RELOAD]);
+        const std::string prompt = "PRESS " + promptName(settings_, settings::ACT_RELOAD);
         if (g.stringWidth(prompt) > cardW - 28) smallFont(g);
         g.drawString(prompt, cardX + (cardW - g.stringWidth(prompt)) / 2, cardY + cardH - 11);
     }
@@ -574,7 +575,7 @@ void Game::drawStatusCard(Canvas& g) {
             g.drawRoundRect(x, y0, boxW, boxH, 8, 8);
             g.setFont(12, true);
             g.setColor(fade(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 245)));
-            g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
+            g.drawString(promptName(settings_, kKeys[i]), x + 7, y0 + 15);
             g.setFont(11, false);
             g.setColor(fade(RGBA(255, 255, 255, empty ? 110 : 240)));
             name = textfit::fit(name, boxW - 14, [&](const std::string& s) { return g.stringWidth(s); });
@@ -702,7 +703,7 @@ void Game::drawMinimap(Canvas& g) const {
 
     g.setColor(RGBA(255, 255, 255, 120));
     g.setFont(11, false);
-    const std::string mapKey = keyShort(settings_.keys[settings::ACT_BIG_MAP]);
+    const std::string mapKey = promptName(settings_, settings::ACT_BIG_MAP, true);
     g.drawString(mapKey, mapX + mapWidth - 6 - g.stringWidth(mapKey), mapY + 14);
 
     // Player.
@@ -816,7 +817,7 @@ void Game::drawBigMap(Canvas& g) const {
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
-    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + "  CLOSE MAP", x + 14, y + h - 12);
+    g.drawString(promptName(settings_, settings::ACT_BIG_MAP) + "  CLOSE MAP", x + 14, y + h - 12);
     const std::string name = "MAP: " + mapName + (levelKind != 0 ? "  -  " + levelName : std::string());
     g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
 }
@@ -957,7 +958,7 @@ void Game::drawScopeReadouts(Canvas& g) const {
         g.setColor((breathHeld ? RGBA(120, 220, 140) : RGBA(255, 255, 255)).withAlpha(static_cast<int>(180 * k)));
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75 * std::max(0.0, breathLeft / 3.0), 5, 3, 3);
         g.setFont(11, false);
-        hudText(g, keyName(settings_.keys[settings::ACT_SPRINT]) + "  STEADY", cx + 178, cy + 38,
+        hudText(g, promptName(settings_, settings::ACT_SPRINT) + "  STEADY", cx + 178, cy + 38,
                 RGBA(255, 255, 255, static_cast<int>(190 * k)));
     }
 }

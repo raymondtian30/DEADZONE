@@ -21,6 +21,11 @@ uiease::HoverSet& menuHover();
 
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
+// The player is on a controller (#874): the last input came from it.
+bool padPrompts();
+// What a prompt calls `action`: its pad button while the player is on a controller, otherwise its key (keyName, or
+// keyShort with `brief`). Movement on a pad is the left stick.
+std::string promptName(const settings::Settings& s, int action, bool brief = false);
 // A loadout stat bar compared with the equipped gun (#88): base is the bar drawn in the stat's colour (the equipped
 // value when comparing), gain / loss the green / red part on top, points the shown value 0..100, delta its difference.
 // ref < 0: no comparison.

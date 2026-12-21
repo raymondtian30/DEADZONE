@@ -34,6 +34,8 @@ private:
     Screen screen_, settingsFrom_ = Screen::Menu;
     PauseMenu pause_;
     DebriefMenu debrief_;
+    void drivePadPointer(InputFrame& frame);
+    float pointerX_ = 0, pointerY_ = 0;   // the controller's menu pointer (#873)
     BackdropPreview preview_;                    // a change of map waits until browsing stops (#202)
     MenuLoad pendingLoad_ = MenuLoad::None;      // built next frame, after a LOADING frame
     bool loadingShot_ = false;                   // --loading capture

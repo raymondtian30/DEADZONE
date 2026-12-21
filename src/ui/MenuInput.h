@@ -86,8 +86,22 @@ inline Vector2 pointerPosition() { return {frame.pointerX, frame.pointerY}; }
 inline Vector2 GetMouseDelta() { return {frame.pointerDx, frame.pointerDy}; }
 inline float GetMouseWheelMove() { return frame.wheel; }
 inline bool IsKeyDown(int key) { return frame.down.count(key); }
+// A controller is moving a pointer over the menu (GameUi, #873): A clicks where it is instead of pressing ENTER,
+// and only the D-pad moves the focus (the left stick moves the pointer).
+inline bool padPointer = false;
+inline bool padMenuKey(int key) {
+    if (padPointer) {
+        const pad::Reader& r = pad::reader();
+        if (key == KEY_ENTER) return false;
+        if ((key == KEY_UP && !r.down(pad::DPAD_UP)) || (key == KEY_DOWN && !r.down(pad::DPAD_DOWN)) ||
+            (key == KEY_LEFT && !r.down(pad::DPAD_LEFT)) || (key == KEY_RIGHT && !r.down(pad::DPAD_RIGHT))) {
+            return false;
+        }
+    }
+    return pad::reader().menuKeyPressed(key);
+}
 inline bool IsKeyPressed(int key) {
-    return pad::reader().menuKeyPressed(key) || std::find(frame.pressedCodes.begin(), frame.pressedCodes.end(), key) != frame.pressedCodes.end();
+    return padMenuKey(key) || std::find(frame.pressedCodes.begin(), frame.pressedCodes.end(), key) != frame.pressedCodes.end();
 }
 inline int GetKeyPressed() {
     while (nextKey < frame.pressedCodes.size()) {

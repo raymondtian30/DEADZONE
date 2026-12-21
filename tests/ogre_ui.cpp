@@ -1,5 +1,6 @@
 // Headless lifetime checks for the Metal GameUi: profile saving on teardown and focus loss (P17a, P17b).
 #include "platform/ogre/GameUi.h"
+#include "ui/MenuInput.h"
 #include "TestRunner.h"
 #include <cmath>
 #include <cstdio>
@@ -273,6 +274,44 @@ TEST(one_key_never_throws_a_lost_run_away) {
     CHECK(ui.update(press, kSize));
     CHECK(ui.playing());
     CHECK(!game.playerDead());
+}
+
+// #873: past the map tab a controller's A clicks under the pointer; it is not ENTER, which would deploy.
+TEST(a_pad_points_and_clicks_on_the_loadout_tab_instead_of_deploying) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    platform::GameLaunch launch;
+    platform::GameUi ui(audio, game, launch);
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    frame.pointerX = frame.pointerY = 5;
+    pad::State state;
+    state.connected = true;
+    auto step = [&] {
+        pad::reader().next(state, frame.dt);
+        CHECK(ui.update(frame, kSize));
+    };
+    step();
+    state.button[pad::RB] = true;   // next tab: the loadout
+    step();
+    state.button[pad::RB] = false;
+    step();
+    CHECK(menuInput::padPointer);
+    state.axis[pad::LEFT_X] = 1;
+    for (int i = 0; i < 10; ++i) step();
+    CHECK(menuInput::frame.pointerX > 50);
+    state.axis[pad::LEFT_X] = 0;
+    state.button[pad::FACE_A] = true;
+    step();
+    CHECK(!ui.playing());
+    CHECK(menuInput::IsMouseButtonPressed(menuInput::MOUSE_BUTTON_LEFT));
+    CHECK(!menuInput::IsKeyPressed(menuInput::KEY_ENTER));
+    state.button[pad::FACE_A] = false;
+    step();
+    CHECK(!ui.playing());
+    pad::reader() = pad::Reader();
+    menuInput::padPointer = false;
 }
 
 // Third person: holding the orbit binding swings the camera, not the player (#557); without it the look turns him.

@@ -168,6 +168,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
         }
     };
 
+    bool desk = false;   // the keyboard or mouse was used this frame: prompts go back to keys (#874)
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) frame.closeRequested = true;
@@ -224,6 +225,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
         case SDL_KEYUP:
             if (event.key.windowID != id_ || event.key.repeat) break;
             if (event.key.keysym.sym == SDLK_ESCAPE && event.type == SDL_KEYDOWN) frame.escapePressed = true;
+            desk = true;
             change(keyCode(event.key.keysym.sym), event.type == SDL_KEYDOWN);
             break;
         case SDL_MOUSEBUTTONDOWN:
@@ -231,6 +233,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
             if (event.button.windowID != id_) break;
             pointerX_ = event.button.x;
             pointerY_ = event.button.y;
+            desk = true;
             change(buttonCode(event.button.button), event.type == SDL_MOUSEBUTTONDOWN);
             break;
         case SDL_MOUSEMOTION:
@@ -243,6 +246,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
                 frame.lookX += event.motion.xrel;
                 frame.lookY += event.motion.yrel;
             }
+            desk = desk || (!discardMotion_ && (event.motion.xrel != 0 || event.motion.yrel != 0));
             discardMotion_ = false;
             break;
         case SDL_MOUSEWHEEL:
@@ -258,6 +262,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
     auto& reader = pad::reader();
     reader.configureSticks(bindings);
     reader.next(controllerState_, dt, bindings.padKeys);
+    if (desk) reader.keyboardMouseUsed();
     for (int a = 0; a < settings::ACTION_COUNT; ++a) {
         frame.pressed[a] |= reader.actionPressed(a);
         frame.released[a] |= reader.actionReleased(a);

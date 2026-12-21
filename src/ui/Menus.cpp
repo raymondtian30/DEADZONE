@@ -1385,7 +1385,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         centered(g, "RESET VIEW", kSmithStageX + kSmithStageW - 85, 240);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 110));
-        centered(g, "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
+        centered(g, padPrompts() ? "X + STICK TURN    Y + STICK MOVE    RIGHT STICK ZOOM" : "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
     }
     const bool rails = true;   // every gun wears the rails
     g.setClip(kSmithStageX + 4, 256, kSmithStageW - 8, 430);   // a zoomed or moved gun stays inside its stage
@@ -1460,7 +1460,9 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
     {
         // What to do, in words.
-        const std::string hint = "CLICK A DOT TO FIT A PART. CLICK A FITTED PART FOR FINISHES OR TO REMOVE IT. DRAG IT ALONG ITS RAIL.";
+        const std::string hint = padPrompts()
+                ? "A ON A DOT FITS A PART. A ON A FITTED PART: FINISHES OR REMOVE. HOLD A TO SLIDE IT ALONG ITS RAIL."
+                : "CLICK A DOT TO FIT A PART. CLICK A FITTED PART FOR FINISHES OR TO REMOVE IT. DRAG IT ALONG ITS RAIL.";
         const RGBA hintCol(255, 255, 255, 150);
         g.setFont(11, true);
         g.setColor(hintCol);
@@ -2075,7 +2077,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     const int* bound = game.settings().keys;
     auto ks = [&](std::initializer_list<settings::Action> acts) {
         std::string s;
-        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + keyShort(bound[a]);
+        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + promptName(game.settings(), a, true);
         return s;
     };
     std::string move;
@@ -2085,12 +2087,13 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
     if (move.size() != 4) {
         move = "MOVE KEYS";   // not four single letters: the names would not fit
     }
+    const bool onPad = padPrompts();
     const std::string keys[10][2] = {
-        {move + " / MOUSE", "MOVE / LOOK"}, {ks({ACT_SPRINT, ACT_CROUCH}), "SPRINT / CROUCH"},
+        {onPad ? std::string("L STICK / R STICK") : move + " / MOUSE", "MOVE / LOOK"}, {ks({ACT_SPRINT, ACT_CROUCH}), "SPRINT / CROUCH"},
         {ks({ACT_FIRE, ACT_AIM}), "FIRE / AIM"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "PRIMARY / SECONDARY"},
         {ks({ACT_MELEE, ACT_UTIL1}), "MELEE / UTILITY"}, {ks({ACT_MEDKIT, ACT_FIRE}), "MEDKIT / USE"},
         {ks({ACT_INTERACT}), "OPEN DOOR / PICK UP"}, {ks({ACT_INVENTORY}), "BACKPACK"},
-        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "LASER / LIGHT / NVG"}, {"ESC", "PAUSE"},
+        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "LASER / LIGHT / NVG"}, {onPad ? "MENU" : "ESC", "PAUSE"},
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
@@ -2231,7 +2234,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
             centered(g, "RANK " + std::to_string(prog::requiredRank(prog::BACKPACK, i)), kColC + 130 + i * kPackChipStep + kPackChipW / 2.0, kPackY + 15);
         }
     }
-    label(("MEDKITS (" + keyName(game.settings().keys[settings::ACT_MEDKIT]) + ")").c_str(), kMedkitY);
+    label(("MEDKITS (" + promptName(game.settings(), settings::ACT_MEDKIT) + ")").c_str(), kMedkitY);
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         chip(kColC + 130 + i * 56, kMedkitY, 50, std::to_string(i), kit_.medkits == i, hoverMedkit_ == i);
     }
@@ -2319,8 +2322,8 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.setFont(11, false);
         const auto add = pack::utilityAdd(kit_, i);
         std::string hint = add == pack::UtilityAdd::PackFull ? "PACK FULL"
-                         : add == pack::UtilityAdd::AtLimit ? "AT LIMIT" : "CLICK +1";
-        if (sel) hint += "   RIGHT-CLICK -1";
+                         : add == pack::UtilityAdd::AtLimit ? "AT LIMIT" : padPrompts() ? "A +1" : "CLICK +1";
+        if (sel) hint += padPrompts() ? "   X -1" : "   RIGHT-CLICK -1";
         g.setColor(add == pack::UtilityAdd::Available ? RGBA(255, 255, 255, hot ? 200 : 140) : kGold);
         g.drawString(hint, kColR + 120 + g.stringWidth(cnt) + 10, y + kUtilH - 6);
         if (!profile.unlocked(prog::UTIL, i)) {
@@ -2331,7 +2334,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     // ---- melee ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("MELEE  (KEY " + keyName(game.settings().keys[settings::ACT_MELEE]) + " IN MISSION)", kColR, kMeleeY - 10);
+    g.drawString(std::string(padPrompts() ? "MELEE  (" : "MELEE  (KEY ") + promptName(game.settings(), settings::ACT_MELEE) + " IN MISSION)", kColR, kMeleeY - 10);
     for (int i = 0; i < MELEE_COUNT; i++) {
         const double x = kColR + (i % 2) * (kMeleeW + 8);
         const double y = kMeleeY + (i / 2) * kMeleeStep;
@@ -2536,7 +2539,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double /*time*/, const Profile& profi
 
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("NIGHT VISION  (" + keyName(game.settings().keys[settings::ACT_NVG]) + " IN MISSION)", kCharX, 544);
+    g.drawString("NIGHT VISION  (" + promptName(game.settings(), settings::ACT_NVG) + " IN MISSION)", kCharX, 544);
     for (int i = 0; i < cosmetics::kNvgCount; i++) {
         const cosmetics::NvgDef& n = cosmetics::nvg(i);
         const double y = kNvgY + i * kNvgStep;
@@ -3134,6 +3137,13 @@ bool SettingsMenu::keyLayoutFits() {
 }
 
 const char* menuFooterHint(int tab) {
+#ifdef DEADZONE_METAL_CANVAS
+    // On a controller (#873): past the map tab the left stick moves a pointer (platform/ogre/GameUi.cpp).
+    if (padPrompts()) {
+        return tab == 0 ? "RB  NEXT PAGE      A  DEPLOY      B  QUIT"
+                        : "RB  NEXT PAGE    LEFT STICK  POINT    A  CLICK    X  RIGHT CLICK    RIGHT STICK  SCROLL    B  QUIT";
+    }
+#endif
     return tab <= 1 ? "TAB  NEXT PAGE      ENTER  DEPLOY      ESC  QUIT"
                     : "TAB  NEXT PAGE      CLICK THE DEPLOY BUTTON      ESC  QUIT";
 }
@@ -3164,6 +3174,19 @@ int effectBar(const std::string& label) {
     if (label == "WALKING SPEED") return smith::MOBILITY;
     if (label == "REPORT" || label == "MUZZLE FLASH") return smith::STEALTH;
     return -1;   // MAGAZINE and ZOOM: no bar shows them
+}
+
+bool padPrompts() { return pad::reader().lastInputWasGamepad(); }
+
+std::string promptName(const settings::Settings& s, int action, bool brief) {
+    if (padPrompts()) {
+        if (action == settings::ACT_FORWARD || action == settings::ACT_BACK || action == settings::ACT_LEFT ||
+            action == settings::ACT_RIGHT) {
+            return "LEFT STICK";
+        }
+        return pad::codeName(s.padKeys[action]);
+    }
+    return brief ? keyShort(s.keys[action]) : keyName(s.keys[action]);
 }
 
 std::string keyName(int code) {
@@ -3516,7 +3539,8 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    centered(g, "TAB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      ESC  BACK", WIDTH / 2.0, HEIGHT - 12);
+    centered(g, padPrompts() ? "RB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      B  BACK"
+                         : "TAB  PAGE      UP / DOWN  PICK      LEFT / RIGHT  CHANGE      ESC  BACK", WIDTH / 2.0, HEIGHT - 12);
 }
 
 MenuAction SettingsMenu::updateKeys(Settings& s) {
