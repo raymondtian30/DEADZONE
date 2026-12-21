@@ -4,6 +4,7 @@
 #include "core/Parallel.h"
 #include "core/SoundTravel.h"
 #include "game/Game.h"
+#include "game/StepEcho.h"
 #include "world/Materials.h"
 
 using namespace cfg;
@@ -633,7 +634,18 @@ void Game::playerStepSound(double volumeScale, double pitchScale) {
     double vol = player.crouched ? 0.07 : player.sprinting ? 0.3 : 0.15;
     vol *= surfaceLoudness(s) * volumeScale;
     const double pitch = ((player.crouched ? 0.9 : player.sprinting ? 1.06 : 1.0) + fxRand.nextDouble() * 0.12) * pitchScale;
-    playLocal(pick(stepBank(sfx.stepsOn, sfx.steps, s)), vol, pitch);
+    const SampleId id = pick(stepBank(sfx.stepsOn, sfx.steps, s));
+    playLocal(id, vol, pitch);
+    // The room answers faintly off a hard floor (#10): re-read the space at most every half second, not every step.
+    if (stepSpaceT_ <= 0 || timeNow < stepSpaceT_ - 0.5 || timeNow >= stepSpaceT_) {
+        stepSpace_ = shotSpace();
+        stepSpaceT_ = timeNow + 0.5;
+    }
+    const shotspace::StepEcho echo = shotspace::stepEcho(stepSpace_, s);
+    if (echo.level > 0 && audio.valid(id)) {
+        const double delay = echo.delay + (fxRand.nextDouble() - 0.5) * 0.008;
+        pendingSounds_.push_back({id, delay, vol * echo.level, pitch * 0.98});
+    }
 }
 
 // Enemy footsteps, louder when running. Only a few per short window so a

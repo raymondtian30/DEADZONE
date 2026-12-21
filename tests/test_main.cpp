@@ -62,6 +62,7 @@
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
+#include "game/StepEcho.h"
 #include "game/WorldEffects.h"
 #include "game/WorldSprites.h"
 #include "game/HeliMesh.h"
@@ -1976,6 +1977,26 @@ TEST(distant_sound_arrives_late_and_loses_its_highs) {
     CHECK(delaySeconds(200 * kUnitsPerMetre) < delaySeconds(400 * kUnitsPerMetre));
     CHECK(!airMuffled(50 * kUnitsPerMetre));
     CHECK(airMuffled(200 * kUnitsPerMetre));
+}
+
+// Player footsteps get a faint early reflection from Hall, Canyon and hard open ground (#10), never from soft floors.
+TEST(footsteps_echo_only_in_resonant_spaces) {
+    using namespace shotspace;
+    CHECK(stepEcho(Space::Tight, Surface::Concrete).level == 0);
+    CHECK(stepEcho(Space::Room, Surface::Concrete).level == 0);
+    CHECK(stepEcho(Space::Hall, Surface::Concrete).level > 0);
+    CHECK(stepEcho(Space::Hall, Surface::Concrete).delay > 0);
+    CHECK(stepEcho(Space::Canyon, Surface::Concrete).delay > stepEcho(Space::Hall, Surface::Concrete).delay);
+    for (Space s : {Space::Tight, Space::Room, Space::Hall, Space::Open, Space::Canyon}) {
+        CHECK(stepEcho(s, Surface::Carpet).level == 0);   // carpet always swallows the reflection
+        CHECK(stepEcho(s, Surface::Grass).level == 0);
+    }
+    // Open ground only answers off hard flooring: concrete, tile and metal, not gravel or wood.
+    CHECK(stepEcho(Space::Open, Surface::Concrete).level > 0);
+    CHECK(stepEcho(Space::Open, Surface::Tile).level > 0);
+    CHECK(stepEcho(Space::Open, Surface::Metal).level > 0);
+    CHECK(stepEcho(Space::Open, Surface::Gravel).level == 0);
+    CHECK(stepEcho(Space::Open, Surface::Wood).level == 0);
 }
 
 TEST(no_shooting_through_walls) {
