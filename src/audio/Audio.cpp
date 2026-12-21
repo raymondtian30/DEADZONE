@@ -195,6 +195,7 @@ struct Audio::Impl {
     // Declared before the jobs so it outlives them.
     std::atomic<bool> cancelJobs{false};
     std::future<std::vector<int16_t>> musicJob[music::LAYER_COUNT];
+    bool musicFailed[music::LAYER_COUNT] = {};   // build failed: do not re-synthesise it on every setMusic call
     std::future<std::vector<int16_t>> stingJob[music::STING_COUNT];   // (the stingers too)
     std::vector<int16_t> stingData[music::STING_COUNT];
     int stingRequests[music::STING_COUNT] = {};
@@ -399,6 +400,9 @@ void Audio::update() {
         std::future<std::vector<int16_t>>& job = impl_->musicJob[l];
         if (!b.built && job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             buildMusic(l, job.get());
+            if (!b.built) {
+                impl_->musicFailed[l] = true;
+            }
         }
         if (b.built) {
             b.target = impl_->musicWanted[l] * impl_->channelVol[audiomix::CH_MUSIC];
@@ -1129,7 +1133,7 @@ void Audio::setMusic(int layer, float volume) {
         return;
     }
     for (int l = 0; l < music::LAYER_COUNT; l++) {   // the first call starts every layer (update() picks them up)
-        if (!impl_->music[l].built && !impl_->musicJob[l].valid()) {
+        if (!impl_->music[l].built && !impl_->musicFailed[l] && !impl_->musicJob[l].valid()) {
             impl_->musicJob[l] = std::async(std::launch::async, synthMusic, l, Impl::kMusicOverlap, &impl_->cancelJobs);
         }
     }
