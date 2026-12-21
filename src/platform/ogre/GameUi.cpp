@@ -176,8 +176,10 @@ bool GameUi::updateScreens(InputFrame frame, const WindowSize& size) {
         break;
     case Screen::Settings: {
         auto edited = game_.settings();
-        action = settings_.update(edited);
-        if (action == MenuAction::SettingsChanged) {
+        action = settings_.update(edited, &game_.profile());
+        if (action == MenuAction::ProfileChanged) {
+            game_.requestProfileSave();
+        } else if (action == MenuAction::SettingsChanged) {
             const bool display = game_.settings().displayMode != edited.displayMode ||
                                  game_.settings().windowResolution != edited.windowResolution;
             volumePreview_.observe(game_.settings(), edited);

@@ -593,8 +593,10 @@ int main(int argc, char** argv) {
                 }
                 case Screen::Settings: {
                     settings::Settings edited = game.settings();
-                    MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited);
-                    if (a == MenuAction::SettingsChanged) {
+                    MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited, &game.profile());
+                    if (a == MenuAction::ProfileChanged) {
+                        game.requestProfileSave();
+                    } else if (a == MenuAction::SettingsChanged) {
                         volumePreview.observe(game.settings(), edited);
                         if (settingsFrom == Screen::Paused && platform::settingsChangePicture(game.settings(), edited)) {
                             dropStill();   // the paused picture is drawn again with the new look

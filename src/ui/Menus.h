@@ -303,7 +303,7 @@ private:
 // reports SettingsChanged while it moves, Back when the player leaves.
 class SettingsMenu {
 public:
-    MenuAction update(settings::Settings& s);
+    MenuAction update(settings::Settings& s, Profile* profile = nullptr);
     void draw(Canvas& g, const settings::Settings& s) const;
     static bool keyLayoutFits();
     static int pageCount();        // the settings come on pages picked by tabs (#98)

@@ -2852,7 +2852,7 @@ namespace {
 
 using settings::Settings;
 
-enum class RowKind { Slider, Choice };
+enum class RowKind { Slider, Choice, Action };
 
 struct SettingsRow {
     const char* label;
@@ -2869,7 +2869,7 @@ constexpr int kSettingsPages = sizeof(kPageNames) / sizeof(kPageNames[0]);
 constexpr int kSettingsSections = sizeof(kSectionNames) / sizeof(kSectionNames[0]);
 static_assert(sizeof(kSectionPage) / sizeof(kSectionPage[0]) == kSettingsSections);
 
-enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND,
+enum Row { R_SENS, R_AIM, R_VERT, R_PAD, R_LOOK_DEAD, R_MOVE_DEAD, R_CURVE, R_PAD_INVERT, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_EFFECTS, R_AMBIENCE, R_WEATHER, R_VOICE, R_UI, R_MUSIC, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_REPLAY_TIPS,
     R_DISPLAY_MODE, R_WINDOW_RESOLUTION,
     R_COUNT };
 
@@ -2907,6 +2907,7 @@ constexpr SettingsRow kRows[R_COUNT] = {
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
     {"COLOR BLIND PALETTE", RowKind::Choice, settings::CB_COUNT, 2},
+    {"REPLAY TIPS", RowKind::Action, 0, 2},
     {"WINDOW MODE", RowKind::Choice, settings::DISPLAY_MODE_COUNT, 4},
     {"WINDOWED RESOLUTION", RowKind::Choice, settings::kWindowResolutionCount, 4},
 };
@@ -3260,7 +3261,7 @@ int SettingsMenu::pageCount() { return kSettingsPages; }
 int SettingsMenu::pageOfRow(int row) { return row >= 0 && row < R_COUNT ? rowPage(row) : -1; }
 int SettingsMenu::rowCount() { return R_COUNT; }
 
-MenuAction SettingsMenu::update(Settings& s) {
+MenuAction SettingsMenu::update(Settings& s, Profile* profile) {
     if (keysPage_) {
         return updateKeys(s);
     }
@@ -3290,6 +3291,11 @@ MenuAction SettingsMenu::update(Settings& s) {
         focus_ = at;
     }
 
+    // Enter (pad A) presses a focused button row; on any other row it leaves, as Esc does.
+    if (IsKeyPressed(KEY_ENTER) && kRows[focus_].kind == RowKind::Action && rowPage(focus_) == page_ && profile) {
+        profile->replayTips();
+        return MenuAction::ProfileChanged;
+    }
     if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) {
         drag_ = -1;
         return MenuAction::Back;
@@ -3312,6 +3318,11 @@ MenuAction SettingsMenu::update(Settings& s) {
             const bool coarse = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
             const double step = sliderStep(focus_) * (coarse ? 10 : 1) / (sliderMax(focus_) - sliderMin(focus_));
             setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * step);
+        } else if (kRows[focus_].kind == RowKind::Action) {
+            if (profile) {
+                profile->replayTips();
+                return MenuAction::ProfileChanged;
+            }
         } else {
             const int n = kRows[focus_].options;
             setChoice(s, focus_, (choiceValue(s, focus_) + dir + n) % n);
@@ -3350,6 +3361,11 @@ MenuAction SettingsMenu::update(Settings& s) {
                 if (m.x >= kControlX - 12 && m.x <= kControlX + kTrackW + 12) {
                     drag_ = at;
                 }
+            } else if (kRows[at].kind == RowKind::Action) {
+                if (profile) {
+                    profile->replayTips();
+                    return MenuAction::ProfileChanged;
+                }
             } else {
                 const int n = kRows[at].options;
                 for (int i = 0; i < n; i++) {
@@ -3374,7 +3390,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     for (int row = 0; row < R_COUNT; ++row) {
         const bool changed = kRows[row].kind == RowKind::Slider
             ? sliderRef(before, row) != sliderRef(s, row)
-            : choiceValue(before, row) != choiceValue(s, row);
+            : kRows[row].kind == RowKind::Choice && choiceValue(before, row) != choiceValue(s, row);
         if (changed) return MenuAction::SettingsChanged;
     }
     return released ? MenuAction::SettingsChanged : MenuAction::None;
@@ -3444,6 +3460,12 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
             g.setFont(15, true);
             g.setColor(hot ? kGold : pal::White);
             rightAligned(g, sliderText(s, i), kControlX + kControlW, y + kSetRowH - 5);
+        } else if (kRows[i].kind == RowKind::Action) {
+            g.setColor(hot ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, 28));
+            g.fillRoundRect(kControlX, y, kControlW, kSetRowH, 18, 18);
+            g.setFont(12, true);
+            g.setColor(hot ? RGBA(20, 18, 12) : pal::White);
+            centered(g, "CLEAR", kControlX + kControlW / 2.0, y + kSetRowH - 6);
         } else {
             const int n = kRows[i].options;
             const int cur = choiceValue(s, i);
