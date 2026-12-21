@@ -1943,6 +1943,9 @@ private:
         double t, volume, pitch;
     };
     std::vector<PendingSound> pendingSounds_;
+    // Footstep room acoustics (#10): the space the player is in, re-read at most every half second of timeNow.
+    shotspace::Space stepSpace_ = shotspace::Space::Room;
+    double stepSpaceT_ = 0;   // timeNow when the space is next re-read
     void updatePendingSounds(double dt);
     std::array<float, ambient::BED_COUNT> ambientBedLevels() const;   // the ambient beds for here and now (#169)
     const char* ambientEventName() const;
