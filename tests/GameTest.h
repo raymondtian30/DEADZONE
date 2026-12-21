@@ -1313,7 +1313,6 @@ struct GameTest {
     bool isFree(double x, double y, double m) { return game.isFree(x, y, m); }
     bool walkerFree(double x, double y, double m) const { return game.walkerFree(x, y, m); }
     void rebuildMap() { game.onMapBuilt(); }
-    void rebuildNav() { game.buildNav(); }
     void runAt(double seconds, double fps, const InputState& in) {
         game.setInput(in);
         for (int i = 0; i < static_cast<int>(seconds * fps); i++) {

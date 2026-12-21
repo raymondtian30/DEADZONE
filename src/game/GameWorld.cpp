@@ -427,7 +427,7 @@ bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
             return false;
         }
     }
-    return outdoor(zoneAt(spot.x, spot.y));
+    return nav.componentAt(spot.x, spot.y) == nav.largestComponent() && outdoor(zoneAt(spot.x, spot.y));
 }
 
 // Machine-gun nests for the ground floor: one or two on an open map, one in most sections of a staged map (not
@@ -472,7 +472,6 @@ void Game::buildNests() {
     int cellsBefore = mainCells();
     const int F = bal::NEST_FRONT, S = bal::NEST_SIDE, T = bal::NEST_THICK;
     bool added = false;
-    bool navStale = false;
     for (const auto& reg : regions) {
         const IRect& a = reg.first;
         int navTries = 0;
@@ -516,7 +515,6 @@ void Game::buildNests() {
             }
             buildWallGrid();
             buildNav();
-            navStale = false;
             navTries++;
             // The ground the nest and a soldier's width round it cover is all the walkable area may lose.
             const int c = static_cast<int>(bal::NEST_CLEARANCE);
@@ -529,7 +527,7 @@ void Game::buildNests() {
                 wallTint.resize(base);
                 wallHeight.resize(base);
                 buildWallGrid();
-                navStale = true;
+                buildNav();
                 continue;
             }
             cellsBefore = cellsAfter;
@@ -547,8 +545,6 @@ void Game::buildNests() {
     }
     if (added) {
         onMapBuilt();
-    } else if (navStale) {
-        buildNav();
     }
 }
 
