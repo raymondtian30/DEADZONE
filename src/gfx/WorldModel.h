@@ -14,6 +14,7 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
 
 // The stable texture-layer registry shared by level meshes, including cached upper floors.
 const std::vector<std::string>& texturePaths();
+bool hasPackedSurface(size_t layer);
 
 // W10: a model's own size (x, y, z, in its file's units), loading it if needed. False if it cannot be read.
 bool modelSize(const std::string& file, float out[3]);

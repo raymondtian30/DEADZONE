@@ -19176,6 +19176,59 @@ TEST(ogre_world_dynamic_mesh_follows_a_door_as_it_opens) {
     CHECK_MSG(moved > 1, "door leaf positions changed by %g", moved);
 }
 
+TEST(ogre_scanned_surface_channels_and_bare_plate) {
+    std::vector<uint8_t> xy{128,127,32,255, 64,200,224,255}, rough;
+    matimages::unpackSurface(xy, rough);
+    CHECK(xy[0] == 128 && xy[1] == 128 && xy[4] == 64 && xy[5] == 55);
+    CHECK(rough.size() == 8 && rough[0] == 32 && rough[4] == 224);
+    CHECK(w3d::metalness(w3d::kDiamond) > 0.8f);
+    CHECK(w3d::metalness(w3d::kCorrugated) == 0 && w3d::metalness(w3d::kPlastic) == 0);
+}
+
+TEST(ogre_scan_mirrors_split_shared_corners_and_collapsed_uvs_stay_finite) {
+    w3d::MeshData mesh;
+    mesh.v.resize(5);
+    for (auto& v : mesh.v) v.nz = 1, v.modelTex = 0;
+    mesh.v[1].x = 4, mesh.v[1].v = 1;
+    mesh.v[2].y = 2, mesh.v[2].u = 1;
+    mesh.v[3].y = -2, mesh.v[3].u = 1;
+    mesh.v[4].y = 3;
+    mesh.idx = {0,1,2, 0,3,1, 0,1,4};
+    worldgroups::Stats stats;
+    const auto groups = worldgroups::split(mesh, stats);
+    const auto& g = groups.begin()->second;
+    CHECK(g.idx.size() == 9);
+    for (size_t i = 0; i < g.idx.size(); ++i) {
+        const auto& v = g.verts[g.idx[i]];
+        CHECK(std::abs(v.ty) < 1e-5 && std::abs(v.tx*v.tx + v.tz*v.tz - 1) < 1e-5);
+        if (i < 6) CHECK(v.tz == (i < 3 ? 1 : -1) && v.tw == v.tz);
+    }
+}
+
+TEST(ogre_curved_face_projection_is_translation_invariant) {
+    w3d::MeshData mesh;
+    mesh.v.resize(4);
+    mesh.v[0].x = mesh.v[2].x = 8, mesh.v[0].y = mesh.v[2].y = 6;
+    mesh.v[1].x = 3, mesh.v[1].y = 9.5f;
+    mesh.v[2].z = 5, mesh.v[3].x = 10;
+    for (auto& v : mesh.v) v.mat = w3d::kDiamond, v.nx = v.x/10, v.ny = v.y/10;
+    mesh.idx = {0,1,2, 0,2,3};
+    worldgroups::Stats stats;
+    const auto nearGroups = worldgroups::split(mesh, stats);
+    for (auto& v : mesh.v) v.x += 1024, v.y += 128;
+    const auto farGroups = worldgroups::split(mesh, stats);
+    const auto& a = nearGroups.begin()->second;
+    const auto& b = farGroups.begin()->second;
+    CHECK(a.verts.size() == 6 && b.verts.size() == 6);
+    for (size_t i = 0; i < 6; ++i) {
+        const auto& v = b.verts[b.idx[i]];
+        CHECK(std::abs(v.tx*v.nx + v.ty*v.ny + v.tz*v.nz) < 1e-5);
+        const size_t j = i / 3 * 3;
+        CHECK(std::abs((v.u - b.verts[b.idx[j]].u) -
+                       (a.verts[a.idx[i]].u - a.verts[a.idx[j]].u)) < 1e-5);
+    }
+}
+
 // ---- W04: material UVs, tangents and colours as the OGRE world uploads them (platform/ogre/WorldGroups.h)
 TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     // The legacy fragment shader's T and B for a normal (World3D.cpp main program).
