@@ -24,5 +24,7 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
              bool hatchback = false, bool wrecked = false);
 // Appends src to m turned by angle (about z) and moved to (x, y).
 void placeMesh(w3d::MeshData& m, const w3d::MeshData& src, float x, float y, float angle);
+// A compact pleated/ribbed columnar cactus with curved arms (used in planters and interior pots).
+void ribbedCactus(w3d::MeshData& m, float cx, float cy, float z0, float radius, float height, uint32_t seed);
 
 } // namespace worldmesh

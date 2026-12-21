@@ -47,3 +47,16 @@ Scanned and hand-made models from https://polyhaven.com (CC0 1.0, public domain)
 | drawer_cabinet.mdl | [drawer_cabinet](https://polyhaven.com/a/drawer_cabinet) |
 | old_bed_frame.mdl | [old_bed_frame](https://polyhaven.com/a/old_bed_frame) |
 | sofa_01.mdl | [Sofa_01](https://polyhaven.com/a/Sofa_01) |
+
+## Procedurally generated models (CC0, `tools/generate_natural_props.py`)
+
+| File | Description |
+|---|---|
+| conifer_01.mdl | Spruce/pine conifer with organic bark trunk, concealed stubs, and crossed needle boughs |
+| conifer_02.mdl | Broader mountain fir-pine conifer with spiraled crossed needle boughs |
+| cactus_01.mdl | Two-arm ribbed Saguaro cactus with spine/areole rows |
+| cactus_02.mdl | Three-arm ribbed desert cactus with spine/areole rows |
+| bush_01.mdl | Grounded multi-stem field shrub with crossed foliage cards |
+| bush_02.mdl | Compact multi-stem shrub with crossed foliage cards |
+
+`jacaranda_tree_2_c.png` and `island_tree_02_2_c.png` are regenerated as fuller CC0 compound/broadleaf foliage card atlases by `tools/generate_natural_props.py` (their `.mdl` geometry is unchanged).
