@@ -179,18 +179,16 @@ static bool writeCached(const std::string& path, const platform::Image& image, c
 static bool cacheScanSurface(const std::filesystem::path& source, const std::string& base) {
     const std::string prefix = ogrepaths::textureCache() + "/" + base;
     const std::string xy = prefix + "_xy.png", roughPath = prefix + "_rough.png";
-    std::error_code ec;
-    const auto modified = std::filesystem::last_write_time(source, ec);
-    if (ec) return false;
-    auto current = [&](const std::string& path) {
-        return std::filesystem::last_write_time(path, ec) >= modified && !ec;
-    };
-    if (current(xy) && current(roughPath)) return true;
+    const auto fingerprint = materialcache::fingerprint(source.string());
+    if (fingerprint.empty()) return false;
+    // Bump the revision when unpackSurface changes.
+    const auto key = "scan-v1-" + fingerprint;
+    if (materialcache::hit(xy, key) && materialcache::hit(roughPath, key)) return true;
     auto normal = platform::StbImages().decode(source.string());
     if (!normal) return false;
     platform::Image rough{normal->width, normal->height, {}};
     matimages::unpackSurface(normal->pixels, rough.pixels);
-    return writeCached(xy, *normal) && writeCached(roughPath, rough);
+    return writeCached(xy, *normal, key) && writeCached(roughPath, rough, key);
 }
 
 std::string OgreWorld::paintedPhoto(const std::string& material) {
