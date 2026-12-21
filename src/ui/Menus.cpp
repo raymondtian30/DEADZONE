@@ -1917,8 +1917,10 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     const bool met[3] = {won && rec->second.ghost, won && rec->second.night, won && rec->second.storm};
     for (int k = 0; k < 3; k++) {
         const double tx = px + 2 + k * 51, ty = py + ph - 21;
-        g.setColor(met[k] ? RGBA(255, 196, 60, 220) : RGBA(0, 0, 0, 150));
-        g.fillRoundRect(tx, ty, 48, 16, 6, 6);
+        if (met[k]) {   // earned targets are gold badges; unmet ones are plain faint text, not pills that read as toggles (#1150)
+            g.setColor(RGBA(255, 196, 60, 220));
+            g.fillRoundRect(tx, ty, 48, 16, 6, 6);
+        }
         g.setFont(10, true);
         g.setColor(met[k] ? RGBA(20, 18, 12) : RGBA(255, 255, 255, 120));
         centered(g, kTargets[k], tx + 24, ty + 12);
@@ -1931,10 +1933,10 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
             s = "BEST " + std::to_string(best->second / 60) + "m " + std::to_string(best->second % 60) + "s   -   " + s;
         }
         g.setColor(kGold);
-        centered(g, s, x + kCardW / 2.0, y + kCardH - 10);
+        centered(g, s, x + kCardW / 2.0, y + kCardH - 15);
     } else {
         g.setColor(RGBA(255, 255, 255, 110));
-        centered(g, "NOT YET CLEARED", x + kCardW / 2.0, y + kCardH - 10);
+        centered(g, "NOT YET CLEARED", x + kCardW / 2.0, y + kCardH - 15);
     }
 }
 
@@ -1993,6 +1995,11 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profil
         pill(kDifficultyX + i * (kPillW + kPillGap), difficulty::name(i), difficultySel_ == i,
              hoverPill_ == 20 + i, kDifficultyY);
     }
+    // What the chosen level changes, filling the rest of the row (#1150).
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 150));
+    g.drawString(difficulty::summary(difficultySel_),
+                 kDifficultyX + difficulty::LEVEL_COUNT * (kPillW + kPillGap) + 16, kDifficultyY + 20);
     const double by = 576;
     const double bw = WIDTH - 120;
     panel(g, bx, by, bw, 133, 14);
