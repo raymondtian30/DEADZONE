@@ -350,8 +350,8 @@ void OgreWorld::setLighting(const w3d::View& view) {
         light->getParentSceneNode()->setPosition(vec(lamp.position));
         light->setDiffuseColour(source.r, source.g, source.b);
         // The world piece evaluates legacy's falloff. OGRE clusters by unsigned range;
-        // the unused linear coefficient carries the room/street flag into the light list.
-        light->setAttenuation(lamp.reach, 1, lamp.indoor ? 1 : 0, 0);
+        // the linear coefficient carries the room flag and floor base with each clustered light.
+        light->setAttenuation(lamp.reach, 1, lamp.roomCode(), 0);
     }
     const worldlighting::Light l = worldlighting::fromView(view);
     constexpr float kPi = 3.14159265f;

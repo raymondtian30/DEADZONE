@@ -19650,6 +19650,63 @@ TEST(world_exposure_follows_the_time_of_day) {
     CHECK(exposure[2] > exposure[0]);   // night is lifted a little so it does not crush to black
 }
 
+TEST(ogre_scene_ramp_matches_the_exponential_shoulder_before_srgb_storage) {
+    const float knee = float(bal::TONE_KNEE);
+    for (int time : {0, 1, 2}) {
+        const float exposure = tonemap::exposureFor(time);
+        int previous = -1;
+        for (float radiance : colourramp::kRadiance) {
+            const float x = radiance * exposure;
+            const float excess = std::max(0.f, x - knee);
+            const float mapped = std::min(x, knee) + (1 - knee) * (1 - std::exp(-excess / (1 - knee)));
+            const int code = int(std::lround(255 * worldfog::encode(mapped)));
+            CHECK(std::abs(code - colourramp::sceneCode(radiance, exposure)) <= 1);
+            CHECK(code > previous);
+            previous = code;
+        }
+    }
+}
+
+TEST(ogre_preserves_linear_view_light_and_single_light_diffuse) {
+    GameTest t(0);
+    auto& look = t.envLook();
+    look.ambient = look.sunStrength = 1;
+    for (float source : {0.f, 0.18f, 0.5f, 1.f, 1.25f}) {
+        look.tintR = source / (0.95f * 1.05f);
+        look.tintG = source / 0.5f;
+        const auto v = t.worldView();
+        const auto light = worldlighting::fromView(v);
+        const float expected = worldfog::decode(source);
+        CHECK(std::abs(light.sun[0] - expected) < 1e-6f);
+        CHECK(std::abs(light.upper[1] - expected) < 1e-6f);
+        if (source == 0.5f) CHECK(std::abs(light.sun[0] - 0.21404114f) < 1e-6f);
+        // PBS divides diffuse by pi, the directional light has power pi.
+        const double diffuse = (0.6 / cfg::kPi) * (light.sun[0] * cfg::kPi) * 0.8;
+        CHECK(std::abs(diffuse - 0.6 * expected * 0.8) < 1e-6);
+        CHECK(worldsky::fromView(v).top[0] == worldfog::decode(look.skyTop.r / 255.f));
+        CHECK(worldfog::fromView(v).fog[1] == worldfog::decode(look.fog.g / 255.f));
+    }
+}
+
+TEST(ogre_cluster_room_codes_keep_the_slab_base_with_each_light) {
+    constexpr float height = 170.5f;
+    for (int floor : {-2, -1, 0, 1, 2}) {
+        const float base = floor * height;
+        for (float z : {68.f, 156.f}) {
+            w3d::PointLight p{30, 50, base + z, -537.5f, 1, 0.7f, 0.4f, base};
+            const float code = worldlighting::lamp(p).roomCode();
+            CHECK(code > 0.5f && std::abs(code - 1) < 0.01f);
+            const float decoded = (code - 1) * 65536.f;
+            CHECK(decoded == base);
+            auto lit = [&](float gameZ) { return gameZ - decoded >= -0.1f && gameZ - decoded < height; };
+            CHECK(lit(base) && lit(base - 0.05f) && lit(base + 170));
+            CHECK(!lit(base - 0.5f) && !lit(base + height));
+            p.radius *= -1;
+            CHECK(worldlighting::lamp(p).roomCode() == 0);
+        }
+    }
+}
+
 TEST(ogre_world_light_follows_the_games_time_of_day) {
     for (int time : {0, 1, 2}) {
         GameOptions o = GameTest::options(0, 1, false);
@@ -19667,9 +19724,9 @@ TEST(ogre_world_light_follows_the_games_time_of_day) {
         CHECK(std::abs(l.direction.x + sun.x) < 1e-6 && std::abs(l.direction.y + sun.y) < 1e-6 &&
               std::abs(l.direction.z + sun.z) < 1e-6);
         for (int c = 0; c < 3; ++c) {
-            CHECK(std::abs(l.sun[c] - std::pow(v.sunCol[c], 2.2f)) < 1e-5);
-            CHECK(std::abs(l.upper[c] - std::pow(v.ambOut[c], 2.2f)) < 1e-5);
-            CHECK(l.lower[c] <= l.upper[c]);
+            CHECK(l.sun[c] == v.sunCol[c]);
+            CHECK(l.upper[c] == v.ambOut[c]);
+            CHECK(l.lower[c] == 0.24f * v.ambOut[c]);
         }
         std::printf("    time %d: sun towards (%.2f %.2f %.2f) colour %.3f %.3f %.3f, sky %.3f %.3f %.3f\n", time,
                     v.sunDir[0], v.sunDir[1], v.sunDir[2], l.sun[0], l.sun[1], l.sun[2], l.upper[0], l.upper[1],
@@ -19737,12 +19794,16 @@ TEST(ogre_height_fog_matches_the_legacy_formula_and_the_game_fog) {
             CHECK(std::abs(worldfog::amount(p, float(dist), float(rise)) - legacy) < 1e-4);
         }
     }
-    // The display-space mix: no fog leaves the colour; full fog gives the fog colour; sRGB round trips.
+    // Linear fog preserves the input at zero distance and interpolates radiance at half cover.
     for (float x : {0.0f, 0.002f, 0.2f, 0.5f, 1.0f}) CHECK(std::abs(worldfog::decode(worldfog::encode(x)) - x) < 1e-5);
     const float in[3] = {0.05f, 0.3f, 0.8f};
     float out[3];
     worldfog::apply(p, {0, 0, -1}, 0, in, out);
     for (int k = 0; k < 3; ++k) CHECK(std::abs(out[k] - in[k]) < 1e-5);
+    auto halfFog = p;
+    halfFog.perUnit = 0.001f;
+    worldfog::apply(halfFog, {0, 0, -1}, 500, in, out);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(out[k] - (in[k] + p.fog[k]) * 0.5f) < 1e-5);
     // The pass buffer's 12 floats: fog colour and density, sun and eye height, sun colour and the on switch.
     float buf[worldfog::kFloats + 1];
     buf[worldfog::kFloats] = -7;

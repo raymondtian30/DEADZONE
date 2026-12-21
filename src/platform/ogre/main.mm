@@ -749,7 +749,6 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         world->setFog(true);   // F01
         world->setSky(true);   // F02a
-        world->setLegacyLightSum(true);   // F04a
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
     lens::Params fixtureLens;   // --lens-check sets it case by case

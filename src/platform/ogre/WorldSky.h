@@ -23,7 +23,7 @@ constexpr float kRadius = 0.98f;   // of the far plane
 constexpr int kSegments = 64, kRings = 32;   // the sphere: its flat faces sag 0.1 % of the radius between corners
 
 struct Params {
-    float top[3], horizon[3], fog[3];   // display colours
+    float top[3], horizon[3], fog[3];   // linear colours
     float fogDensity;
     float stars;                         // 0 or 1
     float sunDisc;                       // 0 or 1
@@ -74,7 +74,7 @@ inline float fbm(float x, float y) {
     return s;
 }
 
-// Legacy's sky (display colour) along a unit ray in OGRE space, with its clouds (F02b), without rain (F02c).
+// Legacy's sky (linear colour) along a unit ray in OGRE space, with its clouds (F02b), without rain (F02c).
 inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
     const float dx = float(ray.x), dy = float(ray.z), dz = float(ray.y);   // game axes
     const float t = std::sqrt(std::clamp(dz, 0.0f, 1.0f));

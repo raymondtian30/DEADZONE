@@ -5,6 +5,7 @@
 #include "StbImages.h"
 #include "WorldFog.h"
 #include "WorldSky.h"
+#include "core/ToneMap.h"
 
 #include "OgreRenderSystem.h"
 #include "OgreRoot.h"
@@ -106,7 +107,7 @@ void checkFog(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
             worldfog::apply(params, r, float(t), in, expect);
             double err = 0;
             for (int c = 0; c < 3; ++c)
-                err = std::max(err, std::abs(double(on.pixels[at + c]) - 255.0 * worldfog::encode(expect[c])));
+                err = std::max(err, std::abs(double(on.pixels[at + c]) - 255.0 * worldfog::encode(tonemap::apply(expect[c], view.exposure))));
             sum += err;
             if (err > 6) ++over;
             if (iy / 8 < errors.height && ix / 8 < errors.width) {
@@ -178,14 +179,14 @@ void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
                 if (ray.y > 0.01) {
                     for (int c = 0; c < 3; ++c) {
                         gpuSky[c] += image.pixels[at + c];
-                        cpuSky[c] += 255.0 * std::clamp(expect[c], 0.0f, 1.0f);
+                        cpuSky[c] += 255.0 * worldfog::encode(tonemap::apply(expect[c], view.exposure));
                     }
                     ++skyN;
                     continue;
                 }
                 double err = 0;
                 for (int c = 0; c < 3; ++c)
-                    err = std::max(err, std::abs(double(image.pixels[at + c]) - 255.0 * std::clamp(expect[c], 0.0f, 1.0f)));
+                    err = std::max(err, std::abs(double(image.pixels[at + c]) - 255.0 * worldfog::encode(tonemap::apply(expect[c], view.exposure))));
                 sum += err;
                 worst = std::max(worst, err);
                 over += err > 3;
@@ -482,12 +483,8 @@ void checkGlass(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const 
                 float s[3], want[3];
                 skyAt(refl, s);
                 for (int c = 0; c < 3; ++c) want[c] = float(fres * s[c]);   // a black pane: legacy's mix(0, sky, fres)
-                if (fog) {
-                    float lin[3], out[3];
-                    for (int c = 0; c < 3; ++c) lin[c] = worldfog::decode(want[c]);
-                    worldfog::apply(fp, d, float(t), lin, out);
-                    for (int c = 0; c < 3; ++c) want[c] = worldfog::encode(out[c]);
-                }
+                if (fog) worldfog::apply(fp, d, float(t), want, want);
+                for (float& c : want) c = worldfog::encode(tonemap::apply(c, view.exposure));
                 const size_t at = (size_t(y) * bg[0].width + x) * 4;
                 double coverSum = 0, colErr = 0;
                 for (int c = 0; c < 3; ++c) {
@@ -545,12 +542,8 @@ void checkGlass(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const 
                 float s[3], want[3];
                 skyAt(refl, s);
                 for (int c = 0; c < 3; ++c) want[c] = float(fres * s[c]);
-                if (fog) {
-                    float lin[3], out[3];
-                    for (int c = 0; c < 3; ++c) lin[c] = worldfog::decode(want[c]);
-                    worldfog::apply(fp, d, float(t), lin, out);
-                    for (int c = 0; c < 3; ++c) want[c] = worldfog::encode(out[c]);
-                }
+                if (fog) worldfog::apply(fp, d, float(t), want, want);
+                for (float& c : want) c = worldfog::encode(tonemap::apply(c, view.exposure));
                 const size_t at = (size_t(y) * img.width + x) * 4;
                 const size_t b = size_t(std::min(bh - 1, y / kBlock)) * bw + std::min(bw - 1, x / kBlock);
                 for (int c = 0; c < 3; ++c) got[b * 3 + c] += img.pixels[at + c], exp[b * 3 + c] += 255.0 * want[c];
