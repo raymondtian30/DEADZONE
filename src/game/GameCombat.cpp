@@ -3675,6 +3675,7 @@ void Game::updateProjectiles(double dt) {
         }
         if (!hit && !path.stopped && strikesFloor) {
             addGroundDivot(bullet.x, bullet.y, ground);
+            createGroundSpray(bullet.x, bullet.y, ground, bullet.angle + kPi);
             impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
@@ -3711,7 +3712,11 @@ void Game::updateProjectiles(double dt) {
         bullet.height01 += bullet.vVel * dt;
         if (bullet.height01 <= bullet.groundH) {
             // Into the ground (a miss fired down a hill, or down from a window): it stops there.
-            if (bullet.groundH == 0) addGroundDivot(bullet.x, bullet.y, slopeHeightAt(bullet.x, bullet.y));
+            if (bullet.groundH == 0) {
+                const double ground = slopeHeightAt(bullet.x, bullet.y);
+                addGroundDivot(bullet.x, bullet.y, ground);
+                createGroundSpray(bullet.x, bullet.y, ground, bullet.angle + kPi);
+            }
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);
@@ -4354,6 +4359,89 @@ void Game::createHitParticles(double x, double y, double height01) {
     puff.dust = true;
     puff.height01 = height01;
     particles.push_back(puff);
+}
+
+// A round into the ground throws a spray by what the floor is made of: soil clods and a tall dust puff on grass or
+// gravel, grey chips and a pale puff on concrete or tile, a vertical splash from a puddle, sparks from metal and a
+// small puff from wood or carpet. `ground` is the floor height there and `back` is the way the round came from.
+void Game::createGroundSpray(double x, double y, double ground, double back) {
+    if (particles.size() > 600) {
+        return;
+    }
+    const double h = ground + 0.01;
+    auto dir = [&]() { return back + (fxRand.nextDouble() - 0.5) * 1.8; };
+    auto bit = [&](Fragment fragment, double speedLo, double speedHi, double lifeLo, double lifeHi, RGBA col, int size,
+                   double vzLo, double vzHi, double gravity) {
+        const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
+        p.fragment = fragment;
+        p.gravity = gravity;
+        p.vz = vzLo + fxRand.nextDouble() * (vzHi - vzLo);
+        p.height01 = h;
+        particles.push_back(p);
+    };
+    auto puff = [&](RGBA col, int size, double life, double vz) {
+        const double a = dir();
+        Particle p(x + std::cos(a) * 4, y + std::sin(a) * 4, std::cos(a) * 18, std::sin(a) * 18, life, col, size);
+        p.vz = vz;
+        p.height01 = h;
+        p.dust = true;
+        particles.push_back(p);
+    };
+    switch (surfaceAt(x, y)) {
+        case Surface::Grass:
+        case Surface::Gravel: {
+            const int clods = 5 + fxRand.nextInt(3);
+            for (int i = 0; i < clods; i++) {
+                bit(Fragment::Stone, 30, 120, 0.5, 0.8,
+                    RGBA(105 + fxRand.nextInt(40), 78 + fxRand.nextInt(30), 46 + fxRand.nextInt(22)), 2 + fxRand.nextInt(2),
+                    0.6, 1.2, 2.8);
+            }
+            puff(RGBA(148, 130, 98), 12, 1.1, 0.32);
+            break;
+        }
+        case Surface::Concrete:
+        case Surface::Tile: {
+            const int chips = 3 + fxRand.nextInt(2);
+            for (int i = 0; i < chips; i++) {
+                const int g = 150 + fxRand.nextInt(40);
+                bit(Fragment::Stone, 50, 170, 0.3, 0.55,
+                    RGBA(g, g - 4 + fxRand.nextInt(8), g - 12 + fxRand.nextInt(8)), 2, 0.4, 1.0, 3.6);
+            }
+            puff(RGBA(205, 200, 188), 7, 0.8, 0.15);
+            break;
+        }
+        case Surface::Puddle: {
+            const int drops = 8 + fxRand.nextInt(3);
+            for (int i = 0; i < drops; i++) {
+                const double a = fxRand.nextDouble() * kPi * 2;
+                const double sp = 10 + fxRand.nextDouble() * 30;
+                Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.55 + fxRand.nextDouble() * 0.25,
+                           RGBA(200 + fxRand.nextInt(30), 222 + fxRand.nextInt(20), 240), 2);
+                p.fragment = Fragment::Water;
+                p.gravity = 3.6;
+                p.vz = 1.0 + fxRand.nextDouble() * 0.6;
+                p.height01 = h;
+                particles.push_back(p);
+            }
+            break;
+        }
+        case Surface::Metal: {
+            const int sparks = 2 + fxRand.nextInt(2);
+            for (int i = 0; i < sparks; i++) {
+                bit(Fragment::Spark, 120, 280, 0.12, 0.25,
+                    RGBA(255, 220 + fxRand.nextInt(30), 140 + fxRand.nextInt(60)), 2, 0.4, 1.0, 3.6);
+            }
+            break;
+        }
+        case Surface::Wood:
+            puff(RGBA(170, 140, 100), 6, 0.7, 0.2);
+            break;
+        case Surface::Carpet:
+        default:
+            puff(RGBA(160, 150, 135), 5, 0.6, 0.15);
+            break;
+    }
 }
 
 // What a round knocks out of a surface (#121): stone and plaster chip and leave a dust puff, wood splinters, metal

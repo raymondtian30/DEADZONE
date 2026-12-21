@@ -1468,6 +1468,7 @@ private:
     void explode(double x, double y, const char* cause = "BLOWN UP BY YOUR OWN GRENADE");
     void createHitParticles(double x, double y, double height01 = 0.5);   // a cloth puff where a round hits a body (#123)
     void createWallDebris(double x, double y, double height01, int wall = -1, double back = std::nan(""));   // chips, sparks or dust by material (#121)
+    void createGroundSpray(double x, double y, double ground, double back);   // dirt, chips or a splash where a round hits the floor
     // ---- lights ----
     void buildLights();
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
