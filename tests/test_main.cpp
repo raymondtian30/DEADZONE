@@ -71,6 +71,8 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "platform/ogre/MaterialCache.h"
+#include "platform/ogre/ModelDetail.h"
 #include "platform/ogre/FirstPerson.h"
 #include "core/DustMotes.h"
 #include "gfx/FloorPaint.h"
@@ -20188,20 +20190,100 @@ TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(9).splits == 4);
 }
 
+TEST(material_cache_rejects_changed_inputs_revisions_and_corrupt_outputs) {
+    const std::string path = "build/material-test-" + std::to_string(::getpid());
+    std::ofstream(path) << "encoded";
+    const auto digest = materialcache::fingerprint(path);
+    CHECK(!digest.empty());
+    materialcache::publish(path, "v1-source", digest);
+    CHECK(materialcache::hit(path, "v1-source"));
+    CHECK(!materialcache::hit(path, "v2-source"));
+    CHECK(!materialcache::hit(path, "v1-changed"));
+    std::ofstream(path) << "damaged";
+    CHECK(!materialcache::hit(path, "v1-source"));
+    std::filesystem::remove(path);
+    CHECK(!materialcache::hit(path, "v1-source"));
+    std::filesystem::remove(path + ".stamp");
+}
+
+TEST(prop_detail_is_stable_through_jitter_and_cell_crossings) {
+    using modeldetail::band;
+    CHECK(band(490*490, -1) == 1 && band(110*110, 1) == 0);
+    CHECK(band(355*355, 0) == 0 && band(345*345, 1) == 1);
+    CHECK(band(380*380, 0) == 1 && band(320*320, 1) == 0);
+    CHECK(band(1010*1010, 1) == 1 && band(990*990, 2) == 2);
+    CHECK(band(1060*1060, 0) == 2 && band(940*940, 2) == 1);
+    GameTest t(0, 1);
+    t.setMap({{470, 170, 60, 60}}, {}, ZoneType::Yard);
+    t.setWallMat(4, WallMat::Crate);
+    t.placePlayer(10, 200, 0);
+    w3d::MeshData shell;
+    std::vector<w3d::ModelPlacement> models;
+    CHECK(t.syncInstancedInto(shell, models));
+    CHECK(!models.empty());
+    for (int x : {390, 401, 399, 1600, 10}) {
+        t.player().x = x;
+        CHECK(!t.syncInstancedInto(shell, models));
+    }
+}
+
+TEST(distant_plastic_crate_keeps_its_material_and_reduces_geometry) {
+    w3d::MeshData mesh;
+    CHECK(worldmodel::append(mesh, "assets/models/world/plastic_crate_01.mdl", 0, 0, 0, 60, 60, 60));
+    worldgroups::Stats stats;
+    size_t triangles = 0;
+    for (auto& [name, g] : worldgroups::split(mesh, stats)) {
+        CHECK(name.find("plastic_crate_01") != std::string::npos);
+        modeldetail::weld(g);
+        CHECK(modeldetail::optimize(g, 0));
+        auto far = g;
+        if (modeldetail::optimize(far, 2)) triangles += far.idx.size() / 3;
+        else triangles += g.idx.size() / 3;
+    }
+    CHECK(triangles > 0 && triangles < stats.triangles);
+}
+
+TEST(model_detail_simplifies_a_grid_with_valid_indices) {
+    worldgroups::Group g;
+    for (unsigned y = 0; y < 16; ++y) for (unsigned x = 0; x < 16; ++x) {
+        worldgroups::GpuVert v{};
+        v.px = x;
+        v.py = y;
+        g.verts.push_back(v);
+        unsigned n = y * 16 + x;
+        if (x && y) g.idx.insert(g.idx.end(), {n-17, n-16, n, n-17, n, n-1});
+    }
+    modeldetail::weld(g);
+    CHECK(modeldetail::optimize(g, 0));
+    CHECK(g.idx.size() == 15 * 15 * 6);
+    CHECK(modeldetail::optimize(g, 2));
+    CHECK(!g.idx.empty() && g.idx.size() < 15 * 15 * 6 && g.idx.size() % 3 == 0);
+    for (auto i : g.idx) CHECK(i < g.verts.size());
+}
+
 // ---- W10: scanned models as instances (worldmodel::Recorder, WorldMeshSink::setModels)
 TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
     for (int layout : {0, 5}) {
-        GameTest baked(layout, 1), instanced(layout, 1);
-        w3d::MeshData full, rest;
+        worldgroups::Reference a;
+        size_t fullIndices = 0;
+        {
+            GameTest baked(layout, 1);
+            w3d::MeshData full;
+            worldmodel::Recorder reference(nullptr); // Same source detail before GPU simplification.
+            CHECK(baked.syncStaticMeshInto(full));
+            fullIndices = full.idx.size();
+            a = worldgroups::reference(full);
+        }
+        GameTest instanced(layout, 1);
+        w3d::MeshData rest;
         std::vector<w3d::ModelPlacement> models;
-        CHECK(baked.syncStaticMeshInto(full));
         CHECK(instanced.syncInstancedInto(rest, models));
-        CHECK(!models.empty() && rest.idx.size() < full.idx.size());
+        CHECK(!models.empty() && rest.idx.size() < fullIndices);
         const size_t staticTriangles = rest.idx.size() / 3;
         // Bake the placements back in: the same triangles, per material key, as the baked level.
         for (const w3d::ModelPlacement& p : models)
             CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly, p.turns));
-        const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
+        const worldgroups::Reference b = worldgroups::reference(rest);
         CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
         for (const auto& [key, c] : a.keys) {
             const auto it = b.keys.find(key);
@@ -20218,8 +20300,8 @@ TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
         std::set<std::string> files;
         for (const auto& p : models) files.insert(p.file);
         std::printf("    layout %d: %zu placements of %zu model files (%zu file/size shapes); %zu of %zu triangles "
-                    "instanced\n", layout, models.size(), files.size(), shapes.size(), full.idx.size() / 3 - staticTriangles,
-                    full.idx.size() / 3);
+                    "instanced\n", layout, models.size(), files.size(), shapes.size(), fullIndices / 3 - staticTriangles,
+                    fullIndices / 3);
     }
 }
 

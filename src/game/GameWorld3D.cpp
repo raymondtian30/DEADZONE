@@ -364,7 +364,7 @@ void placeMesh(w3d::MeshData& m, const w3d::MeshData& src, float x, float y, flo
 
 using namespace worldmesh;
 
-uint64_t Game::worldSignature() const {
+uint64_t Game::worldSignature(bool instanced) const {
     uint64_t h = 1469598103934665603ull;
     auto add = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
     add(static_cast<uint64_t>(mapW) << 20 | static_cast<uint64_t>(mapH));
@@ -395,7 +395,8 @@ uint64_t Game::worldSignature() const {
     }
     add(zones.size());
     add(static_cast<uint64_t>(levelKind) + 7);
-    add(static_cast<uint64_t>(static_cast<int>(player.x / 400.0)) << 32 |
+    if (instanced) add(UINT64_MAX); // Camera distance selects model detail independently of the shell.
+    else add(static_cast<uint64_t>(static_cast<int>(player.x / 400.0)) << 32 |
         static_cast<uint32_t>(static_cast<int>(player.y / 400.0)));
     return h;
 }
@@ -1491,7 +1492,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
 }
 
 bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
-    const uint64_t sig = worldSignature();
+    const uint64_t sig = worldSignature(sink.wantsModelInstances());
     bool baseStale = false;
     if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
         buildBelowMesh();
