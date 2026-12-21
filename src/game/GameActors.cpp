@@ -373,7 +373,8 @@ void Game::perceive(Enemy& e, double dt) {
     const double shadow = darkness(player.x, player.y);
     const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight
             * (lit ? bal::LIGHTNING_SIGHT_BOOST : 1.0) * (1.0 - bal::SHADOW_RANGE * shadow) * diff().sightRange;   // (#841)
-    const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+    const double fovDeg = e.aw.state == AwareState::Unaware && !e.aw.fought ? bal::FOV_UNAWARE_DEG   // (#858: wary)
+            : e.aw.state == AwareState::Unaware ? bal::FOV_SUSPICIOUS_DEG
             : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
             : bal::FOV_ALERT_DEG;
     const double fov = toRadians(fovDeg);

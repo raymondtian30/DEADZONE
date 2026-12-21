@@ -99,6 +99,9 @@ double Game::hearingThreshold(const Enemy& enemy) const {
         t -= bal::ALERT_HEARING_BONUS_DB;
     }
     t -= enemy.aw.edge * bal::EDGE_HEARING_BONUS_DB;
+    if (enemy.aw.fought && !enemy.aw.atLeast(AwareState::Alert)) {
+        t -= bal::WARY_HEARING_BONUS_DB;   // (#858)
+    }
     // Rain hisses over small sounds, and thunder drowns out nearly everything.
     t += envLook.hearingDb + (thunderMaskT > 0 ? bal::THUNDER_MASK_DB : 0.0);
     // The ever-moving background: gusts, aircraft and traffic cover small sounds, a lull uncovers them.

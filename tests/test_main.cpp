@@ -364,7 +364,8 @@ TEST(awareness_sight_identifies_then_decays_gradually) {
         a.update(0.1);
         t += 0.1;
     }
-    CHECK(a.state == AwareState::Suspicious);   // and never goes back to a calm patrol
+    CHECK(a.state == AwareState::Unaware && a.fought);   // in the end he goes back to his post, still wary (#858)
+    CHECK(t > bal::ALERT_HOLD_AFTER_FIGHT + bal::SUSPICIOUS_HOLD_AFTER_FIGHT && t < 140);
 }
 
 // Taking cover behind a free-standing wall: the spot is on the far side of the wall from the player, at its edge,
@@ -1570,6 +1571,19 @@ TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     const AwareState calm = after(false), raid = after(true);
     CHECK_MSG(calm >= AwareState::Suspicious, "after a fight he calmed to %s", awareName(calm));
     CHECK_MSG(raid >= AwareState::Alert, "in a raid he calmed to %s", awareName(raid));
+    // Left in peace long enough he does go back to his post, still wary (#858); a raid never lets him.
+    Awareness f;
+    f.see(1.0, 1.0);
+    auto pass = [&f](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 20); ++i) {
+            f.notSeeing(0.05);
+            f.update(0.05);
+        }
+    };
+    pass(110);
+    CHECK(f.state >= AwareState::Suspicious);
+    pass(25);
+    CHECK(f.state == AwareState::Unaware && f.fought);
     // A mere noise still lets him calm down in the end.
     Awareness a;
     a.hear(20, false);

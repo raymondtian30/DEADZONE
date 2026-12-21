@@ -1011,7 +1011,8 @@ void Game::updateWellFire(double dt) {
             const double d = std::hypot(e.x - player.x, e.y - player.y);
             const bool alert = e.aw.atLeast(AwareState::Alert);
             const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight * diff().sightRange;
-            const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+            const double fovDeg = e.aw.state == AwareState::Unaware && !e.aw.fought ? bal::FOV_UNAWARE_DEG
+                    : e.aw.state == AwareState::Unaware ? bal::FOV_SUSPICIOUS_DEG
                     : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG : bal::FOV_ALERT_DEG;
             const double rel = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing));
             const bool sees = e.blindT <= 0 && !dormant(e) && spawnGraceT <= 0 && d < range
