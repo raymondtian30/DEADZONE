@@ -1392,8 +1392,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
                 break;
         }
     }
-    // Bullet holes: a dark pit in a ring of chipped surface, coloured by what was struck (#126), each square turned
-    // by its own angle and doubled at 45 degrees so the ring reads as round, not as a square sticker.
+    // Bullet holes: a dark pit in a ring of chipped surface, coloured by what was struck (#126), with a stable per-hit rotation.
     for (const BulletHole& h : bulletHoles) {
         if (h.wall < 0) {
             const float n[3] = {0, 0, 1};
@@ -1405,7 +1404,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         }
         const float n[3] = {h.nx, h.ny, 0};
         const float tx = -h.ny, ty = h.nx;   // along the face
-        const uint32_t hs = hash2(static_cast<int>(h.x * 7), static_cast<int>(h.z * 13));
+        const uint32_t hs = hash2(static_cast<int>(h.x * 7 + h.y * 11), static_cast<int>(h.z * 13));
         const float turn = static_cast<float>((hs & 255) / 255.0 * kPi / 2);
         auto square = [&](float r, float off, uint32_t rgb, float ang, w3d::Mat mat) {
             const float cx = h.x + h.nx * off, cy = h.y + h.ny * off;
@@ -1470,8 +1469,23 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
             continue;
         }
         const HoleLook look = holeLook(h.mat);
-        ring(3.2f + (hs & 3) * 0.4f, 0.35f, look.rim, look.surface);
-        ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, look.pit, look.surface);
+        // Two irregular octagons. Thin bare-metal lips, elongated wood tears and broader masonry spall.
+        auto crater = [&](float r, float off, uint32_t rgb, float roughness) {
+            const float center[] = {h.x + h.nx * off, h.y + h.ny * off, h.z};
+            float edge[8][3];
+            for (int j = 0; j < 8; ++j) {
+                const float angle = turn + j * float(kPi / 4);
+                const float radius = r * (1 + roughness * (int((hs >> (j * 4)) & 15) - 7) / 8);
+                const float along = radius * std::cos(angle);
+                edge[j][0] = center[0] + tx * along;
+                edge[j][1] = center[1] + ty * along;
+                edge[j][2] = center[2] + radius * std::sin(angle) * (look.surface == w3d::kPlanks ? 1.45f : 1.f);
+            }
+            for (int j = 0; j < 8; j += 2)
+                m.quad(center, edge[j], edge[j+1], edge[(j+2)%8], n, rgb, look.surface);
+        };
+        crater(look.surface == w3d::kPlastic ? 2.4f : 3.6f, 0.35f, look.rim, 0.32f);
+        crater(1.65f, 0.6f, look.pit, 0.13f);
     }
     // Security cameras: a bracket on the wall, a body that pans, a dark lens and a red light that blinks (dead ones
     // droop, dark, with the lens toward the floor).
@@ -1651,11 +1665,12 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         fx.particle(p);
     }
     for (const auto& hit : impacts) {
-        const double f = std::clamp(1 - hit.age / 0.25, 0.0, 1.0);
+        const double f = std::clamp(1 - hit.age / 0.065, 0.0, 1.0);
+        if (f <= 0) continue;
         const m3::V3 center{hit.x, hit.y, hit.height01 * kH};
         mark(center.x, center.y, center.z);
-        fx.puff(center, 2 + 8 * f, pal::TracerCore, f);
-        fx.ring(center, 10 + 10 * (1 - f), pal::TracerGlow, f, false);
+        fx.puff(center, 5 + 6 * f, pal::TracerGlow, 0.35 * f * f);
+        fx.puff(center, 1 + 3 * f, pal::TracerCore, f);
     }
     for (const Bullet& b : bullets) {
         bool fromGun = false;

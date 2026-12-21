@@ -767,6 +767,17 @@ TEST(muzzle_flash_follows_the_muzzle_device_and_is_sized_in_3d) {
     CHECK(extent(Shape::SideJets, side) > extent(Shape::Star, side) * 1.5);
     CHECK(extent(Shape::Forward, ahead) > extent(Shape::SideJets, ahead) * 1.5);
     CHECK(extent(Shape::Puff, side) < extent(Shape::Round, side) * 0.6);
+    std::vector<muzzleflash::Vert> smoke;
+    auto afterShot = [&](double age) {
+        muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, smoke, age, false);
+    };
+    afterShot(0.1);
+    CHECK(!smoke.empty());
+    const auto initial = smoke.front();
+    afterShot(0.3);
+    CHECK(smoke.front().p.y > initial.p.y && smoke.front().c.a < initial.c.a);
+    afterShot(muzzleflash::smokeLife);
+    CHECK(smoke.empty());
     // A shot's own turn and scale change it.
     std::vector<muzzleflash::Vert> a, b;
     muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, a);
@@ -3912,6 +3923,7 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     bool dust = false, backward = true;
     for (const Particle& p : t.particles()) {
         dust = dust || p.dust;
+        CHECK(p.dust || (p.fragment == Fragment::Stone && p.gravity > 0));
         backward = backward && p.vx <= 1e-9;
     }
     CHECK(dust && backward);
@@ -3921,6 +3933,7 @@ TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     dust = false;
     for (const Particle& p : t.particles()) {
         dust = dust || p.dust;
+        CHECK(p.fragment == Fragment::Spark && p.gravity > 0);
         sparks = sparks || (p.color.r > 240 && p.color.g > 210);
     }
     CHECK(sparks && !dust);

@@ -441,14 +441,24 @@ muzzleflash::Shape Game::flashShape() const {
 // the sights; turned and sized as the shot picked; bigger for shotguns and big rifles.
 void Game::muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const {
     out.clear();
-    if (muzzle <= 0) {
+    if (muzzle <= 0 && sinceShot >= muzzleflash::smokeLife) {
         return;
     }
     const loadout::WeaponDef& wd = wdef();
     const double big = wd.style == loadout::GunStyle::Shotgun ? 1.5 : wd.style == loadout::GunStyle::Sniper ? 1.35 : 1.0;
     const m3::V3 fwd = m3::normalized(xf.r.mul({0, 0, 1}));
     const m3::V3 up = m3::normalized(xf.r.mul({0, 1, 0}));
-    muzzleflash::build(flashShape(), xf.apply(gun.muzzle), fwd, up, flashRot_, flashScale_, big, out);
+    muzzleflash::build(flashShape(), xf.apply(gun.muzzle), fwd, up, flashRot_, flashScale_, big, out, sinceShot, muzzle > 0);
+    // Both flash passes bypass shading. After ignition only cold smoke remains.
+    if (muzzle <= 0 && !out.empty()) {
+        const auto light = heldLight(xf.apply(gun.muzzle));
+        auto shade = [&](int channel, int i) {
+            const double fill = light.ambient * light.ambCol[i] + (1 - light.ambient) * light.key[i];
+            return int(channel * std::clamp(fill * light.brightness, 0.12, 1.0));
+        };
+        const RGBA tint(shade(200, 0), shade(196, 1), shade(188, 2));
+        for (auto& v : out) v.c = tint.withAlpha(v.c.a);
+    }
 }
 
 Game::ViewmodelSetup Game::viewmodelSetup() const {
@@ -504,7 +514,7 @@ bool Game::heldItem(HeldItem& out) const {
     std::copy_n(vs.light.key, 3, out.light.key);
     std::copy_n(vs.light.ambCol, 3, out.light.ambCol);
     // Aimed, legacy paints the muzzle flash first and the gun over it (drawViewmodel): a disc at the muzzle, behind it.
-    if (muzzle > 0 && ads01 > 0.25) {
+    if ((muzzle > 0 || sinceShot < muzzleflash::smokeLife) && ads01 > 0.25) {
         const m3::V3 tip = vs.xf.apply(vs.gun->muzzle);
         if (tip.z > vs.cam.nearZ) {
             auto toModelRay = [&](m3::V3 v, RGBA col) {   // view space to the gun's model space (mirrored z)
