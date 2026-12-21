@@ -1208,13 +1208,15 @@ void Game::updateRadio(double dt) {
     std::vector<char> delivered(pending, 0);
     for (size_t i = 0; i < pending; i++) {
         radioQueue[i].delay -= dt;
+        radioQueue[i].age += dt;
         if (radioQueue[i].delay > 0) {
             continue;
         }
         delivered[i] = 1;
         const RadioMsg m = radioQueue[i];
         Enemy* e = enemyById(m.to);
-        if (e == nullptr || e->surrendered || dormant(*e)) {
+        // (#856) Nobody stops fighting, or takes in a call while down or reeling.
+        if (e == nullptr || e->dead || e->surrendered || e->stun > 0 || e->aw.atLeast(AwareState::Combat) || dormant(*e)) {
             continue;
         }
         // A reporter who was killed, stunned or blinded before the call lands never got it out.
@@ -1229,13 +1231,18 @@ void Game::updateRadio(double dt) {
         if (before < AwareState::Alert) {
             e->duty = m.duty;   // roles are given to those just woken; someone already busy keeps theirs
         }
-        e->hasLkp = true;
-        e->lkp = m.pos;
-        e->lkpVel = {0, 0};
-        e->lkpAge = 0;
-        e->hasHeard = true;
-        e->heardPos = m.pos;
-        e->heardAge = 0;
+        // The call only replaces what he knows if that is older than the call (#856).
+        if (!e->hasLkp || e->lkpAge > m.age) {
+            e->hasLkp = true;
+            e->lkp = m.pos;
+            e->lkpVel = {0, 0};
+            e->lkpAge = m.age;
+        }
+        if (!e->hasHeard || e->heardAge > m.age) {
+            e->hasHeard = true;
+            e->heardPos = m.pos;
+            e->heardAge = m.age;
+        }
         radioChatter(*e, m.line);
         if (e->aw.state > before) {
             onEnemyStateRaised(*e, before);

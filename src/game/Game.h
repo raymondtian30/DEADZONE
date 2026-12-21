@@ -2196,6 +2196,7 @@ private:
         Vec2 pos;
         Voice line;
         int duty = 0;   // 0 check the report, 1 hold position
+        double age = 0; // seconds since the call was made: how old its news is (#856)
     };
     std::vector<RadioMsg> radioQueue;
 

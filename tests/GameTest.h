@@ -422,6 +422,13 @@ struct GameTest {
     double shoutCooldown() const { return game.shoutCd_; }
     int arrestTarget() const { return game.arrestTarget(); }
     double arrestProgress() const { return game.arrestProgress(); }
+    void radioAbout(Vec2 around) { game.radioCall({around.x, around.y}, around, -1, nullptr); }
+    void deliverRadio() {
+        for (auto& m : game.radioQueue) {
+            m.delay = 0;
+        }
+        game.updateRadio(1.0 / 60);
+    }
     bool radioQueued(int to) const {
         for (const Game::RadioMsg& m : game.radioQueue) {
             if (m.to == to) return true;

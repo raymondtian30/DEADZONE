@@ -1506,6 +1506,29 @@ TEST(an_ambush_route_with_no_sighting_avoids_only_what_was_heard) {
     CHECK_MSG(south(false) < 1900, "nothing known: path still detoured to %.0f", south(false));
 }
 
+// A radio call does not overwrite fresher knowledge, and skips a soldier already fighting (#856).
+TEST(a_radio_call_never_replaces_fresher_knowledge) {
+    auto deliver = [](double lkpAge, bool fighting) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(3200, 3200, 0);
+        t.addEnemy(2000, 2500, 0, bal::Personality::Cautious);
+        t.radioAbout({2500, 2500});
+        Enemy& e = t.enemy(0);
+        e.hasLkp = true;
+        e.lkp = {500, 500};
+        e.lkpAge = lkpAge;
+        if (fighting) {
+            e.aw.see(1.0, 10);
+        }
+        t.deliverRadio();
+        return e.lkp.x;
+    };
+    CHECK(deliver(30, false) > 1500);    // stale: the call wins
+    CHECK(deliver(0, false) == 500);     // fresher than the call: kept
+    CHECK(deliver(30, true) == 500);     // in a firefight: not heard
+}
+
 // After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
 TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
     auto after = [](bool raid) {
